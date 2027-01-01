@@ -88,7 +88,225 @@ fn duplicate_preset_completion_cannot_settle_the_next_application() {
     dispatch(own_end);
     assert_eq!(None, tray_panel_view().pending_preset);
     assert_eq!(Some(2), preset_card_status(&window, PRESET));
+    let writes = ledger.mode_frames();
+    assert_eq!(
+        2,
+        writes.len(),
+        "one mode write for each explicit application"
+    );
+    assert_eq!(writes[0], writes[1]);
+    assert_eq!(1, opener.opens());
+    stop();
+}
+
+#[test]
+fn retry_behind_a_preset_is_waiting_on_the_banner_and_panel() {
+    let directory = tempfile::tempdir().unwrap();
+    let library = preset_library(directory.path(), false);
+    let (_directory, window, events, opener, ledger) = recording_tray_window(library);
+    backend_value(|backend| backend.tray.install_test_tray_panel());
+    let panel = backend_value(|backend| backend.tray.tray_panel_window_for_test()).unwrap();
+    fail_tray_mode(&window, &events, &ledger, "Normal");
+    let state = window.global::<AppState>();
+    assert!(!state.get_mode_retry_pending());
+    let release = ledger.hold_next_reply();
+    assert!(tray_apply_stored_quick_preset(PRESET));
+    window.global::<Actions>().invoke_retry();
+    assert_eq!("Normal", panel.get_pending_mode().as_str());
+    assert!(state.get_mode_retry_pending());
+    window.global::<Actions>().invoke_retry();
+    release.send(()).expect("preset response released");
+    wait(
+        &window,
+        &events,
+        "confirmed retry on both surfaces",
+        |window| {
+            window.global::<AppState>().get_scale_position() == 6
+                && panel.get_pending_mode().is_empty()
+                && window
+                    .global::<AppState>()
+                    .get_error_message()
+                    .key
+                    .is_empty()
+        },
+    );
+    assert!(!state.get_mode_retry_pending());
+    assert_eq!(2, ledger.mode_frames().len());
+    assert_eq!(1, opener.opens());
+    stop();
+}
+
+#[test]
+fn a_window_scale_retry_skips_the_position_the_preset_confirmed() {
+    assert_window_scale_retry(true);
+}
+
+#[test]
+fn a_window_scale_retry_writes_once_if_the_preset_failed() {
+    assert_window_scale_retry(false);
+}
+
+fn assert_window_scale_retry(preset_confirms: bool) {
+    let directory = tempfile::tempdir().unwrap();
+    let library = preset_library(directory.path(), true);
+    let (_directory, window, events, opener, ledger) = recording_tray_window(library);
+
+    ledger.swallow_next_mode_write.store(true, SeqCst);
+    window.global::<Actions>().invoke_set_scale(6);
+    wait(&window, &events, "failed scale change", |window| {
+        window.global::<AppState>().get_error_message().key.as_str()
+            == crate::messages::ERROR_SETTING_WRITE_UNCONFIRMED
+    });
+    let release = preset_confirms.then(|| ledger.hold_next_reply());
+    ledger
+        .swallow_next_mode_write
+        .store(!preset_confirms, SeqCst);
+    assert!(tray_apply_stored_quick_preset(PRESET));
+    window.global::<Actions>().invoke_retry();
+    window.global::<Actions>().invoke_retry();
+    assert!(window.global::<AppState>().get_mode_retry_pending());
+    assert_eq!(Some("Normal"), tray_panel_view().pending_mode.as_deref());
+    if let Some(release) = release {
+        assert_eq!(1, ledger.mode_frames().len());
+        release.send(()).expect("preset response released");
+    }
+    wait(
+        &window,
+        &events,
+        "preset or deferred retry confirms the scale position",
+        |window| {
+            let state = window.global::<AppState>();
+            state.get_scale_position() == 6
+                && !state.get_mode_retry_pending()
+                && !tray_panel_view().busy()
+        },
+    );
+    assert_eq!(
+        if preset_confirms { 2 } else { 3 },
+        ledger.mode_frames().len()
+    );
+    let remaining = backend_value(|backend| backend.banner.retry_action(backend.target.generation));
+    if preset_confirms {
+        assert!(remaining.is_none());
+    } else {
+        assert!(matches!(remaining, Some(RetryAction::Preset(_))));
+    }
+    assert_eq!(1, opener.opens());
+    stop();
+}
+
+#[test]
+fn waiting_on_a_mode_disables_the_accessible_retry_button() {
+    use i_slint_backend_testing::{AccessibleRole, ElementHandle};
+
+    element_platform();
+    let window = element_window(|state| {
+        state.set_page(Page::Overview);
+        state.set_connection(ConnectionView::Connected);
+        state.set_error_message(crate::messages::setting_write_unconfirmed(
+            crate::messages::SUBJECT_SOUND_MODE,
+        ));
+    });
+    let enabled = |label: &str| {
+        ElementHandle::find_by_accessible_label(&window, label)
+            .find(|e| e.accessible_role() == Some(AccessibleRole::Button))
+            .and_then(|b| b.accessible_enabled())
+    };
+    assert_eq!(Some(true), enabled("Retry"));
+    window.global::<AppState>().set_mode_retry_pending(true);
+    assert_eq!(Some(false), enabled("Waiting for confirmation"));
+    assert_eq!(None, enabled("Retry"));
+}
+
+#[test]
+fn a_late_preset_field_error_cannot_relabel_the_newer_factory_curve_retry() {
+    let (_directory, window, events, opener, ledger) = standard_fault_window();
+    assert!(tray_apply_stored_quick_preset(PRESET));
+    let old = wait_event(&events, "preset mismatch", |event| {
+        matches!(event, Event::AudioFinished { .. })
+    });
+    ledger.swallow_next_curve.store(true, SeqCst);
+    window
+        .global::<Actions>()
+        .invoke_apply_factory_equalizer_preset("Piano".into());
+    let refused = wait_event(&events, "unconfirmed factory curve", |event| {
+        matches!(event, Event::FactoryPresetFinished { tone: Some(_), .. })
+    });
+    dispatch(refused);
+    let state = window.global::<AppState>();
+    assert_eq!(
+        crate::messages::SUBJECT_EQUALIZER_PROFILE,
+        state.get_error_message().arg0.as_str()
+    );
+    dispatch(old);
+    assert!(state.get_preset_partial());
+    assert_eq!(
+        crate::messages::SUBJECT_EQUALIZER_PROFILE,
+        state.get_error_message().arg0.as_str()
+    );
+    window.global::<Actions>().invoke_retry();
+    wait(
+        &window,
+        &events,
+        "the newer factory preset succeeds",
+        |_| state.get_eq_preset().as_str() == "Piano" && state.get_error_message().key.is_empty(),
+    );
+    assert_eq!(2, ledger.equalizer_frames());
     assert_eq!(1, ledger.mode_frames().len());
+    assert_eq!(1, opener.opens());
+    stop();
+}
+
+#[test]
+fn an_explicit_disconnect_retires_device_modes_before_retranslation() {
+    let (_directory, window, _events, opener, ledger) = recording_tray_window(test_library());
+    let state = window.global::<AppState>();
+    let actions = window.global::<Actions>();
+    actions.invoke_set_mode_view(0);
+    assert!(state.get_app_mode_view_applies());
+    assert!(state.get_modes().row_count() > 0);
+    actions.invoke_disconnect();
+    assert!(!state.get_app_mode_view_applies());
+    let ru = crate::model::languages::LANGUAGES
+        .iter()
+        .position(|language| language.code == "ru")
+        .unwrap() as i32
+        + 1;
+    actions.invoke_set_language(ru);
+    assert!(!state.get_app_mode_view_applies());
+    assert_eq!(0, state.get_modes().row_count());
+    assert_eq!(0, state.get_mode_rows().row_count());
+    assert!(tray_panel_view().modes.is_empty());
+    assert!(ledger.mode_frames().is_empty());
+    assert_eq!(1, opener.opens());
+    stop();
+}
+
+#[test]
+fn an_older_tray_failure_settles_without_restoring_retry_after_a_newer_window_success() {
+    let (_directory, window, events, opener, ledger) = recording_tray_window(test_library());
+    ledger.swallow_next_mode_write.store(true, SeqCst);
+    assert!(choose_tray_mode("Normal"));
+    let old = wait_event(&events, "unconfirmed tray Normal", |event| {
+        matches!(event, Event::TrayModeFinished { .. })
+    });
+    let actions = window.global::<Actions>();
+    actions.invoke_set_scale(1);
+    let new = wait_event(&events, "confirmed window Transparency", |event| {
+        matches!(event, Event::ModeFinished { tone: None, .. })
+    });
+    dispatch(new);
+    let state = window.global::<AppState>();
+    assert_eq!(1, state.get_scale_position());
+    assert_eq!(Some("Normal"), tray_panel_view().pending_mode.as_deref());
+    dispatch(old);
+    let panel = tray_panel_view();
+    assert_eq!(None, panel.pending_mode);
+    assert_eq!(TrayPanelNotice::None, panel.notice);
+    assert!(!panel.can_retry);
+    assert!(state.get_error_message().key.is_empty());
+    assert_eq!(1, state.get_scale_position());
+    assert_eq!(2, ledger.mode_frames().len());
     assert_eq!(1, opener.opens());
     stop();
 }

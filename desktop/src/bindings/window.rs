@@ -12988,7 +12988,10 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             &window,
             &events,
             "the restored noise canceling mode",
-            |window| window.global::<AppState>().get_scale_position() == 11,
+            |window| {
+                window.global::<AppState>().get_scale_position() == 11
+                    && tray_panel_view().pending_mode.is_none()
+            },
         );
         let restored = tray_panel_view();
         assert_eq!(

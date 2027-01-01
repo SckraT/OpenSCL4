@@ -136,6 +136,7 @@ impl CommandToken {
 struct Shown {
     token: CommandToken,
     tone: FailureTone,
+    subject: &'static str,
 }
 
 /// The banner state without a window, so the identity rules are testable without a Slint window.
@@ -222,19 +223,34 @@ impl BannerState {
         true
     }
 
+    /// Only commands from the same area supersede this operation. Another
+    /// area's notice can own the banner while this result still matters in the panel.
+    fn superseded(&self, token: &CommandToken) -> bool {
+        let slot = token.action.area().slot();
+        self.latest_success[slot].is_some_and(|id| id >= token.submission)
+            || self.latest_terminal[slot].is_some_and(|id| id > token.submission)
+    }
+
     /// Shows the typed failure of one request.
     ///
     /// A stale generation is ignored. An older request does not replace the banner of a newer one that already
     /// failed, so a late completion cannot take the user's Retry back to an already superseded command.
     fn fail(&mut self, token: CommandToken, tone: FailureTone) -> bool {
+        let subject = token.action.subject();
+        self.fail_with_subject(token, tone, subject)
+    }
+
+    fn fail_with_subject(
+        &mut self,
+        token: CommandToken,
+        tone: FailureTone,
+        subject: &'static str,
+    ) -> bool {
         if token.epoch != self.epoch || token.generation != self.generation {
             return false;
         }
         let slot = token.action.area().slot();
-        if self.latest_success[slot].is_some_and(|submission| submission >= token.submission) {
-            return false;
-        }
-        if self.latest_terminal[slot].is_some_and(|submission| submission > token.submission) {
+        if self.superseded(&token) {
             return false;
         }
         if self
@@ -244,13 +260,14 @@ impl BannerState {
         {
             return false;
         }
-        let changed = self.shown.as_ref()
-            != Some(&Shown {
-                token: token.clone(),
-                tone,
-            });
         let submission = token.submission;
-        self.shown = Some(Shown { token, tone });
+        let failure = Shown {
+            token,
+            tone,
+            subject,
+        };
+        let changed = self.shown.as_ref() != Some(&failure);
+        self.shown = Some(failure);
         self.latest_terminal[slot] =
             Some(self.latest_terminal[slot].map_or(submission, |latest| submission.max(latest)));
         changed
@@ -477,6 +494,10 @@ impl BannerBinding {
         }
     }
 
+    pub(super) fn superseded(&self, token: &CommandToken) -> bool {
+        self.lock().superseded(token)
+    }
+
     /// Shows a typed failure in the window's existing banner.
     pub(super) fn fail(&self, window: &AppWindow, token: CommandToken, tone: FailureTone) {
         let _ = self.fail_applied(window, token, tone);
@@ -495,6 +516,24 @@ impl BannerBinding {
             publish(window, &state);
         }
         applied
+    }
+
+    /// A preset can identify the field it could not confirm. The field and
+    /// retry target belong to the same failure, even after retranslation.
+    pub(super) fn fail_preset(
+        &self,
+        window: &AppWindow,
+        token: CommandToken,
+        tone: FailureTone,
+        field: Option<&'static str>,
+    ) {
+        let Some(subject) = field else {
+            return self.fail(window, token, tone);
+        };
+        let mut state = self.lock();
+        if state.fail_with_subject(token, tone, subject) {
+            publish(window, &state);
+        }
     }
 
     /// Resolves the banner of a request the session confirmed.
@@ -572,13 +611,13 @@ fn publish(window: &AppWindow, state: &BannerState) {
         .shown
         .as_ref()
         .map_or_else(crate::messages::empty, |shown| {
-            failure_message(shown.tone, shown.token.action.subject())
+            failure_message(shown.tone, shown.subject)
         });
     app.set_error_message(message);
 }
 
 /// The catalog message of a failed change, for the banner and for a page that names a more precise subject.
-pub(super) fn failure_message(tone: FailureTone, subject: &'static str) -> crate::UiMessage {
+fn failure_message(tone: FailureTone, subject: &'static str) -> crate::UiMessage {
     match tone {
         FailureTone::Refused => crate::messages::setting_write_failure(subject),
         FailureTone::Unconfirmed => crate::messages::setting_write_unconfirmed(subject),

@@ -218,9 +218,6 @@ pub(super) struct ModesState {
     /// Whether the last applied snapshot's connection was Ready.
     ready: bool,
     confirmed: Option<DeviceState>,
-    /// A confirmed outcome applied from a command completion before its snapshot reached this state, for the
-    /// rest of the window to publish through the existing confirmed-value path.
-    applied_outcome: Option<DeviceState>,
     /// The strengths the positioned scale has confirmed in this connection generation.
     ///
     /// The device reports only the active mode's position, so — exactly like the legacy handler — the memory
@@ -418,7 +415,6 @@ impl ModesState {
                     self.strengths.remember_state(&confirmed);
                 }
                 self.tray_seen = self.confirmed_mode_key();
-                self.applied_outcome = Some(confirmed);
                 state_applied = true;
             }
             return TrayCompletion::Confirmed { state_applied };
@@ -437,7 +433,6 @@ impl ModesState {
             return false;
         }
         self.snapshot_revision = view.revision;
-        self.applied_outcome = None;
         let new_generation = view.generation != self.generation;
         self.generation = view.generation;
         self.confirmed = view.last_confirmed;
@@ -478,19 +473,15 @@ impl ModesState {
         invalidate_mode_retry
     }
 
-    /// Drops the tray panel's pending selection, notice, retry, strength memory and shown revision.
-    fn clear_tray(&mut self) {
-        self.tray_pending = None;
-        self.deferred_retry = None;
+    /// The notice clock spans devices. Everything tied to the selected device
+    /// leaves with it, including mode rows that a language change can redraw.
+    fn reset_for_open(&mut self) {
+        *self = Self {
+            notice_clock: self.notice_clock.clone(),
+            next_operation: self.next_operation,
+            ..Self::default()
+        };
         self.set_tray_notice(TrayPanelNotice::None);
-        self.tray_seen = None;
-        self.tray_retry = None;
-        self.retry_in_flight = None;
-        self.strengths = RememberedStrengths::default();
-        self.generation = 0;
-        self.snapshot_revision = 0;
-        self.ready = false;
-        self.applied_outcome = None;
     }
 
     /// The stable key of the confirmed mode of the confirmed snapshot, through the shared catalog setting.
@@ -811,10 +802,20 @@ impl ModesBinding {
     /// banner. A queued completion cannot change one ahead of the other.
     pub(super) fn tray_finished(
         &mut self,
+        token: &CommandToken,
         pending: &TrayPendingMode,
         result: &CommandResult,
         revision: u64,
     ) -> bool {
+        if self.banner.superseded(token) {
+            // A newer window command already settled. Release just this
+            // operation's wait, preserving the newer notice and retry target.
+            return self
+                .state
+                .tray_pending
+                .take_if(|own| own == pending)
+                .is_some();
+        }
         self.state.finish_tray_command(pending, result, revision) != TrayCompletion::Ignored
     }
 
@@ -829,18 +830,7 @@ impl ModesBinding {
 
     /// Clears the page when a new session attempt starts; the confirmed snapshot republishes it.
     pub(super) fn reset_for_open(&mut self, window: &AppWindow) {
-        {
-            let state = &mut self.state;
-            let notice_clock = state.notice_clock.clone();
-            let next_operation = state.next_operation;
-            *state = ModesState {
-                notice_clock,
-                next_operation,
-                ..ModesState::default()
-            };
-            // The reset is a notice event: it clears any notice shown before it, including the preset family's.
-            state.set_tray_notice(TrayPanelNotice::None);
-        }
+        self.state.reset_for_open();
         publish_modes(window, &self.state);
     }
 
@@ -1122,12 +1112,6 @@ impl ModesBinding {
             state.tray_notice,
             state.tray_notice_sequence,
         )
-    }
-
-    /// Drops the tray panel's pending mode, notice, retry and strength memory when the target or attempt changes.
-    pub(super) fn clear_tray(&mut self) {
-        let state = &mut self.state;
-        state.clear_tray();
     }
 
     /// The stable key of the failed tray mode selection the panel's Retry may repeat, while the confirmed
@@ -3026,7 +3010,7 @@ mod tests {
 
         // A new target/epoch clears the old view; a result of the previous target's command stays ignored
         // even when the new session's command id restarts from one, and the new pending stays intact.
-        modes.clear_tray();
+        modes.reset_for_open();
         let mut new_target = ready(a3954_state());
         new_target.generation = 1;
         new_target.revision = 1;
@@ -3184,14 +3168,13 @@ mod tests {
         assert_eq!(None, modes.tray_retry);
         assert_eq!(Some("Normal".to_owned()), modes.confirmed_mode_key());
         assert_eq!(modes.snapshot_revision, snapshot_revision);
-        assert!(modes.applied_outcome.is_some());
         let snapshot = Arc::clone(&handle.subscribe().borrow());
         assert_eq!(snapshot_revision, snapshot.revision);
         modes.apply_view(&snapshot);
         assert_eq!(Some("Normal".to_owned()), modes.confirmed_mode_key());
         assert!(modes.tray_pending.is_none());
         assert_eq!(TrayPanelNotice::None, modes.tray_notice);
-        assert!(modes.applied_outcome.is_none());
+        assert_eq!(snapshot.revision, modes.snapshot_revision);
         handle.close().await.expect("close the virtual link");
     }
 

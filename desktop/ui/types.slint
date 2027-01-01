@@ -503,6 +503,7 @@ export global AppState {
     // a change the device did not take, shown above the page, as a catalog message; the empty message hides the
     // banner. The message's key says whether a write that may have reached the device was confirmed (#319).
     in property <UiMessage> error-message;
+    in property <bool> mode-retry-pending;
     in property <ToastKind> toast;
     in property <int> toast-revision;
     in property <int> toast-count;

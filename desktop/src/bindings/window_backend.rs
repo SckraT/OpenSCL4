@@ -235,7 +235,7 @@ impl Backend {
             } => {
                 if !self
                     .modes
-                    .tray_finished(&pending, &result, snapshot_revision)
+                    .tray_finished(&token, &pending, &result, snapshot_revision)
                 {
                     return;
                 }
@@ -767,23 +767,11 @@ impl Backend {
         };
         match token.action() {
             RetryAction::Mode(setting) => {
-                let _ =
-                    self.modes
-                        .retry(&window, sound_modes::ModeRequest::SoundMode(setting), token);
+                self.retry_mode(&window, sound_modes::ModeRequest::SoundMode(setting), token);
                 self.render_tray();
             }
             RetryAction::ModeSelection(request) => {
-                // A failed tray selection repeats through the same pending identity as the original tray
-                // selection, independently of which command family currently owns the tray notice slot. The
-                // exact request stored in the banner token is submitted; a stale, already-confirmed or no
-                // longer offered mode is dismissed before any frame.
-                if let Some(key) = request.tray_key()
-                    && self.modes.owns_tray_retry(key)
-                {
-                    let _ = self.retry_failed_tray_mode(&window, request, token);
-                } else {
-                    let _ = self.modes.retry(&window, request, token);
-                }
+                self.retry_mode(&window, request, token);
                 self.render_tray();
             }
             RetryAction::Equalizer(setting) => self.eq.retry(&window, setting, token),
@@ -810,22 +798,20 @@ impl Backend {
         }
     }
 
-    /// Repeats a failed tray mode selection from the main window's banner while preserving the exact
-    /// command and tray pending identity. The tray panel's current notice owner does not gate this Retry.
-    fn retry_failed_tray_mode(
+    /// Keep the exact banner request, including scale position. Both the window
+    /// and tray must defer a top-level mode while a preset can still confirm it.
+    fn retry_mode(
         &mut self,
         window: &AppWindow,
         request: sound_modes::ModeRequest,
         token: CommandToken,
     ) -> bool {
         let Some(key) = request.tray_key() else {
-            return false;
+            return self.modes.retry(window, request, token);
         };
         let view = self.tray_panel_view();
-        if view.pending_mode.is_some() {
-            // This failed mode selection (or another mode command) is already pending: a second Retry is a
-            // no-op and must not start another command.
-            return false;
+        if view.pending_preset.is_none() && !self.modes.owns_tray_retry(key) {
+            return self.modes.retry(window, request, token);
         }
         let Some(panel_request) = view.admit_mode_retry(key) else {
             self.modes.abandon_retry(window, token, request);
@@ -1052,7 +1038,6 @@ impl Backend {
     /// Drops every view of the attempt that is ending: its epoch, its session and the pages that showed it.
     fn reset_attempt_views(&mut self) {
         self.target.reset();
-        self.modes.clear_tray();
         let Some(window) = self.window() else {
             return;
         };
@@ -1061,6 +1046,7 @@ impl Backend {
         self.banner.set_epoch(&window, self.target.epoch);
         self.banner.dismiss(&window);
         self.eq.reset_for_open(&window);
+        self.modes.reset_for_open(&window);
         self.settings.detach();
         self.library.detach(&window);
         self.diagnostics.detach();
@@ -1383,6 +1369,15 @@ impl Backend {
     /// A confirmed model makes the menu a device menu instead of "no devices"; the connection stage is shown while a
     /// session is opened or recovered.
     fn render_tray(&mut self) {
+        if let Some(window) = self.window() {
+            window.global::<AppState>().set_mode_retry_pending(
+                self.modes.retry_waiting()
+                    && matches!(
+                        self.banner.retry_action(self.target.generation),
+                        Some(RetryAction::Mode(_) | RetryAction::ModeSelection(_))
+                    ),
+            );
+        }
         let view = self.tray_panel_view();
         let ldac = self.target.devices.confirmed.and_then(|state| state.ldac);
         self.tray.render(&mut self.preferences, &view, ldac);

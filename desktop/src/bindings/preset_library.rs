@@ -970,14 +970,8 @@ impl LibraryBinding {
                 }
             }
             Some(tone) => {
-                self.banner.fail(window, token, tone);
-                // The banner names the preset; the failed field is the more useful cause when it is known. The page
-                // publishes the field's subject key, and the catalog words the sentence (#319).
-                if let Some(subject) = failed_subject(&report.end) {
-                    window
-                        .global::<AppState>()
-                        .set_error_message(super::banner::failure_message(tone, subject));
-                }
+                self.banner
+                    .fail_preset(window, token, tone, failed_subject(&report.end));
                 if self.partial {
                     self.publish(window);
                 }
