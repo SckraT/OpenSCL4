@@ -3005,19 +3005,17 @@ mod tests {
             );
         }
 
-        // A new generation's snapshot neither completes nor drops the waiting selection. The old command's
-        // own success settles it afterwards without overwriting the newer generation's confirmed snapshot.
+        // A new generation retires the wait. Even the old command's own
+        // success cannot settle a selection on the new link.
         let mut next_generation = ready(a3954_state());
         next_generation.generation = 2;
         next_generation.revision = 3;
         modes.apply_view(&next_generation);
-        assert_eq!(Some(current.clone()), modes.tray_pending);
+        assert!(modes.tray_pending.is_none());
         assert_eq!(TrayPanelNotice::None, modes.tray_notice);
         assert_eq!(None, modes.tray_retry);
         assert_eq!(
-            TrayCompletion::Confirmed {
-                state_applied: false
-            },
+            TrayCompletion::Ignored,
             modes.finish_tray_command(&current, &success, 2)
         );
         assert!(modes.tray_pending.is_none());
