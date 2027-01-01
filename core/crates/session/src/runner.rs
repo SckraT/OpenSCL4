@@ -89,6 +89,12 @@ impl Clone for SessionHandle {
 }
 
 impl SessionHandle {
+    /// Reads the latest published state without subscribing or advancing a
+    /// watcher. The caller owns an immutable snapshot, not a watch read lock.
+    pub fn latest_view(&self) -> Arc<SessionView> {
+        Arc::clone(&self.view.borrow())
+    }
+
     /// Subscribes to the latest session snapshot.
     pub fn subscribe(&self) -> watch::Receiver<Arc<SessionView>> {
         self.view.clone()

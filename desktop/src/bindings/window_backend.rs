@@ -74,7 +74,7 @@ impl Backend {
     /// later, so publish the snapshot already available from the session, subject to the same watermark.
     fn publish_latest_snapshot(&mut self) {
         if let Some(handle) = self.session.handle() {
-            let view = handle.subscribe().borrow().clone();
+            let view = handle.latest_view();
             if self.accept_snapshot(&view) {
                 self.publish(&view);
             }

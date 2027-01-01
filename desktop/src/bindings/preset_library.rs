@@ -1075,8 +1075,7 @@ impl LibraryBinding {
         let session = self.session.clone();
         let still_connected = || {
             session.handle().is_some_and(|handle| {
-                let views = handle.subscribe();
-                let view = views.borrow();
+                let view = handle.latest_view();
                 view.generation == generation
                     && matches!(view.connection, ConnectionState::Ready(device) if device.model == model)
             })

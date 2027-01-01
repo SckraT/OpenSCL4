@@ -277,7 +277,7 @@ impl DiagnosticsBinding {
             self.failure = DiagnosticFailure::NotReady;
             return;
         };
-        let generation = handle.subscribe().borrow().generation;
+        let generation = handle.latest_view().generation;
         // A new run is a new selection: a late result of the previous one cannot change these rows.
         self.selection = self.selection.wrapping_add(1);
         let selection = self.selection;
