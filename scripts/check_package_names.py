@@ -13,6 +13,7 @@ from cleanup_check import NAMES
 
 UPSTREAM = "OpenSCQ30"
 URL = f"https://github.com/Oppzippy/{UPSTREAM}"
+DESKTOP_CREDITS = (URL + "/", f"“{UPSTREAM}”")
 ENCODINGS = ("utf-8", "utf-16-le", "utf-16-be")
 # One occurrence per literal, per payload. Never strip a pattern from a whole file.
 OLD_PACKAGE = f"com.oppzippy.{UPSTREAM.lower()}"
@@ -33,19 +34,23 @@ def clean_name(path: str):
 def check_bytes(label: str, data: bytes, exceptions=()):
     clean_name(label)
     folded = data.lower()
-    for word in NAMES:
-        # UTF-16 ASCII hits can overlap in BE and LE when surrounded by zeroes.
-        if not any(word.encode(enc) in folded for enc in ENCODINGS):
-            continue
-        for literal in exceptions:
-            for enc in ENCODINGS:
-                token = literal.encode(enc)
-                if token in data:
-                    data = data.replace(token, b" ", 1)
-                    break
-        folded = data.lower()
-        if any(word.encode(enc) in folded for enc in ENCODINGS):
-            raise ValueError(f"Retired name in {label}")
+    needles = [word.encode(enc) for word in NAMES for enc in ENCODINGS]
+    if not any(token in folded for token in needles):
+        return
+    for literal in exceptions:
+        for enc in ENCODINGS:
+            token = literal.encode(enc)
+            if token in data:
+                data = data.replace(token, b" ", 1)
+                break
+    folded = data.lower()
+    if any(token in folded for token in needles):
+        raise ValueError(f"Retired name in {label}")
+
+
+# A short ASCII DEX string_data_item starts with a single ULEB128 length byte
+# and ends with a zero. Do not waive a channel ID inside another class name.
+DEX_INPUTS = tuple(chr(len(value)) + value + "\0" for value in CHANNELS)
 
 
 def check_apk(path: Path):
@@ -62,10 +67,11 @@ def check_apk(path: Path):
             if name == "resources.arsc":
                 allowed = (f"<a href={URL}>{UPSTREAM}</a>",)
             elif re.fullmatch(r"classes\d*\.dex", name):
-                allowed = CHANNELS
+                allowed = DEX_INPUTS
                 found_export |= EXPORT.encode() in data
-            elif re.fullmatch(r"lib/[^/]+/libopenscl4_android\.so", name):
-                allowed = (DATABASE,)
+            elif re.fullmatch(r"lib/(?:arm64-v8a|armeabi-v7a|x86|x86_64)/libopenscl4_android\.so", name):
+                # The pinned Rust build pools the previous and current filenames.
+                allowed = (DATABASE + "openscl4.sqlite",)
             check_bytes(name, data, allowed)
         if not found_export:
             raise ValueError("Missing profile export filename in Android code")
@@ -83,7 +89,7 @@ def check_files(root: Path):
             continue
         allowed = ()
         if name in ("openscl4.exe", "usr/bin/openscl4"):
-            allowed = (URL, UPSTREAM)
+            allowed = DESKTOP_CREDITS
         elif name == "usr/share/doc/openscl4/README.md":
             allowed = (f"Based on {UPSTREAM} by Kyle Scheuing and contributors: {URL}",)
         elif name == "DEBIAN/control":
@@ -93,7 +99,7 @@ def check_files(root: Path):
 
 def check_command(path: Path, desktop: bool):
     data = path.read_bytes()
-    check_bytes(path.name, data, (URL, UPSTREAM) if desktop else ())
+    check_bytes(path.name, data, DESKTOP_CREDITS if desktop else ())
     if desktop and EXPORT.encode() not in data:
         raise ValueError("Missing profile export filename in Desktop")
     with tempfile.TemporaryDirectory() as work:

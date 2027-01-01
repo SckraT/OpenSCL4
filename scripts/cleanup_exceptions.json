@@ -65,6 +65,12 @@
     "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "f629c68675af17443b7247c0e6a15b6393c96375b6cf33fb45c1fdda63643d3d"
   },
+  "android/app/src/test/java/io/github/sckrat/openscl4/features/migration/MigratedProfileStoreTest.kt": {
+    "owner": "#593",
+    "reason": "Original 1.x input for direct catalog and profile migration and explicit recovery.",
+    "review": "Retain while direct upgrades from 1.x are supported.",
+    "sha256": "e92c4dbfce1e6a0d9682f01bfe9d0438087a3f78074d8414d6575f7b0c0b2cae"
+  },
   "android/app/src/test/java/io/github/sckrat/openscl4/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt": {
     "owner": "#593",
     "reason": "Original input for upgrade, restoration or import tests.",
@@ -171,7 +177,7 @@
     "owner": "#593",
     "reason": "Original project, source link and contributor credit.",
     "review": "Recheck the exact literals when this evidence changes.",
-    "sha256": "015efe9c4697f1ed79997d7043b8a5402502bdf324bec347c7b1f8326e75a6ca"
+    "sha256": "155a5ad597db7a0a704002beee6cb370967f38da7e34116f0b98a8a1d2d520e4"
   },
   "docs/evidence/304-app-check-en-checks.txt": {
     "owner": "#593",

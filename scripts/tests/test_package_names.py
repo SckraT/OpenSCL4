@@ -26,7 +26,13 @@ class PackageNamesTest(unittest.TestCase):
     def test_payload_cannot_reuse_a_credit_in_a_new_location(self):
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work)
-            (folder / "openscl4.exe").write_bytes(check.URL.encode())
+            program = folder / "openscl4.exe"
+            for bad in (f"{check.UPSTREAM}ActiveSetting", f"Error: {check.UPSTREAM}Database not found",
+                        f"Old{check.UPSTREAM}", f"{check.URL}Renamed"):
+                program.write_bytes(bad.encode())
+                with self.assertRaises(ValueError):
+                    check.check_files(folder)
+            program.write_bytes(" ".join(check.DESKTOP_CREDITS).encode())
             check.check_files(folder)
             (folder / "log").write_bytes(check.URL.encode())
             with self.assertRaises(ValueError):
@@ -37,14 +43,17 @@ class PackageNamesTest(unittest.TestCase):
             apk = Path(work) / "app.apk"
             content = {
                 "AndroidManifest.xml": b"id",
-                "classes.dex": (check.EXPORT + "\0" + check.CHANNELS[0]).encode(),
+                "classes.dex": (check.EXPORT + "\0\x38" + check.CHANNELS[0] + "\0").encode(),
                 "resources.arsc": f"<a href={check.URL}>{check.UPSTREAM}</a>".encode("utf-16-le"),
-                "lib/x86/libopenscl4_android.so": check.DATABASE.encode(),
+                "lib/x86/libopenscl4_android.so": (check.DATABASE + "openscl4.sqlite").encode(),
             }
             for mutation in (
                 {}, {f"res/{check.NAMES[0].upper()}.png": b""},
                 {"res/text": check.DATABASE.encode()},
                 {"classes2.dex": check.NAMES[0].encode()},
+                {"classes2.dex": (check.CHANNELS[0] + "Renamed").encode()},
+                {"classes2.dex": ("Prefix" + check.CHANNELS[0]).encode()},
+                {"lib/x86/libopenscl4_android.so": (check.DATABASE + ".log").encode()},
                 {"AndroidManifest.xml": check.NAMES[1].encode("utf-16-le")},
                 {"resources.arsc": check.URL.encode()}, {"classes.dex": b"no export"},
             ):

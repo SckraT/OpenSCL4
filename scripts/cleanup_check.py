@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from dedup_metrics import (
-    AREAS, RAW_STRING, ROOT, AreaMetrics, count_sources, require_coverage,
+    AREAS, RAW_STRING, ROOT, AreaMetrics, count_sources, product_line_flags, require_coverage,
     skip_block_comment, skip_char_or_lifetime, skip_string,
 )
 
@@ -59,12 +59,22 @@ def snapshot(files: dict[str, bytes]) -> Snapshot:
             lines["path: " + path] += 1
         text = ""
         if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-            text = raw.decode("utf-16")
+            text = raw.decode("utf-16", errors="replace")
         elif b"\0" not in raw:
-            try:
-                text = raw.decode("utf-8")
-            except UnicodeDecodeError:
-                pass
+            text = raw.decode("utf-8", errors="replace")
+        else:
+            # A resource compiler may accept UTF-16 without a BOM. Look for
+            # wide names on either byte alignment before classifying a blob.
+            folded = raw.lower()
+            for encoding in ("utf-16-le", "utf-16-be"):
+                offsets = [folded.find(word.encode(encoding)) for word in NAMES]
+                if any(index >= 0 for index in offsets):
+                    start = min(index for index in offsets if index >= 0) % 2
+                    text = raw[start:].decode(encoding, errors="replace")
+                    break
+            else:
+                if any(word.encode() in folded for word in NAMES):
+                    text = raw.decode("utf-8", errors="replace")
         if any(word in text.lower() for word in NAMES):
             lines.update(line for line in text.splitlines() if any(word in line.lower() for word in NAMES))
         if lines:
@@ -88,7 +98,7 @@ def snapshot(files: dict[str, bytes]) -> Snapshot:
                 outside.add(path)
             for area, suffix in AREAS.items():
                 if path.startswith(area + "/") and name.suffix == suffix:
-                    if not text and raw:
+                    if raw and (not text or "\ufffd" in text):
                         raise ValueError(f"Invalid source encoding: {path}")
                     sources[area][name] = text
                     break
@@ -164,7 +174,13 @@ def name_errors(after: Snapshot) -> list[str]:
         if (not all(entry.get(key) for key in ("owner", "reason", "review"))
                 or path not in after.matches or entry.get("sha256") != after.digest(path)):
             errors.append(f"Invalid or stale name exception: {path}")
+    product = after.product_paths()
     for path in after.matches:
+        if path in product and path.endswith(".rs") and path != "lib/src/storage/android_database.rs":
+            text = after.texts.get(path, "")
+            if any(live and line in after.matches[path]
+                   for live, line in zip(product_line_flags(text), text.splitlines())):
+                errors.append(f"Retired name in product Rust: {path}")
         if any(name in path.lower() for name in NAMES):
             errors.append(f"Retired name in path: {path}")
         if path not in after.exceptions:
