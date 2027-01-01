@@ -705,7 +705,10 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
         Id::WindNoiseSuppression => toggle(wind_noise_suppression(state)?),
         Id::WindNoiseDetected => {
             let detected = wind_noise_detected(state)?;
-            information_with_translation(detected.to_string(), if detected { "Yes" } else { "No" })
+            Setting::Information {
+                value: detected.to_string(),
+                translated_value: labels::wind_detection_label(detected),
+            }
         }
         Id::RealTimeAdaptiveNoiseCanceling => toggle(
             state

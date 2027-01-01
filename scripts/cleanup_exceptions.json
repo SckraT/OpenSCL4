@@ -227,6 +227,12 @@
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
     "sha256": "6db7b0307366905c2b1afb8ea8907871d7e70dffd2a0b9c0b30c5e2c1f9c02be"
   },
+  "android/app/src/main/java/com/oppzippy/openscq30/lib/wrapper/Setting.kt": {
+    "owner": "#591",
+    "reason": "The shared information label uses the current Android namespace for the generated catalog bindings.",
+    "review": "Update the package and imports in #591 and remove this exception.",
+    "sha256": "073113e8e5ab03fba47feb5a41e8b9ab6fcee604db09f2e0840cc17ce9c6a78b"
+  },
   "android/app/src/main/java/com/oppzippy/openscq30/ui/DeviceServiceConnection.kt": {
     "owner": "#591",
     "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
@@ -611,6 +617,12 @@
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "be687280c2dd5b671a09a978268e6b36f4f1310db295e5ff3825f3c718a9b546"
   },
+  "android/app/src/test/java/com/oppzippy/openscq30/ui/sound/SoundSettingEditorRobolectricTest.kt": {
+    "owner": "#591",
+    "reason": "The Compose regression test loads the current Android package and generated locale bindings.",
+    "review": "Update the package and imports in #591 and remove this exception.",
+    "sha256": "e6cc0f246111c8018fc47a01445ff7997556302f2fd8de18b655dbb21932a8ec"
+  },
   "android/app/src/test/java/com/oppzippy/openscq30/widget/SettingWidgetSettingsTest.kt": {
     "owner": "#591",
     "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
@@ -837,7 +849,7 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths and Desktop binding paths during the staged migrations.",
     "review": "Recompute on each path change and drop this entry after the affected paths move in #585 and #591.",
-    "sha256": "0401946484eefc1ff0c46e1b6037dac03cb25e25bd2599b2004c4b712ecdf347"
+    "sha256": "fd81acf15b3680f9d7ee3f171e846d3fbddc402a3b16de8edd3a9bd1643b8ea3"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",
