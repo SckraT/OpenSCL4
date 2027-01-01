@@ -4,9 +4,9 @@
 
 OpenSCL4 controls supported Soundcore headphones, earbuds and speakers on Windows, Linux and Android. It is free, open source and works without an account.
 
-![OpenSCL4 1.0.0 on Windows and Android](docs/images/openscl4-overview-en.png)
+![Liberty 4 Pro overview with battery levels for both earbuds and the case on Windows and Android](docs/images/openscl4-overview-en.png)
 
-_OpenSCL4 1.0.0 on Windows and Android._
+_These screenshots show OpenSCL4 2.14.0 built from [`d119ca47b`](https://github.com/SckraT/OpenSCL4/commit/d119ca47baa39282f0fd26562d7573db4a7021c5). Both the Windows app and the Android app in an emulator use the same virtual Liberty 4 Pro (A3954)._
 
 [Download 1.0.0](https://github.com/SckraT/OpenSCL4/releases/tag/v1.0.0) · [Install](#install) · [Supported devices](#supported-devices)
 
@@ -22,13 +22,13 @@ OpenSCL4 brings the Soundcore settings you use every day into one app.
 - **Desktop.** Tray menu, light and dark themes, interface scaling and a layout you can rearrange.
 - **Android.** Background connection, notification controls, a home-screen widget, an LDAC quick-settings tile and auto-connect.
 
-![OpenSCL4 sound mode on Windows and Android](docs/images/openscl4-soundmode-en.png)
+![Liberty 4 Pro noise canceling set to strength 5 on Windows and Android](docs/images/openscl4-soundmode-en.png)
 
-_Sound mode: noise cancelling, transparency and strength._
+_Windows combines mode and strength on one slider. On Android, choose a mode and adjust its strength separately._
 
-![OpenSCL4 equalizer with the Bass Booster profile](docs/images/openscl4-equalizer-en.png)
+![Eight-band Liberty 4 Pro equalizer with a custom curve on Windows and Android](docs/images/openscl4-equalizer-en.png)
 
-_Eight bands, Soundcore profiles and custom curves._
+_The same curve boosts 100 Hz by 1.8 dB and 200 Hz by 0.8 dB on both platforms._
 
 The interface is available in 16 languages, including Russian. Available features depend on the model, firmware and connection state.
 
