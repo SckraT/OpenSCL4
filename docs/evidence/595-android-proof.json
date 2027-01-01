@@ -1,0 +1,108 @@
+{
+  "contract": "io.github.sckrat.openscl4",
+  "source": "a4e4b583f93a8f4a3ede579564a57a76583e8c47",
+  "certificateSha256": "597f1984b9c99bec494195d71f9d24e131cace75c66b613698f05d6cdc32a14f",
+  "productionApks": [
+    {
+      "name": "openscl4-1.0.2-android-arm64-v8a.apk",
+      "commit": "d8218d5d1e22fc4007dd6a62bbe2de437139ebf2",
+      "versionCode": "1000002",
+      "versionName": "1.0.2",
+      "abi": "arm64-v8a",
+      "sha256": "a3686c372cca7d0dcabc1c542c6c13b7d05dbc4c49550c084b34f021c07ea9d5"
+    },
+    {
+      "name": "openscl4-1.0.2-android-armeabi-v7a.apk",
+      "commit": "d8218d5d1e22fc4007dd6a62bbe2de437139ebf2",
+      "versionCode": "1000002",
+      "versionName": "1.0.2",
+      "abi": "armeabi-v7a",
+      "sha256": "092f0a6f39239e73117f5e209cf7d56c936d9873d157824fa66c6d0e98d8e7b6"
+    },
+    {
+      "name": "openscl4-1.0.2-android-x86_64.apk",
+      "commit": "d8218d5d1e22fc4007dd6a62bbe2de437139ebf2",
+      "versionCode": "1000002",
+      "versionName": "1.0.2",
+      "abi": "x86_64",
+      "sha256": "c8d05216338a1422bb1b82f8a2deee836d2067af25e323e14915a2da3aba5eff"
+    },
+    {
+      "name": "openscl4-1.0.2-android-x86.apk",
+      "commit": "d8218d5d1e22fc4007dd6a62bbe2de437139ebf2",
+      "versionCode": "1000002",
+      "versionName": "1.0.2",
+      "abi": "x86",
+      "sha256": "c1d990fc6d23478ca8f02fee4ebfdf1a6283e8b0e510c819e313c31ba4f6ceab"
+    },
+    {
+      "name": "openscl4-2.14.0-android-arm64-v8a.apk",
+      "commit": "a4e4b583f93a8f4a3ede579564a57a76583e8c47",
+      "versionCode": "2014000",
+      "versionName": "2.14.0",
+      "abi": "arm64-v8a",
+      "sha256": "e57ba0522e2ae2ca57f7d2d174e51efd07aa7805bdb3c31b2171669f3a783b73"
+    },
+    {
+      "name": "openscl4-2.14.0-android-armeabi-v7a.apk",
+      "commit": "a4e4b583f93a8f4a3ede579564a57a76583e8c47",
+      "versionCode": "2014000",
+      "versionName": "2.14.0",
+      "abi": "armeabi-v7a",
+      "sha256": "a81ef03cbe5798f3f3f9ee4d0009d7f65407d85785f6a46cefc8ecc60a41de09"
+    },
+    {
+      "name": "openscl4-2.14.0-android-x86_64.apk",
+      "commit": "a4e4b583f93a8f4a3ede579564a57a76583e8c47",
+      "versionCode": "2014000",
+      "versionName": "2.14.0",
+      "abi": "x86_64",
+      "sha256": "b0687c3246508ae1ff5570ec501d30e70981ee45993966f4c9f23090640d35f2"
+    },
+    {
+      "name": "openscl4-2.14.0-android-x86.apk",
+      "commit": "a4e4b583f93a8f4a3ede579564a57a76583e8c47",
+      "versionCode": "2014000",
+      "versionName": "2.14.0",
+      "abi": "x86",
+      "sha256": "fdb25c41a03701a7fe5348ecc84f2ca8937a334ddd1f25afc1cda3a5b37706ad"
+    },
+    {
+      "name": "openscl4-2.14.0-android-arm64-v8a.apk",
+      "commit": "f957b8ffb02dca2fab692db1dfee5f7796d3e8a1",
+      "versionCode": "2014000",
+      "versionName": "2.14.0",
+      "abi": "arm64-v8a",
+      "sha256": "52b4646121fafe1e04a6b568ad7b7e00a6ad12aed2685ca8794bdc260ba2a8f7"
+    }
+  ],
+  "instrumentation": {
+    "abi": "x86_64",
+    "build": "debug",
+    "workflow": "3dbece7872a5bc0fa5e0b2358ba4a5655f9cddd4",
+    "jobs": [
+      {
+        "api": 35,
+        "job": "https://github.com/SckraT/OpenSCL4/actions/runs/53210736145/job/164778766218",
+        "appSha256": "290e3cedfb69e4c0fd81f5f5838eb692b42e043cbcbbf9c4c7fdf2c91ba5a4e5",
+        "testsSha256": "aa6b4587c0947450218a8c613600cc56a4e3b1e0b54e90d9f113294b61368602",
+        "counts": {
+          "all-lifecycle": 3,
+          "surfaces": 8,
+          "profiles": 9
+        }
+      },
+      {
+        "api": 36,
+        "job": "https://github.com/SckraT/OpenSCL4/actions/runs/53210736145/job/164778766639",
+        "appSha256": "63b30bdcf06b9caa999ce57a8bd93d839141574d843f85845cf095107d49ffa9",
+        "testsSha256": "8b1ca999c01f6c4690b1ab4ae9a61c3b5978e36948bfe48be0f850e6d2d973a8",
+        "counts": {
+          "all-lifecycle": 3,
+          "surfaces": 8,
+          "profiles": 9
+        }
+      }
+    ]
+  }
+}
