@@ -73,6 +73,38 @@ pub(super) enum Republish {
     /// The saved theme or device colour changed the device art, so the cards and the device hero must be filled
     /// again.
     Art,
+    Language(&'static str),
+    Modes,
+    TrayItems,
+}
+
+/// Settings own their persistence and presentation. The window only
+/// refreshes projections that also need the current device or tray.
+pub(super) enum Change {
+    Theme(i32),
+    Palette(i32),
+    Scale(i32),
+    Color(i32),
+    Badge(bool),
+    Language(i32),
+    ModeView(i32),
+    Tray(bool),
+    TrayItem(i32, bool),
+    CloseToTray(bool),
+}
+
+pub(super) fn install_actions(actions: &crate::Actions<'_>, apply: fn(Change)) {
+    use Change::*;
+    actions.on_set_app_theme(move |index| apply(Theme(index)));
+    actions.on_set_palette(move |index| apply(Palette(index)));
+    actions.on_set_mode_view(move |index| apply(ModeView(index)));
+    actions.on_set_content_scale(move |index| apply(Scale(index)));
+    actions.on_set_device_color(move |index| apply(Color(index)));
+    actions.on_set_badge(move |on| apply(Badge(on)));
+    actions.on_set_language(move |index| apply(Language(index)));
+    actions.on_set_tray(move |on| apply(Tray(on)));
+    actions.on_set_tray_item(move |index, on| apply(TrayItem(index, on)));
+    actions.on_set_close_to_tray(move |on| apply(CloseToTray(on)));
 }
 
 /// The application's settings page.
@@ -272,8 +304,34 @@ impl Preferences {
         self.layout = self.presentation.layout().clone();
     }
 
+    pub(super) fn change(&mut self, window: &AppWindow, change: Change) -> Republish {
+        match change {
+            Change::Theme(index) => return self.set_theme(window, index),
+            Change::Palette(index) => return self.set_palette(window, index),
+            Change::Scale(index) => return self.set_content_scale(window, index),
+            Change::Color(index) => return self.set_device_color(window, index),
+            Change::Badge(on) => self.set_badge(window, on),
+            Change::Language(index) => {
+                return Republish::Language(self.set_language(window, index));
+            }
+            Change::ModeView(index) => {
+                if window.global::<AppState>().get_app_mode_view_applies() {
+                    self.set_mode_view(window, index);
+                    return Republish::Modes;
+                }
+            }
+            Change::Tray(on) => self.set_tray(window, on),
+            Change::TrayItem(index, on) => {
+                self.set_tray_item(window, index, on);
+                return Republish::TrayItems;
+            }
+            Change::CloseToTray(on) => self.set_close_to_tray(window, on),
+        }
+        Republish::Nothing
+    }
+
     /// The theme choice: as in the system, light, dark.
-    pub(super) fn set_theme(&mut self, window: &AppWindow, index: i32) -> Republish {
+    fn set_theme(&mut self, window: &AppWindow, index: i32) -> Republish {
         self.config.settings.theme = match index {
             1 => AppTheme::Light,
             2 => AppTheme::Dark,
@@ -284,7 +342,7 @@ impl Preferences {
     }
 
     /// The accent choice: purple, sage, rose.
-    pub(super) fn set_palette(&mut self, window: &AppWindow, index: i32) -> Republish {
+    fn set_palette(&mut self, window: &AppWindow, index: i32) -> Republish {
         self.config.settings.accent = match index {
             1 => Accent::Sage,
             2 => Accent::Rose,
@@ -295,13 +353,13 @@ impl Preferences {
     }
 
     /// The content scale choice: 100, 110 or 125 percent.
-    pub(super) fn set_content_scale(&mut self, window: &AppWindow, index: i32) -> Republish {
+    fn set_content_scale(&mut self, window: &AppWindow, index: i32) -> Republish {
         self.config.settings.content_scale = ContentScale::from_index(index);
         self.save_and_apply(window);
         Republish::Nothing
     }
 
-    pub(super) fn set_mode_view(&mut self, window: &AppWindow, index: i32) {
+    fn set_mode_view(&mut self, window: &AppWindow, index: i32) {
         self.config.settings.sound_mode_view = match index {
             0 => SoundModeView::Tiles,
             1 => SoundModeView::Scale,
@@ -311,7 +369,7 @@ impl Preferences {
     }
 
     /// The device colour in pictures: as the theme, silver or black.
-    pub(super) fn set_device_color(&mut self, window: &AppWindow, index: i32) -> Republish {
+    fn set_device_color(&mut self, window: &AppWindow, index: i32) -> Republish {
         self.config.settings.earbuds_color = match index {
             1 => Some(EarbudsColor::Silver),
             2 => Some(EarbudsColor::Black),
@@ -322,7 +380,7 @@ impl Preferences {
     }
 
     /// Whether the one-earbud badge is shown.
-    pub(super) fn set_badge(&mut self, window: &AppWindow, on: bool) {
+    fn set_badge(&mut self, window: &AppWindow, on: bool) {
         self.config.settings.one_earbud_badge = on;
         self.save_and_apply(window);
     }
@@ -331,7 +389,7 @@ impl Preferences {
     /// re-evaluates every `@tr` binding and the library's words are read again), the page's own values are published
     /// in it, and the window's bindings fill their materialized words again from [`Backend::retranslate`]. Returns the
     /// language the window now speaks.
-    pub(super) fn set_language(&mut self, window: &AppWindow, index: i32) -> &'static str {
+    fn set_language(&mut self, window: &AppWindow, index: i32) -> &'static str {
         self.config.settings.language = usize::try_from(index - 1)
             .ok()
             .and_then(|index| LANGUAGES.get(index))
@@ -347,7 +405,7 @@ impl Preferences {
     }
 
     /// Shows or takes away the notification-area icon.
-    pub(super) fn set_tray(&mut self, window: &AppWindow, on: bool) {
+    fn set_tray(&mut self, window: &AppWindow, on: bool) {
         if self.config.settings.tray == on {
             return;
         }
@@ -361,7 +419,7 @@ impl Preferences {
     ///
     /// The choice is kept with the other saved settings and published by the same shared visibility rule the native
     /// menu and the tray panel use; the next `render_tray` applies it without a restart.
-    pub(super) fn set_tray_item(&mut self, window: &AppWindow, index: i32, on: bool) {
+    fn set_tray_item(&mut self, window: &AppWindow, index: i32, on: bool) {
         if !self.config.settings.tray_items.set(index, on) {
             return;
         }
@@ -370,7 +428,7 @@ impl Preferences {
     }
 
     /// Whether closing the window leaves the app in the notification area.
-    pub(super) fn set_close_to_tray(&mut self, window: &AppWindow, on: bool) {
+    fn set_close_to_tray(&mut self, window: &AppWindow, on: bool) {
         if self.config.settings.close_to_tray == on {
             return;
         }

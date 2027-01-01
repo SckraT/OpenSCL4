@@ -17,7 +17,7 @@ use super::{
 };
 use crate::bindings::{
     CLOSE_TIMEOUT, Event, app_catalog,
-    app_preferences::{Preferences, Republish},
+    app_preferences::{self, Change, Preferences, Republish},
     app_settings::{CaseFeature, RowEdit},
     app_transfer,
     banner::{CommandToken, RetryAction, tone_of_outcome},
@@ -584,64 +584,19 @@ impl Backend {
         }
     }
 
-    /// The Settings page's theme choice: saved, applied to the window and the system title bar, and the device art
-    /// is filled again in the colour the theme draws. The open session is not touched.
-    fn set_app_theme(&mut self, index: i32) {
-        let Some(window) = self.window() else {
-            return;
-        };
-        if self.preferences.set_theme(&window, index) == Republish::Art {
-            self.republish_art();
+    fn change_preference(&mut self, change: Change) {
+        let Some(window) = self.window() else { return };
+        if matches!(change, Change::Tray(false)) && self.hidden_to_tray && !self.exiting {
+            self.show_window();
+        }
+        match self.preferences.change(&window, change) {
+            Republish::Art => self.republish_art(),
+            Republish::Language(language) => self.retranslate(&window, language),
+            Republish::TrayItems => self.retire_unoffered_mode_retry(),
+            Republish::Modes => self.modes.retranslate(&window),
+            Republish::Nothing => {}
         }
         self.render_tray();
-    }
-
-    /// The Settings page's accent choice: saved and applied to the window's palette. The session is not touched.
-    fn set_app_palette(&mut self, index: i32) {
-        let Some(window) = self.window() else {
-            return;
-        };
-        let _ = self.preferences.set_palette(&window, index);
-        self.render_tray();
-    }
-
-    /// The Settings page's content scale: saved and applied to the window. The session is not touched.
-    fn set_app_content_scale(&mut self, index: i32) {
-        let Some(window) = self.window() else {
-            return;
-        };
-        let _ = self.preferences.set_content_scale(&window, index);
-        self.render_tray();
-    }
-
-    /// The Settings page's device colour: saved, and the art is filled again in it. The session is not touched.
-    fn set_app_device_color(&mut self, index: i32) {
-        let Some(window) = self.window() else {
-            return;
-        };
-        if self.preferences.set_device_color(&window, index) == Republish::Art {
-            self.republish_art();
-        }
-        self.render_tray();
-    }
-
-    /// The Settings page's one-earbud badge choice: saved and shown at once. The session is not touched.
-    fn set_app_badge(&mut self, on: bool) {
-        let Some(window) = self.window() else {
-            return;
-        };
-        self.preferences.set_badge(&window, on);
-    }
-
-    /// The Settings page's language choice: the release client's live language change. The bundled translation is
-    /// selected at once, so Slint re-evaluates every `@tr` binding, and every word the bindings materialized from the
-    /// library is filled again in the new language. The open session is not touched.
-    fn set_app_language(&mut self, index: i32) {
-        let Some(window) = self.window() else {
-            return;
-        };
-        let language = self.preferences.set_language(&window, index);
-        self.retranslate(&window, language);
     }
 
     /// Fills the language-dependent words this backend published again, as the release window's render does after
@@ -664,7 +619,6 @@ impl Backend {
         self.publish_overview();
         self.publish_panels();
         self.banner.retranslate(window);
-        self.render_tray();
     }
 
     #[cfg(windows)]
@@ -675,37 +629,6 @@ impl Backend {
                 self.preferences.tray_mut().retry_windows_registration();
             }
         }
-    }
-
-    /// The Settings page's notification-area icon: shown or taken away at once, without touching the session.
-    fn set_app_tray(&mut self, on: bool) {
-        let Some(window) = self.window() else {
-            return;
-        };
-        if !on && self.hidden_to_tray && !self.exiting {
-            self.show_window();
-        }
-        self.preferences.set_tray(&window, on);
-        self.render_tray();
-    }
-
-    /// One section of the notification area's menu: kept with the other saved settings.
-    fn set_app_tray_item(&mut self, index: i32, on: bool) {
-        let Some(window) = self.window() else {
-            return;
-        };
-        self.preferences.set_tray_item(&window, index, on);
-        self.retire_unoffered_mode_retry();
-        self.render_tray();
-    }
-
-    /// Whether closing the window keeps the app in the notification area: saved and used by the close rule at once.
-    fn set_app_close_to_tray(&mut self, on: bool) {
-        let Some(window) = self.window() else {
-            return;
-        };
-        self.preferences.set_close_to_tray(&window, on);
-        self.render_tray();
     }
 
     /// Opens the home-screen layout editor; the saved order it changes is published by the layout actions.
@@ -2004,33 +1927,9 @@ pub(super) fn install_actions(window: &AppWindow, clipboard: app_transfer::Clipb
         });
     });
 
-    // The app's own Settings page: its choices are saved with the release client's own configuration and applied
-    // without touching the one open session (`app_preferences`).
-    actions.on_set_app_theme(|index| with_backend(|backend| backend.set_app_theme(index)));
-    actions.on_set_palette(|index| with_backend(|backend| backend.set_app_palette(index)));
-    actions.on_set_mode_view(|index| {
-        with_backend(|backend| {
-            if let Some(window) = backend.window()
-                && window.global::<AppState>().get_app_mode_view_applies()
-            {
-                backend.preferences.set_mode_view(&window, index);
-                backend.modes.retranslate(&window);
-            }
-        });
+    app_preferences::install_actions(&actions, |change| {
+        with_backend(|backend| backend.change_preference(change));
     });
-    actions.on_set_content_scale(|index| {
-        with_backend(|backend| backend.set_app_content_scale(index));
-    });
-    actions.on_set_device_color(|index| {
-        with_backend(|backend| backend.set_app_device_color(index));
-    });
-    actions.on_set_badge(|on| with_backend(|backend| backend.set_app_badge(on)));
-    actions.on_set_language(|index| with_backend(|backend| backend.set_app_language(index)));
-    actions.on_set_tray(|on| with_backend(|backend| backend.set_app_tray(on)));
-    actions.on_set_tray_item(|index, on| {
-        with_backend(|backend| backend.set_app_tray_item(index, on));
-    });
-    actions.on_set_close_to_tray(|on| with_backend(|backend| backend.set_app_close_to_tray(on)));
     actions.on_edit_layout(|| with_backend(Backend::edit_layout));
     actions.on_layout_visible(|index, visible| {
         with_backend(|backend| backend.layout_visible(index, visible));
