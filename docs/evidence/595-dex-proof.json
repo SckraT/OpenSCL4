@@ -1,0 +1,92 @@
+[
+  {
+    "apkSha256": "a3686c372cca7d0dcabc1c542c6c13b7d05dbc4c49550c084b34f021c07ea9d5",
+    "phase": "published",
+    "hasCurrentWidgetReceiver": false,
+    "hasEarlierWidgetReceiver": true,
+    "hasCurrentWorker": false,
+    "hasEarlierWorker": false,
+    "hasEarlierWorkerNameString": false
+  },
+  {
+    "apkSha256": "092f0a6f39239e73117f5e209cf7d56c936d9873d157824fa66c6d0e98d8e7b6",
+    "phase": "published",
+    "hasCurrentWidgetReceiver": false,
+    "hasEarlierWidgetReceiver": true,
+    "hasCurrentWorker": false,
+    "hasEarlierWorker": false,
+    "hasEarlierWorkerNameString": false
+  },
+  {
+    "apkSha256": "c8d05216338a1422bb1b82f8a2deee836d2067af25e323e14915a2da3aba5eff",
+    "phase": "published",
+    "hasCurrentWidgetReceiver": false,
+    "hasEarlierWidgetReceiver": true,
+    "hasCurrentWorker": false,
+    "hasEarlierWorker": false,
+    "hasEarlierWorkerNameString": false
+  },
+  {
+    "apkSha256": "c1d990fc6d23478ca8f02fee4ebfdf1a6283e8b0e510c819e313c31ba4f6ceab",
+    "phase": "published",
+    "hasCurrentWidgetReceiver": false,
+    "hasEarlierWidgetReceiver": true,
+    "hasCurrentWorker": false,
+    "hasEarlierWorker": false,
+    "hasEarlierWorkerNameString": false
+  },
+  {
+    "apkSha256": "e57ba0522e2ae2ca57f7d2d174e51efd07aa7805bdb3c31b2171669f3a783b73",
+    "phase": "candidate",
+    "hasCurrentWidgetReceiver": true,
+    "hasEarlierWidgetReceiver": false,
+    "hasCurrentWorker": true,
+    "hasEarlierWorker": false,
+    "hasEarlierWorkerNameString": true
+  },
+  {
+    "apkSha256": "a81ef03cbe5798f3f3f9ee4d0009d7f65407d85785f6a46cefc8ecc60a41de09",
+    "phase": "candidate",
+    "hasCurrentWidgetReceiver": true,
+    "hasEarlierWidgetReceiver": false,
+    "hasCurrentWorker": true,
+    "hasEarlierWorker": false,
+    "hasEarlierWorkerNameString": true
+  },
+  {
+    "apkSha256": "b0687c3246508ae1ff5570ec501d30e70981ee45993966f4c9f23090640d35f2",
+    "phase": "candidate",
+    "hasCurrentWidgetReceiver": true,
+    "hasEarlierWidgetReceiver": false,
+    "hasCurrentWorker": true,
+    "hasEarlierWorker": false,
+    "hasEarlierWorkerNameString": true
+  },
+  {
+    "apkSha256": "fdb25c41a03701a7fe5348ecc84f2ca8937a334ddd1f25afc1cda3a5b37706ad",
+    "phase": "candidate",
+    "hasCurrentWidgetReceiver": true,
+    "hasEarlierWidgetReceiver": false,
+    "hasCurrentWorker": true,
+    "hasEarlierWorker": false,
+    "hasEarlierWorkerNameString": true
+  },
+  {
+    "apkSha256": "52b4646121fafe1e04a6b568ad7b7e00a6ad12aed2685ca8794bdc260ba2a8f7",
+    "phase": "transition",
+    "hasCurrentWidgetReceiver": false,
+    "hasEarlierWidgetReceiver": true,
+    "hasCurrentWorker": false,
+    "hasEarlierWorker": true,
+    "hasEarlierWorkerNameString": true
+  },
+  {
+    "apkSha256": "48a3d49364769d5429e93a9ec3e8fbff03fa5013275cef0b6121b7dd850ed304",
+    "phase": "before",
+    "hasCurrentWidgetReceiver": false,
+    "hasEarlierWidgetReceiver": true,
+    "hasCurrentWorker": false,
+    "hasEarlierWorker": true,
+    "hasEarlierWorkerNameString": false
+  }
+]

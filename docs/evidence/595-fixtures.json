@@ -1,0 +1,113 @@
+{
+  "avds": [
+    {
+      "abi": "x86_64",
+      "api": 35,
+      "apkSha256": {
+        "candidate": "63c4c4b017a5d56e94cb666a65d2353bba7c6716a2a936704978b8d957e5c3e1",
+        "old": "62182b4973fbe32ee6967a0295c818e73b49355a6b782fd06b883f3feccf74d3"
+      },
+      "build": "debug",
+      "deviceModels": [
+        "A3954",
+        "A3062"
+      ],
+      "driver": "f009a5288a93d36f5a1e318afcd4e10ad1d8b9d7",
+      "job": "https://github.com/SckraT/OpenSCL4/actions/runs/53212570875/job/164784626330",
+      "preferences": 3,
+      "presetRevision": 1,
+      "quickPresets": 1,
+      "roomProfiles": 1,
+      "roomSchema": 13,
+      "scenario": "direct",
+      "slots": 2,
+      "sources": {
+        "candidate": "a4e4b583f93a8f4a3ede579564a57a76583e8c47",
+        "old": "d8218d5d1e22fc4007dd6a62bbe2de437139ebf2"
+      },
+      "sqliteProfiles": 1,
+      "storeMarkerBackupIdenticalOnRestart": true,
+      "validatedStates": 3
+    },
+    {
+      "abi": "x86_64",
+      "api": 35,
+      "apkSha256": {
+        "candidate": "2ee90dbca339c4ccfe281ba24b10b17d13df23ddbcf870721c1257b061fd3f3d",
+        "old": "84647fbbdcde08b2dc7e13da8078102b9b64f646ac44f614e694f4b871115e93",
+        "transition": "64061e10ebec9c7b78fdb37c5c1bc9fa18fd8cadc423397f4aae2a6e7209b515"
+      },
+      "build": "debug",
+      "deviceModels": [
+        "A3954",
+        "A3062"
+      ],
+      "driver": "2002b1818bfbae40344b38da72a1a580e73c1082",
+      "job": "https://github.com/SckraT/OpenSCL4/actions/runs/53215330268/job/164793335233",
+      "jobStates": [
+        "ENQUEUED",
+        "ENQUEUED",
+        "SUCCEEDED",
+        "SUCCEEDED"
+      ],
+      "preferences": 3,
+      "presetRevision": 1,
+      "quickPresets": 1,
+      "roomProfiles": 1,
+      "roomSchema": 13,
+      "scenario": "through",
+      "slots": 2,
+      "sources": {
+        "candidate": "a4e4b583f93a8f4a3ede579564a57a76583e8c47",
+        "old": "d8218d5d1e22fc4007dd6a62bbe2de437139ebf2",
+        "transition": "f957b8ffb02dca2fab692db1dfee5f7796d3e8a1"
+      },
+      "sqliteProfiles": 1,
+      "storeMarkerBackupIdenticalOnRestart": true,
+      "validatedStates": 4
+    },
+    {
+      "abi": "x86_64",
+      "api": 35,
+      "apkSha256": {
+        "candidate": "c39ab009435f0eae0cdfb65ca286f3d48ecbd74bce143a04240abbedc1e968a3"
+      },
+      "build": "debug",
+      "driver": "96f6c2988146a8d8e4c35cac319dc7158b235f2b",
+      "job": "https://github.com/SckraT/OpenSCL4/actions/runs/53216246050/job/164796246182",
+      "jobStates": [
+        "ENQUEUED",
+        "ENQUEUED",
+        "SUCCEEDED",
+        "SUCCEEDED"
+      ],
+      "scenario": "bound",
+      "sources": {
+        "candidate": "a4e4b583f93a8f4a3ede579564a57a76583e8c47"
+      }
+    }
+  ],
+  "classes": {
+    "testX86_64DebugUnitTest": {
+      "io.github.sckrat.openscl4.features.migration.LegacyProfileMigrationBridgeTest": 11,
+      "io.github.sckrat.openscl4.features.migration.LegacyProfileMigrationTest": 26,
+      "io.github.sckrat.openscl4.widget.SettingWidgetSettingsTest": 10,
+      "io.github.sckrat.openscl4.widget.SettingWidgetStateTest": 15
+    },
+    "testX86_64DebugUnitTestRobolectric": {
+      "io.github.sckrat.openscl4.features.battery.ModularOverviewSystemBatteryRobolectricTest": 7,
+      "io.github.sckrat.openscl4.features.migration.MigratedRoomQuickPresetSlotTest": 2,
+      "io.github.sckrat.openscl4.features.modular.ClosedModeSystemSurfacesRobolectricTest": 37,
+      "io.github.sckrat.openscl4.features.modular.ModularA3028A3029RobolectricTest": 1,
+      "io.github.sckrat.openscl4.features.modular.ModularA3951SubmodesRobolectricTest": 1,
+      "io.github.sckrat.openscl4.features.phonelink.AndroidPhoneLinkMonitorTest": 3,
+      "io.github.sckrat.openscl4.features.quicksettings.LdacTileServicePhoneLinkTest": 6,
+      "io.github.sckrat.openscl4.features.soundcoredevice.service.DeviceServiceForegroundNotificationTest": 7,
+      "io.github.sckrat.openscl4.features.soundcoredevice.service.DeviceServiceTaskRemovalTest": 3,
+      "io.github.sckrat.openscl4.ui.StoredPresetSelectionRobolectricTest": 2,
+      "io.github.sckrat.openscl4.ui.sound.ProfileExportRobolectricTest": 2,
+      "io.github.sckrat.openscl4.ui.sound.SoundSettingEditorRobolectricTest": 3
+    }
+  },
+  "source": "a4e4b583f93a8f4a3ede579564a57a76583e8c47"
+}
