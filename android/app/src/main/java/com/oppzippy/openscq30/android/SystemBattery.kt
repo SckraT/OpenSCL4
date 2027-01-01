@@ -11,7 +11,7 @@ import android.bluetooth.BluetoothDevice
  */
 object SystemBattery {
     init {
-        System.loadLibrary("openscq30_android")
+        System.loadLibrary("openscl4_android")
     }
 
     /** The percentage 0 to 100, or -1 when Android has no reading for this device. */

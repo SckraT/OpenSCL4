@@ -57,10 +57,8 @@
     <string name="connect_to_a_device_to_configure_the_widget">Mit einem Gerät verbinden, um Widget zu konfigurieren</string>
     <string name="configure_later">Später konfigurieren</string>
     <string name="system_theme">System-Designthema</string>
-    <string name="theme">Designthema</string>
     <string name="light">Hell</string>
     <string name="dark">Dunkel</string>
-    <string name="dynamic_color">Dynamische Farben</string>
     <string name="in_effect">In Benutzung</string>
     <string name="copy_logs_to_clipboard_unfiltered">Logs in Zwischenablage kopieren (ungefiltert)</string>
     <string name="custom">Benutzerdefiniert</string>

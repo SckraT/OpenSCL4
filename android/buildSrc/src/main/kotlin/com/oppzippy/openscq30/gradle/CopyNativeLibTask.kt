@@ -37,6 +37,9 @@ abstract class CopyNativeLibTask @Inject constructor(
     fun copy() {
         val gradleBuildProfile = this.gradleBuildProfile.get()
         val cargoProfile = this.cargoProfile.get()
+        fsOps.delete {
+            delete(outputDirectory)
+        }
         fsOps.copy {
             from(inputFile.get())
             into(outputDirectory.get().asFile.resolve(androidAbi.get()))

@@ -40,7 +40,7 @@ Trace the issue to its client entry point before editing, and verify the result 
     `scripts/pilot-app-check.ps1` drives this window through UI Automation in English and Russian: the saved-record catalog and its Connect, Add and Forget actions, the overview's confirmed values and keyboard scale, a saved Space One Pro record's ambient-mode tiles with their confirmed change, the P20i/P25i/R50i record's factory preset chips and read-only curve with a confirmed preset selection, the equalizer page and a band write confirmed after the settle window, each wired device page (including the Comfort and Power pages the shared catalog fills), the diagnostics page with its three read-only probes, review, local archive and prefilled issue, and (with the notification area on) closing to the tray and restoring by a second start; its committed evidence is `docs/evidence/integration-1.3-<language>-{checks,uia}.txt` with the `docs/images/integration-1.3-*.png` screenshots, and the app's own session log proves one session opened at a time and the last one closed before the process left. The virtual-device end-to-end coverage of the migration and the saved preset is the Rust test `pilot::app_wiring::tests::a_migrated_preset_is_applied_on_the_virtual_a3954_through_the_appwindow`, beside the tray, settings, diagnostics and presentation tests in the same module. The [shared preset conversions](../lib/src/client/saved_presets.rs) preserve 1.x field names and map stored profiles to measured values.
 
 - **CLI device settings.** `openscl4 device` selects a saved device and reads or writes its settings through the same `SessionHandle`. A saved demonstration device is served by that model's virtual responder, so the flow runs without Bluetooth; a real saved device opens through the Windows RFCOMM or Linux BlueZ transport. [CLI settings contract](#cli-settings-contract)
-- **Android.** `DeviceService` routes saved targets to `AutoConnectCoordinator`. The process uses one modular session with external recovery. Compose, the foreground notification, widget and LDAC tile share its confirmed state. Only an explicit demo selection can open a virtual device. See the [Android interface](android-interface.md) and [connection policy](android-connection-spec.md#modular-android-policy-510). Run `cargo test --locked -p openscq30-android` and, from `android/`, `./gradlew testX86_64DebugUnitTest :app:compileX86_64DebugAndroidTestKotlin`.
+- **Android.** `DeviceService` routes saved targets to `AutoConnectCoordinator`. The process uses one modular session with external recovery. Compose, the foreground notification, widget and LDAC tile share its confirmed state. Only an explicit demo selection can open a virtual device. See the [Android interface](android-interface.md) and [connection policy](android-connection-spec.md#modular-android-policy-510). Run `cargo test --locked -p openscl4-android` and, from `android/`, `./gradlew testX86_64DebugUnitTest :app:compileX86_64DebugAndroidTestKotlin`.
 
 The confirmed snapshot publishes the shared settings catalog in `ModularSnapshot.catalog`. Each entry carries the existing camelCase `SettingId`, category, `ModularSettingKind` (control, information or action), typed `Setting` with its bounds, options and localized labels, and availability from `availability::setting_availability` over the same `SettingMap`. The JSON custom type distinguishes missing rows, absent optional selections, `false` and `0`.
 
@@ -599,7 +599,7 @@ cargo test --locked -p openscl4-lib --no-default-features
 cargo test --locked -p openscl4-cli
 cargo tree --locked -p openscl4-cli -e features -i openscl4-lib
 cargo tree --locked -p openscl4-desktop -e features -i openscl4-lib
-cargo tree --locked -p openscq30-android -e features -i openscl4-lib
+cargo tree --locked -p openscl4-android -e features -i openscl4-lib
 cargo test --locked -p openscl4-lib --all-features
 ```
 
@@ -610,8 +610,8 @@ Run `python -B scripts/check_cargo_boundaries.py` for the Cargo graphs and negat
 With the relevant host prerequisites installed, the current Rust-client suite is:
 
 ```sh
-cargo test --locked -p openscl4-lib -p openscl4-desktop -p openscq30-android
-cargo clippy --locked -p openscl4-lib -p openscl4-desktop -p openscq30-android --all-targets -- -D warnings
+cargo test --locked -p openscl4-lib -p openscl4-desktop -p openscl4-android
+cargo clippy --locked -p openscl4-lib -p openscl4-desktop -p openscl4-android --all-targets -- -D warnings
 cargo fmt --all --check
 python3 -m unittest discover -s scripts/tests -v
 python3 scripts/model_parity_surfaces.py --report

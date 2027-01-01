@@ -57,10 +57,8 @@
         &lt;p&gt;לפרטים נוספים, ראה &lt;a href=https://github.com/SckraT/OpenSCL4/blob/master/CHANGELOG.md&gt;CHANGELOG.md&lt;/a&gt;.&lt;/p&gt;
     </string>
     <string name="custom">מותאם אישית</string>
-    <string name="theme">ערכת נושא</string>
     <string name="system_theme">ערכת נושא של המערכת</string>
     <string name="light">בהירה</string>
     <string name="dark">כהה</string>
-    <string name="dynamic_color">צבע דינמי</string>
     <string name="copy_logs_to_clipboard_unfiltered">העתק יומני רישום ללוח (ללא סינון)</string>
 </resources>

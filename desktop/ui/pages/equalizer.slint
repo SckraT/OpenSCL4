@@ -2,6 +2,7 @@
 // profiles in and out. Rust (src/equalizer.rs) works out the chart; the points, sliders and fields sit in the same
 // columns, one per band.
 import { Theme } from "../theme.slint";
+import { GridRules } from "../layout_rules.slint";
 import { Icons } from "../icons.slint";
 import { AppState, Actions, Page, EqBand, EqProfile, EqOutcome, ProfileSaveState, ImportItem, TransferNote } from "../types.slint";
 import { Icon, IconButton, Button, ButtonKind, Chip, TextLink, Panel, PanelHeading, Note, Banner, Tag, ProfileCurve, MenuItem, CheckRow, TextField } from "../components/basics.slint";
@@ -760,12 +761,12 @@ export component EqualizerPage inherits VerticalLayout {
             MainColumn {
                 row: 0;
                 col: 0;
-                width: root.wide ? parent.width - parent.spacing - aside.width : parent.width;
+                width: root.wide ? GridRules.main-width(parent.width, parent.spacing, aside.width) : parent.width;
             }
             aside := AsideColumn {
                 row: root.wide ? 0 : 1;
                 col: root.wide ? 1 : 0;
-                width: root.wide ? max(280px, min(380px, parent.width * 0.34)) : parent.width;
+                width: root.wide ? GridRules.aside-width(parent.width, 280px, 380px, 0.34) : parent.width;
             }
         }
         // a set width, so that the wrapped texts in it know how tall they are

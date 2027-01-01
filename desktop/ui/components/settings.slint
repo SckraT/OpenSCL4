@@ -1,6 +1,7 @@
 // A setting as a row of a section page, in the control its kind needs.
 import { SpinBox } from "std-widgets.slint";
-import { Select } from "select.slint";
+import { Select, SelectRules } from "select.slint";
+import { ControlRowRules } from "../layout_rules.slint";
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { AppState, Actions, RowKind, SettingRow, SettingsPanel, PanelKind } from "../types.slint";
@@ -134,17 +135,62 @@ export component SettingRowView inherits Rectangle {
     private property <string> description: SettingText.description(setting.id, AppState.device-is-speaker);
     // the rows of a list; empty for every other kind
     private property <[string]> devices: root.setting.kind == RowKind.list ? root.setting.options : [];
+    // The words an action's button carries, so the row can measure the field it places (#623).
+    private property <string> action-label: root.setting.id == "resetButtonsToDefault" ? @tr("Reset")
+        : root.setting.id == "powerOff" ? @tr("Turn off") : root.label;
+    // The words the field draws: a drop-down's value, an information row's text or an action's label.
+    private property <string> field-text:
+        root.setting.kind == RowKind.select
+            ? (root.setting.index >= 0 && root.setting.index < root.setting.options.length
+                ? root.setting.options[root.setting.index] : "")
+        : root.setting.kind == RowKind.info ? root.setting.text
+        : root.setting.kind == RowKind.action ? root.action-label : "";
+    private property <length> field-text-width: field-measure.preferred-width;
+    // The width the field needs to draw its value in full, and the width it keeps while the row has room for it.
+    private property <length> field-needed:
+        root.setting.kind == RowKind.select ? max(160px, SelectRules.value-width(root.field-text-width))
+        : (root.setting.kind == RowKind.range || root.setting.kind == RowKind.hue) ? 260px
+        : root.setting.kind == RowKind.time ? 186px
+        : root.setting.kind == RowKind.toggle ? 39px
+        : root.setting.kind == RowKind.info ? root.field-text-width + (root.copyable ? 4px + 32px : 0px)
+        : root.setting.kind == RowKind.action ? root.field-text-width + 14px + 14px + 8px + Theme.icon-small
+        : 0px;
+    private property <length> field-minimum:
+        root.setting.kind == RowKind.select ? 250px
+        : (root.setting.kind == RowKind.range || root.setting.kind == RowKind.hue) ? 260px
+        : root.setting.kind == RowKind.time ? 186px
+        : root.setting.kind == RowKind.toggle ? 39px
+        : root.field-needed;
+    // A field that can use the row's width takes it once it sits under the label.
+    private property <bool> field-stretches: root.setting.kind == RowKind.select
+        || root.setting.kind == RowKind.range || root.setting.kind == RowKind.hue;
+    private property <bool> stacked: ControlRowRules.stacked(root.width, label-measure.preferred-width, root.field-needed);
+    private property <length> field-beside: ControlRowRules.field-width(root.width, label-measure.preferred-width, root.field-minimum, root.field-needed);
+    private property <length> field-width: root.stacked
+        ? (root.field-stretches ? root.width : min(root.field-needed, root.width))
+        : root.field-beside;
+    private property <length> row-gap: ControlRowRules.gap-for(root.width, label-measure.preferred-width, root.field-beside);
+    private property <length> label-column-width: root.stacked
+        ? root.width
+        : ControlRowRules.label-width(root.width, root.row-gap, root.field-beside);
     // The row is a flow: the divider is the first element of the layout and the height comes from the content, so a
     // wrapped label or a long reason grows the row instead of pushing the control out of it.
     VerticalLayout {
         spacing: 0px;
         if !root.first: Divider { }
-        if root.setting.kind != RowKind.list: HorizontalLayout {
+        if root.setting.kind != RowKind.list: FlexboxLayout {
+            // The label and the field stay side by side while the row can hold both, and the field moves under the
+            // label when it cannot: only the axis changes, so neither is recreated and a resize keeps the field's
+            // focus and its own state (#623).
+            flex-direction: root.stacked ? column : row;
+            flex-wrap: no-wrap;
+            spacing: root.stacked ? ControlRowRules.stacked-gap : root.row-gap;
+            alignment: start;
+            cross-axis-alignment: root.stacked ? start : center;
             padding-top: root.first ? 2px : 15px;
             padding-bottom: 13px;
-            spacing: 18px;
-            VerticalLayout {
-                horizontal-stretch: 1;
+            label-column := VerticalLayout {
+                width: root.label-column-width;
                 alignment: center;
                 spacing: 4px;
                 Text {
@@ -170,25 +216,24 @@ export component SettingRowView inherits Rectangle {
                 }
             }
             if root.setting.kind == RowKind.toggle: Toggle {
+                width: root.field-width;
                 checked: root.setting.checked;
                 enabled: root.setting.enabled;
                 label: root.label;
-                y: (parent.height - self.height) / 2;
                 toggled(on) => { Actions.set-toggle(root.setting.id, on); }
             }
             if root.setting.kind == RowKind.select: Select {
-                width: 250px;
+                width: root.field-width;
                 height: 40px;
                 model: root.setting.options;
                 current-index: root.setting.index;
                 enabled: root.setting.enabled;
                 label: root.label;
-                y: (parent.height - self.height) / 2;
                 selected(index) => { Actions.set-option(root.setting.id, index); }
             }
             if root.setting.kind == RowKind.range || root.setting.kind == RowKind.hue: HorizontalLayout {
                 spacing: 12px;
-                width: 260px;
+                width: root.field-width;
                 slider := RangeSlider {
                     minimum: root.setting.minimum;
                     maximum: root.setting.maximum;
@@ -215,6 +260,7 @@ export component SettingRowView inherits Rectangle {
             }
             if root.setting.kind == RowKind.info: HorizontalLayout {
                 spacing: 4px;
+                width: root.field-width;
                 Text {
                     text: root.setting.text;
                     color: Theme.text;
@@ -230,16 +276,17 @@ export component SettingRowView inherits Rectangle {
                 }
             }
             if root.setting.kind == RowKind.action: Button {
-                text: root.setting.id == "resetButtonsToDefault" ? @tr("Reset") : root.setting.id == "powerOff" ? @tr("Turn off") : root.label;
+                text: root.action-label;
+                width: root.field-width;
                 kind: ButtonKind.danger;
                 has-icon: true;
                 icon: root.setting.id == "powerOff" ? Icons.power : Icons.reset;
                 enabled: root.setting.enabled;
-                y: (parent.height - self.height) / 2;
                 clicked => { Actions.press(root.setting.id); }
             }
             if root.setting.kind == RowKind.time: HorizontalLayout {
                 spacing: 6px;
+                width: root.field-width;
                 SpinBox {
                     width: 90px;
                     minimum: 0;
@@ -302,6 +349,23 @@ export component SettingRowView inherits Rectangle {
                 }
             }
         }
+    }
+    // The field's own words, measured with the field's own font: the row decides from it whether the field still
+    // fits beside its label. It is never drawn and takes no part in the layout.
+    field-measure := Text {
+        visible: false;
+        text: root.field-text;
+        font-size: root.setting.kind == RowKind.info ? 13px : Theme.font-body;
+        font-weight: root.setting.kind == RowKind.action ? 500 : 400;
+        wrap: no-wrap;
+    }
+    // The label's own words, measured with the label's own font, for the same decision.
+    label-measure := Text {
+        visible: false;
+        text: root.label;
+        font-size: 14px;
+        font-weight: 500;
+        wrap: no-wrap;
     }
 }
 

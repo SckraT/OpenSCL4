@@ -247,14 +247,14 @@ val cargoTargetDirectory: File = rustWorkspaceDir.resolve("target")
 
 val buildHostNativeForTests = tasks.register<Exec>("buildHostNativeForTests") {
     workingDir = rustWorkspaceDir
-    commandLine("cargo", "build", "--locked", "-p", "openscq30-android")
+    commandLine("cargo", "build", "--locked", "-p", "openscl4-android")
 }
 
 tasks.withType<Test>().configureEach {
     dependsOn(buildHostNativeForTests)
     inputs.files(
         fileTree(cargoTargetDirectory.resolve("debug")) {
-            include("openscq30_android.dll", "libopenscq30_android.so", "libopenscq30_android.dylib")
+            include("openscl4_android.dll", "libopenscl4_android.so", "libopenscl4_android.dylib")
         },
     ).withPropertyName("hostNativeLibrary")
     systemProperty("jna.library.path", cargoTargetDirectory.resolve("debug").absolutePath)
@@ -276,6 +276,7 @@ val robolectricClasses = listOf(
     "*ModularOverviewSystemBatteryRobolectricTest",
     "*StoredPresetSelectionRobolectricTest",
     "*ProfileExportRobolectricTest",
+    "*SoundSettingEditorRobolectricTest",
 )
 
 val robolectricTest = tasks.register<Test>("testX86_64DebugUnitTestRobolectric") {
@@ -342,7 +343,7 @@ gradleToCargoProfiles.forEach { (gradleBuildProfile, cargoProfile) ->
             description = "Copy rust libs for ($gradleBuildProfile-${abi.android}) to jniLibs"
             this.gradleBuildProfile = gradleBuildProfile
             this.cargoProfile = cargoProfile
-            this.inputFile = File("$cargoTargetDirectory/${abi.rust}/$cargoProfile/libopenscq30_android.so")
+            this.inputFile = File("$cargoTargetDirectory/${abi.rust}/$cargoProfile/libopenscl4_android.so")
             this.androidAbi = abi.android
             this.outputDirectory =
                 layout.buildDirectory.get().asFile.resolve(
@@ -356,7 +357,7 @@ gradleToCargoProfiles.forEach { (gradleBuildProfile, cargoProfile) ->
                 description = "Generate kotlin bindings using uniffi-bindgen"
                 this.rustWorkspaceDirectory = rustWorkspaceDir
                 this.nativeLibraryFile.set(
-                    cargoTargetDirectory.resolve("${abi.rust}/$cargoProfile/libopenscq30_android.so"),
+                    cargoTargetDirectory.resolve("${abi.rust}/$cargoProfile/libopenscl4_android.so"),
                 )
                 this.uniffiConfigFile.set(rustProjectDir.resolve("uniffi.toml"))
                 this.outputDirectory = layout.buildDirectory.get().asFile

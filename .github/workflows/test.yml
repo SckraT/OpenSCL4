@@ -56,7 +56,7 @@ jobs:
       - name: Run shared and current client tests
         run: >-
           dbus-run-session -- cargo llvm-cov --locked --no-report --no-cfg-coverage
-          -p openscl4-lib -p openscl4-desktop -p openscq30-android
+          -p openscl4-lib -p openscl4-desktop -p openscl4-android
           -p openscl4-transport -p openscl4-protocol -p openscl4-transport-mock
           -p openscl4-models -p openscl4-session -p openscl4-transport-bluez
           -p openscl4-profiles -p openscl4-diagnostics

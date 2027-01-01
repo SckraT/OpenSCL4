@@ -71,11 +71,9 @@
     <string name="configure_widget">Налаштувати віджет</string>
     <string name="connect_to_a_device_to_configure_the_widget">Підключіть пристрій для налаштування віджета</string>
     <string name="configure_later">Налаштувати пізніше</string>
-    <string name="theme">Тема</string>
     <string name="system_theme">Системна</string>
     <string name="light">Світла</string>
     <string name="dark">Темна</string>
-    <string name="dynamic_color">Мінливий колір</string>
     <string name="copy_logs_to_clipboard_unfiltered">Копіювати записи до буфера обміну (без фільтрації)</string>
     <string name="custom">Власні</string>
 </resources>

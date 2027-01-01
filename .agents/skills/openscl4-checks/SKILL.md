@@ -40,7 +40,7 @@ For a shared behavior change, follow [shared contracts](../../../docs/agents/tes
 Run the Rust boundary, profile and corpus checks on the supported host. From the repository root run
 
 ```sh
-cargo test --locked -p openscq30-android -p openscl4-profiles
+cargo test --locked -p openscl4-android -p openscl4-profiles
 cargo test --locked -p openscl4-protocol --test conformance
 ```
 
@@ -63,7 +63,7 @@ cargo clippy --locked -p openscl4-lib -p openscl4-desktop --all-targets -- -D wa
 cargo fmt --all --check
 ```
 
-Add `-p openscq30-android` to both cargo commands when `android/src/`, `lib/src/api/` or an exported UniFFI type changed. CI runs that package's host checks on Linux, so a Windows-only pass is not the full gate for it.
+Add `-p openscl4-android` to both cargo commands when `android/src/`, `lib/src/api/` or an exported UniFFI type changed. CI runs that package's host checks on Linux, so a Windows-only pass is not the full gate for it.
 
 Done when every command exits 0.
 
@@ -110,7 +110,7 @@ Use CI for any host unavailable locally. Done when the tests on both hosts and t
 
 ```powershell
 cargo test --locked -p openscl4-lib -p openscl4-desktop
-cargo clippy --locked -p openscl4-lib -p openscl4-desktop -p openscq30-android --all-targets -- -D warnings
+cargo clippy --locked -p openscl4-lib -p openscl4-desktop -p openscl4-android --all-targets -- -D warnings
 cargo fmt --all --check
 python -m unittest discover -s scripts/tests -v
 ```
@@ -121,13 +121,13 @@ cd android; .\gradlew.bat testX86_64DebugUnitTest
 
 Use `python`, not `python3`, on Windows. The Gradle task needs JDK 21 and the Android SDK; pinned versions are in `.build-tool-versions`, and `rust-toolchain.toml` is selected by rustup automatically. `--locked` requires an up-to-date `Cargo.lock` on disk. Review intended dependency changes and test them before committing the manifest and lockfile together.
 
-Done when all commands exit 0. If only `openscq30-android` fails on Windows, run that check on Linux or dispatch CI — keep the package in the gate.
+Done when all commands exit 0. If only `openscl4-android` fails on Windows, run that check on Linux or dispatch CI — keep the package in the gate.
 
 ## 4. Release-client gate on Linux/CI
 
 ```sh
-dbus-run-session -- cargo test --locked -p openscl4-lib -p openscl4-desktop -p openscq30-android
-cargo clippy --locked -p openscl4-lib -p openscl4-desktop -p openscq30-android --all-targets -- -D warnings
+dbus-run-session -- cargo test --locked -p openscl4-lib -p openscl4-desktop -p openscl4-android
+cargo clippy --locked -p openscl4-lib -p openscl4-desktop -p openscl4-android --all-targets -- -D warnings
 cargo fmt --all --check
 python3 -m unittest discover -s scripts/tests -v
 just format-check

@@ -4,6 +4,7 @@ import { Theme, PaletteChoice } from "theme.slint";
 import { Icons } from "icons.slint";
 import { AppState, Actions, Page, Connection, FailureKind, DeviceUnavailable, ToastKind, TransferNote, DeviceCard, ModelOption, PairedOption } from "types.slint";
 import { Strings } from "strings.slint";
+import { GridRules, ControlRowRules, ToastRules } from "layout_rules.slint";
 import { Messages, MessageParts } from "messages.slint";
 import { Button, ButtonKind, Banner } from "components/basics.slint";
 import { ScrollArea } from "components/scrollarea.slint";
@@ -22,6 +23,8 @@ export { Messages, MessageParts }
 export { RowKind, SettingRow, PanelKind, SettingsPanel, ModeOption, ToastKind, BlockKind, Battery, QuickToggle, OverviewBlockData, OverviewRow, LayoutBlock, PresetItem, EqBand, EqLine, EqProfile, ImportItem, TransferNote, PresetCard, PresetFieldRow, PresetGroup, SystemPage, EqOutcome, ConnectionActions, PilotText, DiagnosticStep, DiagnosticProbe, ProbeState, DiagnosticFailure } from "types.slint";
 export { PresetTarget, ProfileSaveState } from "types.slint";
 export { LocalizedText } from "components/localized.slint";
+export { GridRules, ControlRowRules, ToastRules } from "layout_rules.slint";
+export { SelectRules } from "components/select.slint";
 
 // The shell's responsive allocation, shared by its real window and the boundary tests.
 export global PageWidthRules {
@@ -164,28 +167,39 @@ export component AppWindow inherits Window {
     PresetEditorDialog { opened: AppState.editing-preset != ""; }
     LoadPresetDialog { opened: AppState.loading-preset; }
     DeletePresetDialog { opened: AppState.deleting-preset.name != ""; }
-    if AppState.toast != ToastKind.none: Rectangle {
-        y: root.height - 80px;
+    if AppState.toast != ToastKind.none: toast := Rectangle {
         x: (root.width - self.width) / 2;
-        width: toast-text.preferred-width + 36px;
-        height: 42px;
+        y: root.height - self.height - 38px;
+        // The toast is as wide as its sentence needs and never wider than the window minus the room it keeps from
+        // the window's edges. The sentence wraps, so a long name stays readable in full and the toast takes the
+        // height its lines need (#623).
+        width: ToastRules.width(root.width, toast-body.preferred-width);
+        height: toast-body.preferred-height;
         border-radius: 14px;
         background: Theme.text;
-        toast-text := Text {
-            accessible-role: text;
-            accessible-label: self.text;
-            text: AppState.toast == ToastKind.copied ? @tr("Copied")
-                : AppState.toast == ToastKind.profile-saved ? @tr("Profile saved")
-                : AppState.toast == ToastKind.profile-deleted ? @tr("Profile deleted")
-                : AppState.toast == ToastKind.file-saved ? EqText.note(TransferNote.file-saved, 0)
-                : AppState.toast == ToastKind.imported ? EqText.note(TransferNote.imported, AppState.toast-count)
-                : AppState.toast == ToastKind.migrated ? @tr("Moved {n} profile" | "Moved {n} profiles" % AppState.toast-count)
-                : AppState.toast == ToastKind.preset-applied ? @tr("Preset “{}” applied", AppState.toast-name)
-                : AppState.toast == ToastKind.preset-deleted ? @tr("Preset deleted")
-                : AppState.toast == ToastKind.preset-replaced ? @tr("Preset values replaced")
-                : AppState.toast == ToastKind.preset-loaded ? @tr("Current settings loaded into the preset") : "";
-            color: Theme.bg;
-            font-size: Theme.font-small;
+        toast-body := VerticalLayout {
+            padding-left: ToastRules.inset;
+            padding-right: ToastRules.inset;
+            padding-top: ToastRules.vertical-inset;
+            padding-bottom: ToastRules.vertical-inset;
+            toast-text := Text {
+                accessible-role: text;
+                accessible-label: self.text;
+                wrap: char-wrap;
+                horizontal-alignment: center;
+                text: AppState.toast == ToastKind.copied ? @tr("Copied")
+                    : AppState.toast == ToastKind.profile-saved ? @tr("Profile saved")
+                    : AppState.toast == ToastKind.profile-deleted ? @tr("Profile deleted")
+                    : AppState.toast == ToastKind.file-saved ? EqText.note(TransferNote.file-saved, 0)
+                    : AppState.toast == ToastKind.imported ? EqText.note(TransferNote.imported, AppState.toast-count)
+                    : AppState.toast == ToastKind.migrated ? @tr("Moved {n} profile" | "Moved {n} profiles" % AppState.toast-count)
+                    : AppState.toast == ToastKind.preset-applied ? @tr("Preset “{}” applied", AppState.toast-name)
+                    : AppState.toast == ToastKind.preset-deleted ? @tr("Preset deleted")
+                    : AppState.toast == ToastKind.preset-replaced ? @tr("Preset values replaced")
+                    : AppState.toast == ToastKind.preset-loaded ? @tr("Current settings loaded into the preset") : "";
+                color: Theme.bg;
+                font-size: Theme.font-small;
+            }
         }
     }
 }

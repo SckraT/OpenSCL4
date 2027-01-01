@@ -1,5 +1,8 @@
 package com.oppzippy.openscq30.lib.wrapper
 
+import com.oppzippy.openscq30.lib.bindings.InternalException
+import com.oppzippy.openscq30.lib.bindings.translateCatalogValue
+import com.oppzippy.openscq30.lib.bindings.translateSettingId
 import java.time.LocalTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -78,6 +81,17 @@ sealed class Setting {
     @SerialName("information")
     data class InformationSetting(val value: String, val translatedValue: String) : Setting() {
         override fun toValue() = value.toValue()
+
+        /** A published snapshot can outlive the language in which it was created. */
+        internal fun localizedText(settingId: String): Pair<String, String> {
+            val name = try {
+                translateSettingId(settingId)
+            } catch (_: InternalException) {
+                // A saved ID may not be a member of the native SettingId enum.
+                return settingId to translatedValue
+            }
+            return name to translateCatalogValue(settingId, this)
+        }
     }
 
     @Serializable

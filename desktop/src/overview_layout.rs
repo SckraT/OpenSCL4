@@ -284,13 +284,15 @@ mod tests {
         state.set_all_toggles(ModelRc::new(VecModel::from(toggles)));
     }
 
-    /// The expected column count of a grid: a cell may not become narrower than the minimum at the current content
-    /// scale, so the page's width divided by the scaled minimum decides how many fit in one row.
-    fn grid_columns(width: f32, count: usize, gap: f32, min_cell_width: f32) -> usize {
-        ((width + gap) / min_cell_width)
-            .floor()
-            .max(1.0)
-            .min(count as f32) as usize
+    /// The columns a grid may hold at this width, by the requirement itself: every column needs a cell of the
+    /// minimum and one gap of its own, so `N` columns need `N * minimum + (N - 1) * gap`. It is written as the
+    /// requirement and not as a page's own expression, so the oracle cannot agree with a rule that forgets the gaps.
+    fn columns_that_fit(width: f32, gap: f32, minimum: f32) -> usize {
+        let mut columns = 1;
+        while (columns as f32 + 1.0) * minimum + columns as f32 * gap <= width {
+            columns += 1;
+        }
+        columns
     }
 
     /// The expected number of cells in each row: full rows first, the remainder last.
@@ -430,11 +432,12 @@ mod tests {
     }
 
     /// The shortcut grid takes its column count from the page's width and the content scale. Six shortcuts on a
-    /// 1100 px page are six columns at 100 % and five at 110 % and 125 %, because a card may not become narrower
-    /// than 170 px at the current scale: the grid drops a column and the last cards move to a second row.
+    /// 1100 px page are six columns at 100 % and five at 110 % and 125 %: the grid drops a column and the last
+    /// cards move to a second row. The count is this grid's own, so a transition may leave a card up to one gap
+    /// below the nominal minimum; #623's shared rule is not used here.
     #[test]
     fn the_shortcut_grid_drops_a_column_when_the_content_scale_grows() {
-        for scale in [1.0_f32, 1.1, 1.25] {
+        for (scale, columns) in [(1.0_f32, 6usize), (1.1, 5), (1.25, 5)] {
             let probe = probe();
             fill_identity(&probe);
             fill_shortcut_row(&probe, 6, "LDAC");
@@ -442,7 +445,6 @@ mod tests {
             let rendered = snapshot(&probe);
 
             let gap = 10.0 * scale;
-            let columns = grid_columns(1100.0, 6, gap, 170.0 * scale);
             let rows = shortcut_rows(&rendered);
             assert_eq!(
                 row_counts(6, columns),
@@ -454,7 +456,7 @@ mod tests {
                     let width = (cell.1 - cell.0) as f32;
                     assert!(
                         width >= 170.0 * scale - gap - 2.0,
-                        "a shortcut card keeps the minimum width at {scale}: {width} px"
+                        "a shortcut card keeps the nominal minimum up to the gap its own count may leave at a transition at {scale}: {width} px"
                     );
                 }
                 let last = cells.last().expect("the row draws its cards");
@@ -484,17 +486,20 @@ mod tests {
             let gap = 8.0 * scale;
             let padding = 12.0 * scale;
             let grid_width = rendered.width as f32 - 2.0 * padding;
-            let columns = grid_columns(grid_width, 7, gap, 156.0 * scale);
+            // The rule keeps a hundredth of a pixel of slack so that a width at which the columns fit exactly
+            // does not lose a column to floating-point rounding; the oracle allows that slack and no more.
+            let least = columns_that_fit(grid_width - 0.05, gap, 156.0 * scale).min(7);
+            let most = columns_that_fit(grid_width + 0.05, gap, 156.0 * scale).min(7);
             let bands = rendered.row_runs(0..rendered.width, SELECTED_CELL);
             let rows: Vec<Vec<(usize, usize)>> = bands
                 .iter()
                 .map(|band| rendered.column_runs(band.0..band.1, SELECTED_CELL))
                 .collect();
             // The add cell is not selected, so the selected cells are the six toggles alone.
-            assert_eq!(
-                row_counts(6, columns),
-                rows.iter().map(Vec::len).collect::<Vec<_>>(),
-                "six quick toggles on a 1100 px page take the width-and-scale column count at {scale}: {rows:?}"
+            let drawn = rows.iter().map(Vec::len).collect::<Vec<_>>();
+            assert!(
+                (least..=most).any(|columns| row_counts(6, columns) == drawn),
+                "six quick toggles on a 1100 px page take between {least} and {most} columns at {scale}: {rows:?}"
             );
             for (band, cells) in bands.iter().zip(&rows) {
                 let height = (band.1 - band.0) as f32;
@@ -504,6 +509,10 @@ mod tests {
                 );
                 for cell in cells {
                     let width = (cell.1 - cell.0) as f32;
+                    assert!(
+                        width >= 156.0 * scale - 2.0,
+                        "a quick-toggle cell keeps the minimum width at {scale}: {width} px"
+                    );
                     assert!(
                         width <= 170.0 * scale + 2.0,
                         "a quick-toggle cell keeps the bounded width at {scale}: {width} px"

@@ -90,11 +90,9 @@
     <string name="connect_to_a_device_to_configure_the_widget">Connect to a device to configure the widget</string>
     <string name="configure_later">Configure Later</string>
     <string name="custom">Custom</string>
-    <string name="theme">Theme</string>
     <string name="system_theme">System Theme</string>
     <string name="light">Light</string>
     <string name="dark">Dark</string>
-    <string name="dynamic_color">Dynamic Color</string>
     <string name="in_effect">In Effect</string>
     <string name="copy_logs_to_clipboard_unfiltered">Copy Logs to Clipboard (Unfiltered)</string>
     <string name="visible_settings">Visible Settings</string>
