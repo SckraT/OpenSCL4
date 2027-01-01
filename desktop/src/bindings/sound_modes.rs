@@ -215,6 +215,9 @@ pub(super) struct ModesState {
     /// The revision of the last snapshot whose values are in `confirmed` (or of the newer outcome applied in
     /// its place). A later snapshot replaces it; an older outcome never overwrites it.
     snapshot_revision: u64,
+    /// Only a newer confirmed mode can invalidate an older mode failure.
+    /// A later equalizer or battery update must leave its Retry intact.
+    mode_revision: u64,
     /// Whether the last applied snapshot's connection was Ready.
     ready: bool,
     confirmed: Option<DeviceState>,
@@ -455,6 +458,9 @@ impl ModesState {
         }
         let current = self.confirmed_mode_key();
         let changed = self.tray_seen != current;
+        if new_generation || changed {
+            self.mode_revision = view.revision;
+        }
         self.tray_seen = current.clone();
         let invalidate_mode_retry = self.tray_pending.is_none() && changed;
         if invalidate_mode_retry {
@@ -798,23 +804,28 @@ impl ModesBinding {
         }
     }
 
-    /// The event-loop thread is the only writer of both the panel and
-    /// banner. A queued completion cannot change one ahead of the other.
-    pub(super) fn tray_finished(
+    pub(super) fn pending(&self) -> Option<&TrayPendingMode> {
+        self.state.tray_pending.as_ref()
+    }
+
+    /// The request's own result releases its wait. Publish a failure only
+    /// while no newer mode command or confirmed change has superseded it.
+    pub(super) fn finish(
         &mut self,
         token: &CommandToken,
-        pending: &TrayPendingMode,
-        result: &CommandResult,
         revision: u64,
+        tone: Option<FailureTone>,
+        tray: Option<(&TrayPendingMode, &CommandResult)>,
     ) -> bool {
-        if self.banner.superseded(token) {
-            // A newer window command already settled. Release just this
-            // operation's wait, preserving the newer notice and retry target.
-            return self
-                .state
-                .tray_pending
-                .take_if(|own| own == pending)
-                .is_some();
+        let superseded = self.banner.superseded(token)
+            || (tone.is_some() && revision != 0 && revision < self.state.mode_revision);
+        let Some((pending, result)) = tray else {
+            self.state.finish_direct_retry(token);
+            return !superseded;
+        };
+        if superseded {
+            self.state.tray_pending.take_if(|own| own == pending);
+            return false;
         }
         self.state.finish_tray_command(pending, result, revision) != TrayCompletion::Ignored
     }
@@ -1087,11 +1098,6 @@ impl ModesBinding {
             }
         }
         self.banner.abandon_token(window, &token);
-    }
-
-    /// Clears the direct-mode retry guard when its own typed completion is processed on the UI thread.
-    pub(super) fn finish_direct_retry(&mut self, token: &CommandToken) -> bool {
-        self.state.finish_direct_retry(token)
     }
 
     /// The tray panel's pending mode key, the notice of its last mode selection and that notice's sequence from
@@ -3369,7 +3375,7 @@ mod tests {
         else {
             panic!("expected the tray completion");
         };
-        assert!(modes.tray_finished(&token, &pending, &result, snapshot_revision));
+        assert!(modes.finish(&token, snapshot_revision, None, Some((&pending, &result))));
         let (pending, notice, _) = modes.tray_feedback();
         assert_eq!(
             None, pending,

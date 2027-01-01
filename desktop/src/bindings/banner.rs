@@ -500,22 +500,10 @@ impl BannerBinding {
 
     /// Shows a typed failure in the window's existing banner.
     pub(super) fn fail(&self, window: &AppWindow, token: CommandToken, tone: FailureTone) {
-        let _ = self.fail_applied(window, token, tone);
-    }
-
-    /// Resolves the banner of an unconfirmed write and reports whether that result was applied.
-    pub(super) fn fail_applied(
-        &self,
-        window: &AppWindow,
-        token: CommandToken,
-        tone: FailureTone,
-    ) -> bool {
         let mut state = self.lock();
-        let applied = state.fail(token, tone);
-        if applied {
+        if state.fail(token, tone) {
             publish(window, &state);
         }
-        applied
     }
 
     /// A preset can identify the field it could not confirm. The field and

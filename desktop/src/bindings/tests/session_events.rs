@@ -352,3 +352,236 @@ fn retrying_a_timer_read_cannot_revert_an_alarm_confirmed_while_the_retry_was_in
     assert_eq!(target, enabled());
     stop();
 }
+
+#[test]
+fn a_delayed_tray_success_keeps_the_retry_of_the_newer_window_failure() {
+    check_delayed_mode_success(Some("Normal"), None);
+}
+
+#[test]
+fn a_delayed_scale_success_keeps_the_retry_of_the_newer_window_failure() {
+    check_delayed_mode_success(None, None);
+}
+
+#[test]
+fn a_delayed_scale_success_keeps_the_newer_tray_retry_at_its_original_position() {
+    check_delayed_mode_success(None, Some("Transparency"));
+}
+
+/// Give the window the second command's failure first. Keep the first
+/// success and every snapshot queued until the failure has been shown.
+fn check_delayed_mode_success(tray_success: Option<&str>, tray_failure: Option<&str>) {
+    let (_directory, window, events, opener, ledger) = recording_tray_window(test_library());
+    let actions = window.global::<Actions>();
+    let mut snapshots = Vec::new();
+    let mut take_result = || loop {
+        let event = events.recv_timeout(Duration::from_secs(20)).unwrap();
+        if matches!(
+            &event,
+            Event::ModeFinished { .. } | Event::TrayModeFinished { .. }
+        ) {
+            break event;
+        }
+        snapshots.push(event);
+    };
+    if let Some(key) = tray_success {
+        assert!(choose_tray_mode(key));
+    } else {
+        actions.invoke_set_scale(if tray_failure.is_some() { 1 } else { 6 });
+    }
+    let old = take_result();
+    ledger.swallow_next_mode_write.store(true, SeqCst);
+    if let Some(key) = tray_failure {
+        assert!(choose_tray_mode(key));
+    } else {
+        actions.invoke_set_scale(1);
+    }
+    dispatch(take_result());
+    let state = window.global::<AppState>();
+    assert_eq!(
+        crate::messages::SUBJECT_SOUND_MODE,
+        state.get_error_message().arg0.as_str()
+    );
+    dispatch(old);
+    for snapshot in snapshots {
+        dispatch(snapshot);
+    }
+    assert_eq!(
+        if tray_failure.is_some() { 1 } else { 6 },
+        state.get_scale_position()
+    );
+    assert_eq!(tray_failure.is_some(), tray_panel_view().can_retry);
+    assert_eq!(
+        crate::messages::SUBJECT_SOUND_MODE,
+        state.get_error_message().arg0.as_str()
+    );
+    assert_eq!(2, ledger.mode_frames().len());
+    if tray_failure.is_some() {
+        assert!(retry_tray_mode());
+    } else {
+        actions.invoke_retry();
+    }
+    let expected = if tray_failure.is_some() { 5 } else { 1 };
+    wait(
+        &window,
+        &events,
+        "the newer failed position was retried",
+        |_| {
+            state.get_scale_position() == expected
+                && !tray_panel_view().busy()
+                && state.get_error_message().key.is_empty()
+        },
+    );
+    let frames = ledger.mode_frames();
+    assert_eq!(3, frames.len());
+    assert_eq!(frames[1], frames[2]);
+    assert_eq!(1, opener.opens());
+    stop();
+}
+
+#[test]
+fn the_newer_scale_snapshot_before_an_older_tray_failure_keeps_the_retry_retired() {
+    let (_directory, window, events, _opener, ledger) = recording_tray_window(test_library());
+    ledger.swallow_next_mode_write.store(true, SeqCst);
+    assert!(choose_tray_mode("Normal"));
+    let old = wait_event(&events, "unconfirmed tray Normal", |event| {
+        matches!(event, Event::TrayModeFinished { .. })
+    });
+    window.global::<Actions>().invoke_set_scale(1);
+    let mut success = None;
+    while success.is_none() || window.global::<AppState>().get_scale_position() != 1 {
+        let event = events.recv_timeout(Duration::from_secs(20)).unwrap();
+        if matches!(&event, Event::ModeFinished { tone: None, .. }) {
+            success = Some(event);
+        } else {
+            dispatch(event);
+        }
+    }
+    dispatch(old);
+    dispatch(success.unwrap());
+    let panel = tray_panel_view();
+    assert_eq!(None, panel.pending_mode);
+    assert_eq!(TrayPanelNotice::None, panel.notice);
+    assert!(!panel.can_retry);
+    assert!(
+        window
+            .global::<AppState>()
+            .get_error_message()
+            .key
+            .is_empty()
+    );
+    assert_eq!(2, ledger.mode_frames().len());
+    stop();
+}
+
+// The later preset has its own banner area. Only a confirmed change to the
+// sound mode can displace an earlier mode failure that has not been displayed.
+#[test]
+fn a_delayed_scale_failure_cannot_restore_retry_after_a_tray_preset_changes_the_mode() {
+    check_late_mode_failure_after_transparency(false);
+}
+
+#[test]
+fn a_delayed_tray_failure_cannot_restore_retry_after_a_window_preset_changes_the_mode() {
+    check_late_mode_failure_after_transparency(true);
+}
+
+fn check_late_mode_failure_after_transparency(failed_in_tray: bool) {
+    let directory = tempfile::tempdir().unwrap();
+    let library = transparency_preset_library(directory.path());
+    let (_directory, window, events, opener, ledger) = recording_tray_window(library);
+    let actions = window.global::<Actions>();
+    let state = window.global::<AppState>();
+    ledger.swallow_next_mode_write.store(true, SeqCst);
+    let failure = if failed_in_tray {
+        assert!(choose_tray_mode("Normal"));
+        let failed = wait_event(&events, "tray Normal", |event| {
+            matches!(event, Event::TrayModeFinished { .. })
+        });
+        actions.invoke_apply_stored_quick_preset(PRESET.into());
+        failed
+    } else {
+        actions.invoke_set_scale(6);
+        let failed = wait_event(&events, "window Normal", |event| {
+            matches!(event, Event::ModeFinished { tone: Some(_), .. })
+        });
+        assert!(tray_apply_stored_quick_preset(PRESET));
+        failed
+    };
+    dispatch(wait_event(
+        &events,
+        "confirmed Transparency preset",
+        |event| matches!(event, Event::AudioFinished { .. }),
+    ));
+    assert!(
+        preset_marks(&window)
+            .iter()
+            .any(|(name, mark)| name == PRESET && *mark == 2)
+    );
+    let writes = ledger.mode_frames();
+    assert_eq!(2, writes.len());
+    assert_ne!(writes[0], writes[1]);
+    dispatch(failure);
+    let view = tray_panel_view();
+    assert!(
+        view.mode_index
+            .is_some_and(|i| view.modes[i].key == "Transparency")
+    );
+    assert!(!view.busy());
+    assert!(!view.can_retry);
+    assert!(state.get_error_message().key.is_empty());
+    assert!(
+        backend_value(|backend| backend.banner.retry_action(backend.target.generation)).is_none()
+    );
+    actions.invoke_retry();
+    assert_eq!(writes, ledger.mode_frames());
+    assert!(
+        preset_marks(&window)
+            .iter()
+            .any(|(name, mark)| name == PRESET && *mark == 2)
+    );
+    assert_eq!(1, opener.opens());
+    stop();
+}
+
+#[test]
+fn a_delayed_scale_failure_still_retries_normal_after_an_equalizer_only_preset() {
+    let directory = tempfile::tempdir().unwrap();
+    let library = equalizer_only_preset_library(directory.path());
+    let (_directory, window, events, opener, ledger) = recording_tray_window(library);
+    let actions = window.global::<Actions>();
+    let state = window.global::<AppState>();
+    ledger.swallow_next_mode_write.store(true, SeqCst);
+    actions.invoke_set_scale(6);
+    let failure = wait_event(&events, "window Normal", |event| {
+        matches!(event, Event::ModeFinished { tone: Some(_), .. })
+    });
+    assert!(tray_apply_stored_quick_preset(PRESET));
+    dispatch(wait_event(&events, "confirmed equalizer preset", |event| {
+        matches!(event, Event::AudioFinished { .. })
+    }));
+    assert!(
+        preset_marks(&window)
+            .iter()
+            .any(|(name, mark)| name == PRESET && *mark == 2)
+    );
+    assert_eq!(1, ledger.equalizer_frames());
+    assert_eq!(1, ledger.mode_frames().len());
+    dispatch(failure);
+    assert_eq!(
+        crate::messages::ERROR_SETTING_WRITE_UNCONFIRMED,
+        state.get_error_message().key.as_str()
+    );
+    actions.invoke_retry();
+    dispatch(wait_event(&events, "retried Normal", |event| {
+        matches!(event, Event::ModeFinished { tone: None, .. })
+    }));
+    assert_eq!(6, state.get_scale_position());
+    assert!(state.get_error_message().key.is_empty());
+    let writes = ledger.mode_frames();
+    assert_eq!(2, writes.len());
+    assert_eq!(writes[0], writes[1]);
+    assert_eq!(1, ledger.equalizer_frames());
+    assert_eq!(1, opener.opens());
+    stop();
+}

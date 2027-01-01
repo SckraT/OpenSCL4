@@ -4,7 +4,7 @@
 
 use openscl4_lib::{client::groups::SettingGroup, settings::SettingId};
 use openscl4_models::{DeviceState, ModelDriver};
-use openscl4_session::{ConnectionState, SessionView};
+use openscl4_session::{CommandResult, ConnectionState, SessionView};
 use openscl4_transport::RedactedMac;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -18,7 +18,7 @@ use crate::bindings::{
     app_preferences::{self, Change, Preferences, Republish},
     app_settings::{CaseFeature, RowEdit},
     app_transfer,
-    banner::{CommandToken, RetryAction, tone_of_outcome},
+    banner::{CommandToken, FailureTone, RetryAction, tone_of_outcome},
     devices::{self, DeviceEntry},
     dialog_rows,
     preset_library::LibraryBinding,
@@ -48,6 +48,31 @@ impl Backend {
             let view = handle.latest_view();
             if self.target.accept_snapshot(&view) {
                 self.publish(&view);
+            }
+        }
+    }
+
+    /// A failed command can arrive ahead of the snapshot of an earlier
+    /// success. Apply confirmed values while the tray still owns its wait,
+    /// then settle only this command on both surfaces.
+    fn finish_mode(
+        &mut self,
+        window: &AppWindow,
+        token: CommandToken,
+        revision: u64,
+        tone: Option<FailureTone>,
+        tray: Option<(&sound_modes::TrayPendingMode, &CommandResult)>,
+    ) {
+        self.target.observe_completion(revision);
+        self.publish_latest_snapshot();
+        if !self.modes.finish(&token, revision, tone, tray) {
+            return;
+        }
+        match tone {
+            None => self.banner.succeed(window, token),
+            Some(tone) => {
+                self.banner.fail(window, token, tone);
+                self.retire_unoffered_mode_retry();
             }
         }
     }
@@ -90,10 +115,12 @@ impl Backend {
     }
 
     pub(super) fn on_event(&mut self, event: Event) {
-        if !self
-            .target
-            .accepts(&event, self.library.pending(), self.settings.pending())
-        {
+        if !self.target.accepts(
+            &event,
+            self.library.pending(),
+            self.settings.pending(),
+            self.modes.pending(),
+        ) {
             return;
         }
         let Some(window) = self.window() else {
@@ -147,19 +174,21 @@ impl Backend {
                 snapshot_revision,
                 ..
             } => {
-                self.target.observe_completion(snapshot_revision);
-                self.modes.finish_direct_retry(&token);
-                match tone {
-                    None => {
-                        self.publish_latest_snapshot();
-                        self.banner.succeed(&window, token);
-                    }
-                    Some(tone) => {
-                        if self.banner.fail_applied(&window, token, tone) {
-                            self.retire_unoffered_mode_retry();
-                        }
-                    }
-                }
+                self.finish_mode(&window, token, snapshot_revision, tone, None);
+            }
+            Event::TrayModeFinished {
+                token,
+                pending,
+                result,
+                snapshot_revision,
+            } => {
+                self.finish_mode(
+                    &window,
+                    token,
+                    snapshot_revision,
+                    tone_of_outcome(&result),
+                    Some((&pending, &result)),
+                );
             }
             Event::FactoryPresetFinished {
                 token,
@@ -224,30 +253,6 @@ impl Backend {
             Event::ProfileTransferFinished { report, .. } => {
                 self.library.transfer_report(&window, report);
                 self.publish_overview();
-            }
-            Event::TrayModeFinished {
-                token,
-                pending,
-                result,
-                snapshot_revision,
-            } => {
-                if !self
-                    .modes
-                    .tray_finished(&token, &pending, &result, snapshot_revision)
-                {
-                    return;
-                }
-                self.target.observe_completion(snapshot_revision);
-                match tone_of_outcome(&result) {
-                    None => {
-                        self.publish_latest_snapshot();
-                        self.banner.succeed(&window, token);
-                    }
-                    Some(tone) => {
-                        self.banner.fail(&window, token, tone);
-                        self.retire_unoffered_mode_retry();
-                    }
-                }
             }
             // The Add dialog's results. The dialog owns the request token, so a result of a request it already
             // abandoned (closed, another model, a refresh) changes nothing; a stored record is still returned to

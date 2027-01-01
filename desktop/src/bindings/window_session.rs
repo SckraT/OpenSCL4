@@ -7,7 +7,7 @@ use openscl4_session::SessionView;
 use super::{AppDevices, Event, Lifecycle, SessionRef};
 use crate::{
     app::tray::{TrayPanelConnection, TrayPanelStamp},
-    bindings::banner::CommandToken,
+    bindings::{banner::CommandToken, sound_modes::TrayPendingMode},
 };
 
 pub(super) struct WindowSession {
@@ -61,6 +61,7 @@ impl WindowSession {
         event: &Event,
         audio: Option<&CommandToken>,
         setting: Option<&CommandToken>,
+        mode: Option<&TrayPendingMode>,
     ) -> bool {
         match event {
             Event::Opening { epoch, entry }
@@ -75,7 +76,9 @@ impl WindowSession {
                 *epoch == token.epoch() && self.accepts_command(token)
             }
             Event::FactoryPresetFinished { token, .. } => self.accepts_command(token),
-            Event::TrayModeFinished { token, .. } => self.accepts_command(token),
+            Event::TrayModeFinished { token, pending, .. } => {
+                self.accepts_command(token) && mode == Some(pending.as_ref())
+            }
             Event::AudioFinished { token, report, .. } => {
                 audio == Some(token)
                     && self.accepts_command(token)
