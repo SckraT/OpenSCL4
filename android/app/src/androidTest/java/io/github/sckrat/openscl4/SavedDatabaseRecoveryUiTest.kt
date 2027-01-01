@@ -15,8 +15,8 @@ import org.junit.Test
 class SavedDatabaseRecoveryUiTest : EmptyActivityTestBase() {
     @Test
     fun userMustSelectAndConfirmAnExactCandidate() {
-        val first = AndroidDatabaseRecoveryCandidate("openscq30_lib.sqlite", 2uL, 3uL, 4uL, 11uL)
-        val second = AndroidDatabaseRecoveryCandidate("openscl4.sqlite", 1uL, 0uL, 0uL, 12uL)
+        val first = AndroidDatabaseRecoveryCandidate(true, "source.sqlite", 2uL, 3uL, 4uL, 11uL)
+        val second = AndroidDatabaseRecoveryCandidate(false, "openscl4.sqlite", 1uL, 0uL, 0uL, 12uL)
         var recovered: AndroidDatabaseRecoveryCandidate? = null
         composeRule.setContent {
             MaterialTheme {
@@ -31,7 +31,9 @@ class SavedDatabaseRecoveryUiTest : EmptyActivityTestBase() {
         }
         val use = composeRule.onNodeWithText(getString(R.string.saved_database_recovery_use))
         use.assertIsNotEnabled()
-        composeRule.onNodeWithText(first.name).performClick()
+        composeRule.onNodeWithText(first.name).assertDoesNotExist()
+        composeRule.onNodeWithText(second.name).assertExists()
+        composeRule.onNodeWithText(getString(R.string.saved_database_recovery_legacy)).performClick()
         composeRule.runOnIdle { assertNull(recovered) }
         use.performClick()
         composeRule.runOnIdle { assertEquals(first, recovered) }

@@ -10,7 +10,7 @@ The AppImage is a preview format: the `.deb` stays the main package. Make it exe
 
 GNOME can use an AppIndicator extension for the tray icon. The implemented behavior is to exit on close without a working tray and restore a hidden window if its tray disappears. This still needs verification on the target sessions. The extension is optional.
 
-OpenSCL4 stores its data under the system configuration directory in `openscl4/`. It installs alongside OpenSCQ30 and does not import its data automatically.
+OpenSCL4 stores its data under the system configuration directory in `openscl4/`. It installs alongside the original application and does not import its data automatically.
 
 Source and issue reports: https://github.com/SckraT/OpenSCL4
 

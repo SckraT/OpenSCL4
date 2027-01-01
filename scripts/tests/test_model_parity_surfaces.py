@@ -523,7 +523,7 @@ class InvalidDocumentTest(unittest.TestCase):
         capability["cli"] = {
             "status": "verified",
             "evidence": [
-                "run:docs/evidence/304-appwindow-coverage.md::PASS the scale is checked"
+                "run:docs/evidence/446-tray-panel-acceptance.md::PASS the scale is checked"
             ],
         }
         self.assertIn("committed run log", self.errors())

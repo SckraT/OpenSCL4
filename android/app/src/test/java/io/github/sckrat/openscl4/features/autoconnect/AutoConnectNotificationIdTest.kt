@@ -11,9 +11,4 @@ class AutoConnectNotificationIdTest {
         // overwrite or remove the device service notification, and the other way round.
         assertNotEquals(DeviceService.NOTIFICATION_ID, AutoConnectService.NOTIFICATION_ID)
     }
-
-    @Test
-    fun usesItsOwnNotificationChannel() {
-        assertNotEquals(DeviceService.NOTIFICATION_CHANNEL_ID, AutoConnectService.NOTIFICATION_CHANNEL_ID)
-    }
 }

@@ -1,6 +1,5 @@
 param(
     [Parameter(Mandatory = $true)][string]$Executable,
-    [ValidateSet('OPENSCL4_CONFIG_DIR', 'OPENSCQ30_CONFIG_DIR')][string]$ConfigVariable = 'OPENSCL4_CONFIG_DIR',
     [ValidateRange(1, 30)][int]$SampleSeconds = 5,
     [string]$Label = 'desktop'
 )
@@ -10,10 +9,10 @@ $workspaceDirectory = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $executablePath = (Resolve-Path -LiteralPath $Executable).Path
 $sampleDirectory = Join-Path $workspaceDirectory ('target/benchmarks/' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $sampleDirectory -Force | Out-Null
-$oldConfigValue = [Environment]::GetEnvironmentVariable($ConfigVariable, 'Process')
+$oldConfigValue = [Environment]::GetEnvironmentVariable('OPENSCL4_CONFIG_DIR', 'Process')
 $sampleProcess = $null
 try {
-    [Environment]::SetEnvironmentVariable($ConfigVariable, (Join-Path $sampleDirectory 'config'), 'Process')
+    [Environment]::SetEnvironmentVariable('OPENSCL4_CONFIG_DIR', (Join-Path $sampleDirectory 'config'), 'Process')
     $startupWatch = [Diagnostics.Stopwatch]::StartNew()
     $sampleProcess = Start-Process -FilePath $executablePath -WindowStyle Hidden -PassThru
     $inputIdle = $sampleProcess.WaitForInputIdle(10000)
@@ -48,7 +47,7 @@ try {
     $report | ConvertTo-Json
 }
 finally {
-    [Environment]::SetEnvironmentVariable($ConfigVariable, $oldConfigValue, 'Process')
+    [Environment]::SetEnvironmentVariable('OPENSCL4_CONFIG_DIR', $oldConfigValue, 'Process')
     if ($null -ne $sampleProcess -and -not $sampleProcess.HasExited) {
         $sampleProcess.Kill()
         $sampleProcess.WaitForExit(5000) | Out-Null

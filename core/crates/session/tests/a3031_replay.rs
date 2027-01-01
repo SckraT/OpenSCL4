@@ -45,9 +45,9 @@ mod tests {
     const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
     /// The shared legacy flag builder, measured for the A3031 touch tone.
     const TOUCH_TONE_COMMAND: [u8; 2] = [0x01, 0x83];
-    /// The shared legacy per-button builder; no pilot model registers it yet.
+    /// The shared legacy per-button builder is unused by this model.
     const BUTTON_CONFIGURATION_COMMAND: [u8; 2] = [0x04, 0x81];
-    /// The shared legacy reset-buttons builder; no pilot model registers it yet.
+    /// The shared legacy reset-buttons builder is unused by this model.
     const BUTTON_RESET_COMMAND: [u8; 2] = [0x04, 0x82];
     const HOST_DEVICE: usize = 0;
     const TWS_CONNECTED: usize = 1;

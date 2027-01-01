@@ -90,8 +90,9 @@ fn explicit_database_recovery_through_android_exports_keeps_originals() {
     assert_eq!(candidates.len(), 2);
     let choice = candidates
         .into_iter()
-        .find(|candidate| candidate.name == "openscq30_lib.sqlite")
+        .find(|candidate| candidate.legacy_filename)
         .unwrap();
+    assert_eq!(choice.name, legacy.file_name().unwrap().to_str().unwrap());
     assert_eq!(choice.devices, 1);
     let selected = recover_android_database(directory.clone(), choice).unwrap();
     assert!(selected.legacy_profiles);
@@ -110,7 +111,7 @@ fn explicit_database_recovery_through_android_exports_keeps_originals() {
 fn a_missing_database_reads_empty_and_is_created_only_by_the_first_write() {
     let directory = tempdir().unwrap();
     let nested = directory.path().join("nested");
-    let path = nested.join("openscq30_lib.sqlite");
+    let path = nested.join("openscl4.sqlite");
     let devices = store(&path);
 
     assert_eq!(listed(&devices), Vec::new());
@@ -139,7 +140,7 @@ fn a_missing_database_reads_empty_and_is_created_only_by_the_first_write() {
 #[test]
 fn add_replaces_a_record_of_the_same_address_and_remove_deletes_only_that_record() {
     let directory = tempdir().unwrap();
-    let path = directory.path().join("openscq30_lib.sqlite");
+    let path = directory.path().join("openscl4.sqlite");
     let devices = store(&path);
     let first = record(REAL_MAC, DeviceModel::SoundcoreA3954, false);
     let updated = record(REAL_MAC, DeviceModel::SoundcoreA3955, true);
@@ -170,7 +171,7 @@ fn add_replaces_a_record_of_the_same_address_and_remove_deletes_only_that_record
 #[test]
 fn update_requires_the_same_existing_target_and_changes_the_record() {
     let directory = tempdir().unwrap();
-    let path = directory.path().join("openscq30_lib.sqlite");
+    let path = directory.path().join("openscl4.sqlite");
     let devices = store(&path);
     let original = record(REAL_MAC, DeviceModel::SoundcoreA3954, false);
     let updated = record(REAL_MAC, DeviceModel::SoundcoreA3955, true);
@@ -249,7 +250,7 @@ fn an_existing_unmigrated_or_newer_schema_is_refused_without_writing() {
 #[test]
 fn two_instances_share_one_database_and_observe_committed_changes() {
     let directory = tempdir().unwrap();
-    let path = directory.path().join("openscq30_lib.sqlite");
+    let path = directory.path().join("openscl4.sqlite");
     let first = store(&path);
     let second = store(&path);
     let record = record(REAL_MAC, DeviceModel::SoundcoreA3954, false);
@@ -370,7 +371,7 @@ fn errors_and_logs_name_no_raw_identifiers() {
     logs.lock().expect("capture lock").clear();
 
     let directory = tempdir().unwrap();
-    let path = directory.path().join("openscq30_lib.sqlite");
+    let path = directory.path().join("openscl4.sqlite");
     let devices = store(&path);
     let saved = record(REAL_MAC, DeviceModel::SoundcoreA3954, false);
     devices.add(wrapped(&saved)).unwrap();

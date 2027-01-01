@@ -1066,7 +1066,7 @@ impl SessionMachine {
                             reason: UnidentifiedReason::AmbiguousModel,
                         },
                     ),
-                    // The requested safe read was answered but selects no pilot.
+                    // The requested safe read was answered but selects no driver.
                     Err(_) => self.unidentified(
                         now,
                         UnidentifiedState {

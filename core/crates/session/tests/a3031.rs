@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Evidence notes for the A3031 (Vortex) pilot.
+//! Evidence notes for the A3031 (Vortex).
 //!
 //! The already-implemented operations keep their existing tests and fixed
 //! legacy bodies: ambient mode `06 81`, the stereo equalizer `02 81`, auto power

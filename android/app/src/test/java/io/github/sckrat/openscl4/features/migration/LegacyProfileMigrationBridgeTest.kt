@@ -27,7 +27,7 @@ class LegacyProfileMigrationBridgeTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
 
-    private fun paths(root: File, sourceName: String = "openscq30_lib.sqlite"): LegacyProfilePaths = LegacyProfilePaths(
+    private fun paths(root: File, sourceName: String = "openscl4.sqlite"): LegacyProfilePaths = LegacyProfilePaths(
         source = File(root, sourceName).path,
         backup = File(root, "legacy-profiles.sqlite").path,
         destination = File(root, "profiles.json").path,
@@ -43,7 +43,7 @@ class LegacyProfileMigrationBridgeTest {
     @Test(timeout = 30_000)
     fun the_direct_update_resolves_the_database_before_the_profile_import() = runBlocking {
         val root = temporaryFolder.newFolder("direct-update")
-        val legacy = paths(root)
+        val legacy = paths(root, "openscq30_lib.sqlite")
         val fixture = LegacyProfileFixture.create(legacy.source)
         val resolved = resolveAndroidDatabase(root.path)
         assertTrue(resolved.legacyProfiles)

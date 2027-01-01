@@ -272,6 +272,7 @@ component AsidePanel inherits Panel {
 }
 
 component AsideColumn inherits VerticalLayout {
+    private property <string> upstream-name: "“OpenSCQ30”";
     spacing: 16px;
     alignment: start;
     Showcase {
@@ -332,7 +333,7 @@ component AsideColumn inherits VerticalLayout {
         title: @tr("About");
         icon: Icons.info;
         text: @tr("OpenSCL4 {} · free software under the GNU GPL 3.", AppState.app-version)
-            + "\n" + @tr("Based on {} by Kyle Scheuing and contributors.", "OpenSCQ30");
+            + "\n" + @tr("Based on {} by Kyle Scheuing and contributors.", root.upstream-name);
         VerticalLayout {
             spacing: Theme.space-2;
             Button {
@@ -342,10 +343,10 @@ component AsideColumn inherits VerticalLayout {
                 clicked => { Actions.open-uri("https://github.com/SckraT/OpenSCL4"); }
             }
             Button {
-                text: "OpenSCQ30";
+                text: root.upstream-name;
                 has-icon: true;
                 icon: Icons.external;
-                clicked => { Actions.open-uri("https://github.com/Oppzippy/OpenSCQ30"); }
+                clicked => { Actions.open-uri("https://github.com/Oppzippy/OpenSCQ30/"); }
             }
         }
     }

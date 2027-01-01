@@ -48,6 +48,13 @@ pub struct AndroidDatabaseCandidate {
     pub fingerprint: u64,
 }
 
+impl AndroidDatabaseCandidate {
+    /// Label the deployed source by its role in the UI while retaining its exact recovery key.
+    pub fn has_legacy_filename(&self) -> bool {
+        self.name == LEGACY
+    }
+}
+
 /// Safe, path-free failure causes for the Android recovery UI.
 #[derive(Debug, Error)]
 pub enum AndroidDatabaseError {

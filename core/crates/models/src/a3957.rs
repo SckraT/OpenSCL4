@@ -8,7 +8,7 @@ use crate::{
     battery_charging, battery_percent, canonical_band_bytes, decode_flag, host_device,
 };
 
-/// Body length of the measured A3957 pilot state.
+/// Body length of the measured A3957 state.
 pub const STATE_LENGTH: usize = 154;
 /// Body offset of the ambient sound mode cycle bit flags.
 pub const A3957_AMBIENT_SOUND_MODE_CYCLE: usize = 118;

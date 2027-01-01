@@ -1,8 +1,21 @@
 # Project archive
 
-The links below pin each report to the last commit that changed it before archival. Open the linked file on GitHub or run `git show <commit>:<path>` in a checkout with that history. For example, `git show 9601093fb259672b33c5b86737cb143b13181650:docs/dedup-r3-tests.md` retrieves the scheduler test report.
+Each link pins a report or a complete evidence directory to the last commit that changed it before archival. Open the linked file on GitHub or run `git show <commit>:<path>` in a checkout with that history. For example, `git show 9601093fb259672b33c5b86737cb143b13181650:docs/dedup-r3-tests.md` retrieves the scheduler test report.
 
 To reproduce a measurement, use the **source revision recorded in that report**. It can predate the report itself. Check out that revision separately, use its lockfiles and run the commands for the recorded target, device and transport. Read paths relative to that checkout. Keep the original [model references](../model-parity-provenance.json) when comparing results.
+
+## Desktop design
+
+The [approved Windows mockup](https://github.com/SckraT/OpenSCL4/blob/1af7546f4b98b2e2b06271241503ae768c5de10c/design/windows-mockup.html) records the original palette, icons, embedded font license and demo interactions. For current components, use the [Slint UI kit](../../desktop/ui/UI_KIT.md).
+
+## Acceptance records
+
+The [complete evidence directory](https://github.com/SckraT/OpenSCL4/tree/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence) keeps the reports and their relative log links together at the last revision before archival. Find an individual file by its issue number or run prefix. The [screenshot index](../evidence/screenshots.md) maps the recorded filenames to the separate image revision.
+
+- [Window coverage](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/304-appwindow-coverage.md) includes the [English checks](../evidence/304-app-check-en-checks.txt) and [UI Automation log](../evidence/304-app-check-en-uia.txt) used to verify [client parity](../model-parity-surfaces.json) and screenshot provenance.
+- [Windows diagnostics](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/320-diagnostics-page.md) · [equalizer bounds](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/344-equalizer-bounds.md) · [tray rerun images](../evidence/446-tray-panel-acceptance.md).
+- [Android device screen](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/424-android-screen.md) · [system surfaces](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/430-android-system-surfaces.md) · [Android parity](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/431-android-parity.md).
+- [Desktop wave 2](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/wave2-acceptance.md) · [wave 3](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/wave3-acceptance.md) · [wave 4](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/wave4-acceptance.md) · [scrollbar gap](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/wave4-356-scrollbar-gap.md).
 
 ## Plans
 
@@ -10,7 +23,7 @@ To reproduce a measurement, use the **source revision recorded in that report**.
 - [Android connection design](https://github.com/SckraT/OpenSCL4/blob/b8a8cbda46406c80d517140ac00e13e5df16d15e/docs/android-connection-spec.md) · [macOS feasibility study](https://github.com/SckraT/OpenSCL4/blob/0b2ffca040da87dfdd2f740f5133ee9a2ea631dd/docs/macos-bluetooth-transport.md).
 - [BudsLink comparison](https://github.com/SckraT/OpenSCL4/blob/60820f8f920fb5e5a1ad6b304019c5e8cdf4f46f/docs/budslink-research.md) of [the upstream source](https://github.com/maniacx/BudsLink/tree/f3935512ec459229317e8b875c024af08ca7c2e9) (GPL-3.0-or-later).
 
-For current work, use the [architecture overview](../architecture/overview.md), [Android connection policy](../android-connection-spec.md) and [release guide](../build-release.md). See the [integration record](../evidence/493-integration-evidence.md), [driver removal acceptance](../evidence/531-legacy-removal-acceptance.md) and [origins and licenses](upstream.md).
+For current work, use the [architecture overview](../architecture/overview.md), [Android connection policy](../android-connection-spec.md) and [release guide](../build-release.md). See the [integration record](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/493-integration-evidence.md), [driver removal acceptance](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/531-legacy-removal-acceptance.md) and [origins and licenses](upstream.md).
 
 ## Deduplication
 
@@ -20,7 +33,7 @@ For current work, use the [architecture overview](../architecture/overview.md), 
 - [Model families](https://github.com/SckraT/OpenSCL4/blob/a131d9eda011c6daaefffc61a37f4a92c062b106/docs/dedup-r5-family.md) · [window bindings](https://github.com/SckraT/OpenSCL4/blob/0d0cfba15335552789ea67c757793a939b19a07b/docs/dedup-r7-binding.md) · [session ownership](https://github.com/SckraT/OpenSCL4/blob/29ac204a721a46bdbbd69fff9e70cf72c52e191d/docs/dedup-r8-sessionlink.md) · [fixtures](https://github.com/SckraT/OpenSCL4/blob/9601093fb259672b33c5b86737cb143b13181650/docs/dedup-r9-fixtures.md) · [HearID and volume limits](https://github.com/SckraT/OpenSCL4/blob/88902c18aa1788b329617b71db0b301abee77919/docs/dedup-r10-hearid.md).
 - [UI kit audit](https://github.com/SckraT/OpenSCL4/blob/609247236f67adad9fb2381763dd3f43b2ee9414/docs/dedup-f4-ui.md) · [confirmation dialogs](https://github.com/SckraT/OpenSCL4/blob/609247236f67adad9fb2381763dd3f43b2ee9414/docs/dedup-f4-confirm-dialog.md) · [Windows UI Automation checks](https://github.com/SckraT/OpenSCL4/blob/ebfe970a96641683ded0ff61e7ca1bbb980a5589/docs/dedup-uia-delete-confirmation.md).
 
-The current [session contracts](../architecture/session-commands.md) and [diagnostic export policy](../architecture/diagnostics-export.md) describe what implementations must preserve. The original [probe checks](../evidence/333-probes.md) and [tray acceptance](../evidence/446-tray-panel-acceptance.md) retain their test scope.
+The current [session contracts](../architecture/session-commands.md) and [diagnostic export policy](../architecture/diagnostics-export.md) describe what implementations must preserve. The original [probe checks](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/333-probes.md) and [tray acceptance](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/446-tray-panel-acceptance.md) retain their test scope.
 
 ## Parity
 
@@ -28,4 +41,4 @@ The current [session contracts](../architecture/session-commands.md) and [diagno
 - [A3954](https://github.com/SckraT/OpenSCL4/blob/472c5302120cbdab5794181671b0b10cfc8d07aa/docs/model-parity-fill-a3954.md) · [batch 2](https://github.com/SckraT/OpenSCL4/blob/c7ed07ca6dea032fa950af78fedb8dfe66c9f4fd/docs/model-parity-fill-batch2.md) · [batch 3](https://github.com/SckraT/OpenSCL4/blob/4dcd67773cbf72186db96a6601f53c6a1f9b48c6/docs/model-parity-fill-batch3.md) · [batch 4](https://github.com/SckraT/OpenSCL4/blob/c7ed07ca6dea032fa950af78fedb8dfe66c9f4fd/docs/model-parity-fill-batch4.md) · [batch 5](https://github.com/SckraT/OpenSCL4/blob/e1728409222b3247e5c1559a0a1fe9782eed2951/docs/model-parity-fill-batch5.md) · [batch 6](https://github.com/SckraT/OpenSCL4/blob/3495fec0f72058f9c8fccc808344a2dfbefd3f2e/docs/model-parity-fill-batch6.md) · [batch 7](https://github.com/SckraT/OpenSCL4/blob/8db8cbbeb48a34014e7cbf900d5a2e5d8047fbcb/docs/model-parity-fill-batch7.md).
 - [Device information](https://github.com/SckraT/OpenSCL4/blob/609247236f67adad9fb2381763dd3f43b2ee9414/docs/model-parity-wave1.md) · [EQ presets](https://github.com/SckraT/OpenSCL4/blob/e800ddafe5a7e69a57254abf2efe5a32b9f99d87/docs/model-parity-wave2-presets.md) · [grouped controls](https://github.com/SckraT/OpenSCL4/blob/ab814cde31aba61d741899de3ee95d956744191e/docs/model-parity-wave3-controls.md).
 
-Use the [current parity checks](../architecture/parity.md) to evaluate today's matrix. The [model migration](../model-parity-1.2-acceptance.md), [Android](../evidence/431-android-a6-acceptance.md) and [screenshot](../evidence/screenshots.md) records document the original acceptance runs.
+Use the [current parity checks](../architecture/parity.md) to evaluate today's matrix. The [model migration](../model-parity-1.2-acceptance.md), [Android](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/431-android-a6-acceptance.md) and [screenshot](../evidence/screenshots.md) records document the original acceptance runs.

@@ -11,7 +11,7 @@ use crate::{
     battery_charging, battery_percent, canonical_band_bytes, decode_flag, drc_band_bytes,
     host_device,
 };
-/// Body length of the measured A3953 pilot state.
+/// Body length of the measured A3953 state.
 pub const STATE_LENGTH: usize = 158;
 /// Body offset of the ambient sound mode cycle bit flags.
 pub const A3953_AMBIENT_SOUND_MODE_CYCLE: usize = 120;
@@ -534,14 +534,14 @@ mod tests {
         .expect("content write");
         assert_eq!(write.body(), [1, 2, 1]);
         assert_eq!(write.expected().mode, SpatialAudioMode::Movie);
-        let pilot = SpatialAudioState {
+        let movie_state = SpatialAudioState {
             enabled: false,
             mode: SpatialAudioMode::Movie,
             music_mode: Some(SpatialAudioMusicMode::Fixed),
         };
         let write = spatial_audio_command(SpatialAudioState {
             mode: SpatialAudioMode::Music,
-            ..pilot
+            ..movie_state
         })
         .expect("content write");
         assert_eq!(write.body(), [0, 1, 0]);

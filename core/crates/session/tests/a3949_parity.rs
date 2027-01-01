@@ -75,7 +75,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn confirms_the_legacy_equalizer_with_drc_write_by_read_back() {
         let request = state_request();
-        let baseline = pilot_body();
+        let baseline = captured_body();
         let changed = with_bands(&baseline, PIANO);
         let mut exchanges = VecDeque::from([
             (identity_request(), None),
@@ -116,7 +116,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn rejects_a_custom_equalizer_curve_before_sending_a_frame() {
         let request = state_request();
-        let baseline = pilot_body();
+        let baseline = captured_body();
         let exchanges = VecDeque::from([
             (identity_request(), None),
             (request, Some(inbound(&baseline))),
@@ -164,7 +164,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn refuses_the_equalizer_write_when_the_band_block_is_absent() {
         let request = state_request();
-        let mut baseline = pilot_body();
+        let mut baseline = captured_body();
         baseline[A3949_EQUALIZER_BANDS.start] = u8::MAX;
         let exchanges = VecDeque::from([
             (identity_request(), None),
@@ -189,7 +189,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn confirms_the_legacy_touch_tone_write_by_read_back() {
         let request = state_request();
-        let baseline = pilot_body();
+        let baseline = captured_body();
         let mut changed = baseline.clone();
         changed[A3949_TOUCH_TONE] = 1;
         let mut exchanges = VecDeque::from([
@@ -220,7 +220,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn refuses_to_restore_a_gesture_into_the_other_tws_half() {
-        let baseline = pilot_body();
+        let baseline = captured_body();
         let mut changed = baseline.clone();
         changed[BUTTON_LEFT_SINGLE + 1] = 0xf2;
         let mut split = changed.clone();
@@ -271,7 +271,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn writes_the_connected_half_and_preserves_the_disconnected_half() {
         let request = state_request();
-        let baseline = pilot_body();
+        let baseline = captured_body();
         let mut changed = baseline.clone();
         changed[BUTTON_LEFT_SINGLE + 1] = 0xf2;
         let mut exchanges = VecDeque::from([
@@ -402,7 +402,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn does_not_confirm_a_button_write_rejected_after_the_tws_status_changes() {
         let request = state_request();
-        let mut baseline = pilot_body();
+        let mut baseline = captured_body();
         // Connected half 6 (Play Pause), disconnected half 0 (Volume Up).
         baseline[BUTTON_LEFT_SINGLE + 1] = 0x06;
         let mut changed = baseline.clone();
@@ -470,7 +470,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn accepts_the_reset_buttons_action_after_the_device_acknowledgement() {
         let request = state_request();
-        let baseline = pilot_body();
+        let baseline = captured_body();
         let mut exchanges = VecDeque::from([
             (identity_request(), None),
             (request.clone(), Some(inbound(&baseline))),
@@ -500,7 +500,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_missed_acknowledgement_keeps_an_explicit_reset_retry_available() {
         let request = state_request();
-        let baseline = pilot_body();
+        let baseline = captured_body();
         let mut exchanges = VecDeque::from([
             (identity_request(), None),
             (request.clone(), Some(inbound(&baseline))),
@@ -554,7 +554,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn starts_the_queued_command_after_the_missed_acknowledgement_result() {
         let request = state_request();
-        let mut baseline = pilot_body();
+        let mut baseline = captured_body();
         baseline[A3949_TOUCH_TONE] = 0;
         let mut changed = baseline.clone();
         changed[A3949_TOUCH_TONE] = 1;
@@ -610,7 +610,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn rejects_unsupported_button_action_ids_before_sending_a_frame() {
         let request = state_request();
-        let baseline = pilot_body();
+        let baseline = captured_body();
         let exchanges = VecDeque::from([
             (identity_request(), None),
             (request, Some(inbound(&baseline))),
@@ -673,7 +673,7 @@ mod tests {
         encode_frame(Direction::Inbound, STATE_COMMAND, body).expect("state reply")
     }
 
-    fn pilot_body() -> Vec<u8> {
+    fn captured_body() -> Vec<u8> {
         CAPTURED_STATE[9..CAPTURED_STATE.len() - 1].to_vec()
     }
 
@@ -682,7 +682,7 @@ mod tests {
     /// press. The measured one-earbud P20i variant has the right earbud as the
     /// host; the model tests cover that side's validation.
     fn disconnected_body() -> Vec<u8> {
-        let mut body = pilot_body();
+        let mut body = captured_body();
         body[0] = 0;
         body[1] = 0;
         body[BUTTON_LEFT_SINGLE + 1] = 0x0f;

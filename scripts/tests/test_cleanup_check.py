@@ -13,7 +13,7 @@ class CleanupCheckTest(unittest.TestCase):
     def setUp(self):
         self.files = {f"{area}/source{suffix}": b"// content\n" for area, suffix in AREAS.items()}
 
-    def test_inventory_counts_a_path_once_and_skips_binary_content(self):
+    def test_inventory_counts_a_path_once_and_checks_binary_metadata(self):
         first, second = check.NAMES
         data = {
             f"docs/{first.upper()}.md": second.upper().encode(),
@@ -21,10 +21,10 @@ class CleanupCheckTest(unittest.TestCase):
             f"tests/{second}.bin": b"\xff",
         }
         report = check.snapshot(self.files | data)
-        self.assertEqual(report.counts(), {first: 1, second: 2, "union": 2})
+        self.assertEqual(report.counts(), {first: 2, second: 2, "union": 3})
         self.assertEqual(report.counts("docs")["union"], 1)
         self.assertEqual(report.counts("tests")["union"], 1)
-        self.assertEqual(report.counts("active")["union"], 0)
+        self.assertEqual(report.counts("active")["union"], 1)
 
     def test_new_path_and_added_line_fail_even_when_total_drops(self):
         word = check.NAMES[0]
@@ -33,6 +33,40 @@ class CleanupCheckTest(unittest.TestCase):
             with self.subTest(additions=additions):
                 after = self.files | additions
                 self.assertTrue(check.violations(check.snapshot(before), check.snapshot(after)))
+
+    def test_existing_references_do_not_become_a_permanent_baseline(self):
+        for word in check.NAMES:
+            for path, contents in (
+                (f"assets/{word.upper()}.png", b"\0"),
+                ("values/strings.xml", f"<string>{word.upper()}</string>".encode("utf-16")),
+                ("custom.rc", word.encode("utf-16-le")),
+                ("custom.rc", word.encode("utf-16-be")),
+                ("custom.rc", b"\xff" + word.encode()),
+                ("custom.rc", b"\x00" + word.encode()),
+                ("Cargo.toml", f'path = "../{word}"'.encode()),
+                ("src/widget.kt", f"val {word.title()}Name = 1".encode()),
+            ):
+                with self.subTest(path=path):
+                    tree = check.snapshot(self.files | {path: contents})
+                    self.assertTrue(check.violations(tree, tree))
+
+    def test_a_forbidden_path_cannot_be_approved_as_attribution(self):
+        path = f"doc/{check.NAMES[1]}.md"
+        tree = check.snapshot(self.files | {path: b"origin"})
+        tree.exceptions[path] = dict(owner="docs", reason="credit", review="on removal",
+                                     sha256=tree.digest(path))
+        self.assertTrue(check.name_errors(tree))
+
+    def test_reviewed_test_literal_cannot_move_into_live_code_in_the_same_file(self):
+        path = "desktop/src/entry.rs"
+        body = f'fn example() {{ run("{check.NAMES[0]}") }}'
+        before = check.snapshot(self.files | {path: ("#[cfg(test)]\n" + body).encode()})
+        after = check.snapshot(self.files | {path: body.encode()})
+        before.exceptions[path] = dict(owner="tests", reason="negative", review="on removal",
+                                       sha256=before.digest(path))
+        after.exceptions = before.exceptions
+        self.assertEqual(check.name_errors(before), [])
+        self.assertTrue(check.name_errors(after))
 
     def test_move_outside_the_counted_sources_is_not_a_reduction(self):
         before = self.files | {"desktop/src/window.rs": b"fn window() {}"}

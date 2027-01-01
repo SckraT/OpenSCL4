@@ -2,7 +2,7 @@
 
 [Матрица Android](model-parity-android.json) сопоставляет исходное поведение приложения с результатами проверок модульной сессии. Исходная ревизия `ROOT_SHA` совпадает с `sourceRevision` и закреплена на [6ffbed9c3f25a13d8ee49e5377dcf43092dd2192](https://github.com/SckraT/OpenSCL4/tree/6ffbed9c3f25a13d8ee49e5377dcf43092dd2192/android). В [реестре источников](model-parity-provenance.json) сохранены фрагменты исходного кода, их пути, символы и контрольные суммы. Архив подтверждает исходные `callSites` и `legacy`. Для проверки текущего приложения нужны ссылки `evidence` на действующие тесты и записи прогонов.
 
-[Проверки клиентов](architecture/parity.md#android) · [Виртуальная приёмка](evidence/431-android-a6-acceptance.md) · [Подробные результаты](evidence/431-android-parity.md) · [История миграции и ревью](https://github.com/SckraT/OpenSCL4/blob/7f0908ee1d6744618a6232d248e5faaa2013dfc5/docs/model-parity-android.md)
+[Проверки клиентов](architecture/parity.md#android) · [Виртуальная приёмка](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/431-android-a6-acceptance.md) · [Подробные результаты](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/431-android-parity.md) · [История миграции и ревью](https://github.com/SckraT/OpenSCL4/blob/7f0908ee1d6744618a6232d248e5faaa2013dfc5/docs/model-parity-android.md)
 
 ## Ключ, строка и статусы
 

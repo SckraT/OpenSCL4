@@ -1,4 +1,4 @@
-//! Device session for the A3954 pilot.
+//! Device sessions over model drivers and pluggable transports.
 
 #![forbid(unsafe_code)]
 

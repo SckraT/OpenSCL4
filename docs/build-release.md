@@ -50,6 +50,12 @@ Outputs go to `build-output/`. Windows produces a portable EXE and a per-user in
 
 For a local source preview, append `--allow-dirty`. For an unsigned Android preview, append `--unsigned`. These flags mark the build as preview; stable verification rejects it. A dirty manifest's commit identifies its base, not all uncommitted contents.
 
+## Product name checks
+
+Run `python scripts/cleanup_check.py --base HEAD^1 --inventory` on a commit. It lists every retained line and its reason, checks the exact lines including repeated occurrences against [the registry](../scripts/cleanup_exceptions.json), and rejects retired paths. The first parent supplies the source coverage comparison only. Keep original credits, frozen evidence, negative checks, [upgrade notes](../CHANGELOG.md) and the minimum inputs for [direct upgrades](adr/0003-separate-application-identity.md). Never refresh the registry from unreviewed output.
+
+The packaging workflow checks extracted Linux trees, the installed Windows tree, the portable executable and decompressed APK entries. To repeat a check, run `python scripts/check_package_names.py` with a mode and path. Use `tree` for the unpacked package root, `apk` for each APK, `file` for a plain resource or log, and `desktop` or `cli` for a trusted executable built from this checkout. The command checks run in a temporary data directory and inspect output and diagnostics for both help pages, five shell completions, the model catalog and a virtual A3954 session.
+
 ## Android signing
 
 Use the existing OpenSCL4 signing key for updates. Only when establishing a new signing identity, `python scripts/create-signing-key.py` creates the private `.local/signing/openscl4.p12`, ignored `android/openscl4-keystore.properties` and `.local/signing/openscl4-signing-backup.zip`. It refuses to overwrite existing material.

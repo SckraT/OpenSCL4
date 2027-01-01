@@ -15,18 +15,18 @@ The six release images used in the README stay in `docs/images/`. Removing worki
    [English log](304-app-check-en-uia.txt) records `saved 304-controls-en.png` for `304-<name>-<language>.png`.
    The [corresponding image](https://github.com/SckraT/OpenSCL4/blob/c21232befddb64b595785837c6a867d760cdddca/docs/images/304-controls-en.png)
    uses `docs/images/` followed by that filename. Replace the path after the commit in this URL to open any other row.
-2. Use the report to select the directory. The [tray report](446-tray-panel-acceptance.md) distinguishes the
+2. Use the report to select the directory. The [tray report](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/446-tray-panel-acceptance.md) distinguishes the
    `d0b48a3ed` run in `docs/images/` from the `b5b2b000e` rerun in `docs/evidence/446-b5b2b000/`.
    The [About links](../model-parity-wave1.md) use `parity-wave1-`. The earlier `wave1-` series is separate.
-3. Some early logs list more images than were retained. For the [first window](272-app-check-en-uia.txt)
-   and [integration](integration-1.3-en-uia.txt) runs, `en-devices.png` became `appwindow-devices-en.png`
-   and `integration-1.3-devices-en.png` respectively. In the [settings run](299-app-check-en-uia.txt),
+3. Some early logs list more images than were retained. For the [first window](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/272-app-check-en-uia.txt)
+   and [integration](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/integration-1.3-en-uia.txt) runs, `en-devices.png` became `appwindow-devices-en.png`
+   and `integration-1.3-devices-en.png` respectively. In the [settings run](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/299-app-check-en-uia.txt),
    `en-settings.png` became `app-settings-en.png` and `en-saved-config-overview.png` became
    `app-settings-saved-config-overview-en.png`. The same rules apply to Russian.
 
 Each row gives the product source (`run_revision`), the basis for identifying it and the SHA-256 of the PNG bytes.
 `recorded` uses the revision named by the run log or acceptance report, including the
-[before image](344-equalizer-bounds.md) from `345b4ddc2`. A local integration commit can identify the build
+[before image](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/344-equalizer-bounds.md) from `345b4ddc2`. A local integration commit can identify the build
 even if the commit is unavailable in a new clone.
 
 `inferred` marks 284 captures whose logs lack a build revision. The source reference comes from the

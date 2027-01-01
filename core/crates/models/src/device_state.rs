@@ -32,7 +32,7 @@ pub struct DeviceState {
     pub battery_charging_right: Option<bool>,
     /// The reported volume, when it is part of the state response.
     pub volume: Option<u8>,
-    /// Current sound mode, if the device reports one for the pilot.
+    /// Current sound mode, if the device reports one.
     pub sound_mode: Option<SoundMode>,
     pub(crate) sound_mode_controls: Option<SoundModeControls>,
     /// The first confirmed equalizer curve, kept for clients that show one channel.

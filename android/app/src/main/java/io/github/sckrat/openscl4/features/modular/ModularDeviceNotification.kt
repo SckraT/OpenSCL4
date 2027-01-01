@@ -101,7 +101,7 @@ internal object ModularDeviceNotification {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val openId = revision.sessionToken?.openId
-        val builder = NotificationCompat.Builder(context, DeviceService.NOTIFICATION_CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, SystemNotificationChannels.deviceId(context))
             .setOnlyAlertOnce(true)
             .setSmallIcon(R.drawable.openscl4_logo_foreground)
             .setContentTitle(title)

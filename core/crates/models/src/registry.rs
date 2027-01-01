@@ -1,4 +1,4 @@
-//! Selection of the measured model drivers supported by the pilot.
+//! Driver selection from device identity and measured state layouts.
 
 use std::ops::Range;
 
@@ -235,7 +235,7 @@ pub fn identify_state_hinted(
         };
     }
     // The Liberty states have distinct measured lengths, so they cannot be
-    // confused with each other or with the other pilot layouts.
+    // confused with each other or with other supported layouts.
     if a3953::has_confirmed_layout(body) {
         return match from_serial(&a3953::state_serial(body)?, hint)? {
             model @ ModelDriver::A3953 => Ok(model),

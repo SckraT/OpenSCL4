@@ -1,5 +1,5 @@
 //! End-to-end multipoint peer connect/disconnect parity for the Q11i (A3005),
-//! Space One (A3035) and Space Q45 (A3040) pilots.
+//! Space One (A3035) and Space Q45 (A3040).
 //!
 //! Each of the three models registers the shared legacy dual-connections
 //! module: after a state whose multipoint flag is enabled its driver reads the
@@ -316,12 +316,9 @@ mod tests {
     }
 
     async fn ready(handle: &SessionHandle) -> DeviceState {
-        let view = handle
-            .confirmed_view()
-            .await
-            .expect("confirmed pilot state");
+        let view = handle.confirmed_view().await.expect("confirmed state");
         let ConnectionState::Ready(state) = view.connection else {
-            panic!("expected a confirmed pilot state");
+            panic!("expected a confirmed state");
         };
         state
     }

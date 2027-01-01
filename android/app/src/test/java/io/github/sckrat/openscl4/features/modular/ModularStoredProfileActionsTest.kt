@@ -270,7 +270,7 @@ class ModularStoredProfileActionsTest {
     fun deletedMigratedRecordsStayDeletedWhenTheMergeRunsAgain() = runBlocking {
         val root = temporaryFolder.newFolder("idempotent")
         val paths = LegacyProfilePaths(
-            source = File(root, "openscq30_lib.sqlite").path,
+            source = File(root, "openscl4.sqlite").path,
             backup = File(root, "legacy-profiles.sqlite").path,
             destination = File(root, "profiles.json").path,
             marker = File(root, "profiles-migration.json").path,

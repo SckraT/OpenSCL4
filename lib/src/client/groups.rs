@@ -1,6 +1,4 @@
-//! The device's settings by what they are for, as the Android app groups them
-//! (android/app/src/main/java/com/oppzippy/openscq30/ui/sound/SettingGroups.kt and SoundCapabilities.kt). Every
-//! setting belongs to exactly one group, whose page shows it.
+//! Each setting belongs to exactly one group, which determines its page.
 
 use super::battery::BOTH_EARBUDS_SETTING_IDS;
 

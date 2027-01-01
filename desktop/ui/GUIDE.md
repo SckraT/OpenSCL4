@@ -188,7 +188,7 @@ values 3 and 4 are these sound-mode outcomes; 1 remains the generic command fail
 unconfirmed wording deliberately names only the missing confirmation: `tone_of_outcome` also returns it for
 `Disconnected` and session errors that can arrive before a frame is sent, while the refusal wording is used only
 for `RejectedBeforeWrite`, `QueueTimeout` and a synchronous `DispatchError`. The [UIA archive](../../docs/evidence/screenshots.md)
-contains the `441-*.png` series for [the tray panel report](../../docs/evidence/441-tray-panel.txt).
+contains the `441-*.png` series for [the tray panel report](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/441-tray-panel.txt).
 
 ## 6. Verify
 

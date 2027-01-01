@@ -1,4 +1,4 @@
-//! Model drivers for the device pilot.
+//! Device model drivers and capability registry.
 
 #![forbid(unsafe_code)]
 

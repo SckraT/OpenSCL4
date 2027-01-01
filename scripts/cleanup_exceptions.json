@@ -1,302 +1,314 @@
 {
   ".github/workflows/build.yml": {
     "owner": "#593",
-    "reason": "The packaging tests check that the retired Desktop option is rejected by the CLI.",
-    "review": "Recheck the negative CLI tests during the final audit in #593.",
+    "reason": "Negative cases for rejected commands or options.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "335d196dde8b6f0c7d96240ce0393af6d6c7dd388b80f3490ae1268e0ee25500"
   },
   "CHANGELOG.md": {
     "owner": "#593",
-    "reason": "Upgrade notes name the retired CLI commands and window option so users can update shortcuts.",
-    "review": "Keep compatibility notes only while users need the migration instructions.",
+    "reason": "Upgrade notes identify removed arguments, database override and separate installation.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "3f568d1aa66464ad34525614c2517a9195353fe68a5a28898f5ff678d3404cf0"
   },
   "README.md": {
-    "owner": "#555",
-    "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
-    "review": "Recheck the credit and link whenever the text or location changes.",
+    "owner": "#593",
+    "reason": "Original project, source link and contributor credit.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "cd9f238770ac6a852f1b9742ee6305621fbe03898b5b98bdfbe9d1e3d461062b"
   },
   "README.md.in": {
-    "owner": "#555",
-    "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
-    "review": "Recheck the credit and link whenever the text or location changes.",
+    "owner": "#593",
+    "reason": "Original project, source link and contributor credit.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "cd9f238770ac6a852f1b9742ee6305621fbe03898b5b98bdfbe9d1e3d461062b"
   },
   "README.ru.md": {
-    "owner": "#555",
-    "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
-    "review": "Recheck the credit and link whenever the text or location changes.",
+    "owner": "#593",
+    "reason": "Original project, source link and contributor credit.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "db7d7d3943523ba81963a5ff39754e4afc12ff9a75ba35c489dccdadaf967eaf"
   },
   "README.ru.md.in": {
-    "owner": "#555",
-    "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
-    "review": "Recheck the credit and link whenever the text or location changes.",
+    "owner": "#593",
+    "reason": "Original project, source link and contributor credit.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "db7d7d3943523ba81963a5ff39754e4afc12ff9a75ba35c489dccdadaf967eaf"
   },
-  "android/app/src/androidTest/java/io/github/sckrat/openscl4/SavedDatabaseRecoveryUiTest.kt": {
-    "owner": "#571",
-    "reason": "The existing Android namespace and saved-database recovery fixture keep the deployed identifiers until staged migration.",
-    "review": "Recheck the generated bindings and user recovery with #587 and #591.",
-    "sha256": "bc6323b6ab1ff2fd51e10aba95f7d17fbfba1f83015beada879487f614a0429e"
-  },
   "android/app/src/androidTest/java/io/github/sckrat/openscl4/features/modular/ModularLinkLossRecoveryTest.kt": {
-    "owner": "#141",
-    "reason": "Upstream OpenSCQ30 issue attribution identifies the actual sources of the anonymized D1202 and D1202C capture fixtures.",
-    "review": "Retain this provenance while the captured fixtures are used; do not rewrite the actual source attribution.",
+    "owner": "#593",
+    "reason": "Original capture attribution to upstream issues 237 and 311.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "ea6db0153e1f8fec03f0b54d1d20240f56a4a00f4b97dbdeb3c07c847387435f"
   },
-  "android/app/src/main/java/io/github/sckrat/openscl4/features/migration/LegacyProfileMigration.kt": {
-    "owner": "#591",
-    "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
-    "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
-    "sha256": "80d63cc27cb69f523bd05fe3ce846aa7269233dd362fa1576596c3f60da24c1a"
-  },
   "android/app/src/main/java/io/github/sckrat/openscl4/features/statusnotification/SystemNotificationChannels.kt": {
-    "owner": "#572",
-    "reason": "The two deployed notification channel IDs are platform-persisted user choices; changing IDs would lose a disabled channel.",
-    "review": "Retain stable external IDs across #591; #593 verifies this compatibility exception.",
-    "sha256": "5338e757a4c9109fb4bbfba13cab8670fdf5ef62409381812181fd878e4ee610"
+    "owner": "#593",
+    "reason": "Read existing channel choices only. New channels use current IDs.",
+    "review": "Retain while upgrades from installations with persisted channel preferences are supported.",
+    "sha256": "48ab8e6a6f1a87402093d2fda473f395719e7622715c218f35fe4b9005395a31"
   },
   "android/app/src/main/java/io/github/sckrat/openscl4/widget/PinnedWidgetInitialization.kt": {
-    "owner": "#572",
-    "reason": "The literal worker name and prior cached JSON are required for direct updates that skip the transition release.",
-    "review": "Retain worker mapping and legacy fixtures until supported direct upgrades are verified or retired in #591/#593.",
+    "owner": "#593",
+    "reason": "Resolve already scheduled widget initialization by its stored class name.",
+    "review": "Retain until all supported versions enqueue only the current worker.",
     "sha256": "51f5339eea9441ed85ecbe994a135c03395bc67d70a73656d37ff85e5f70dc2d"
   },
   "android/app/src/main/res/values/strings.xml": {
-    "owner": "#555",
-    "reason": "One shared link credits the project by Kyle Scheuing and contributors in every locale.",
-    "review": "Check the attribution and destination when changing the link or moving it.",
+    "owner": "#593",
+    "reason": "Original project, source link and contributor credit.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "409c3db6870973c5ec8535e5fd74ed93cf4875d5d37e1b00a8f9bbda72f0cd0e"
   },
   "android/app/src/test/java/io/github/sckrat/openscl4/features/migration/LegacyProfileMigrationBridgeTest.kt": {
-    "owner": "#591",
-    "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
-    "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
-    "sha256": "69e3aaac3243d14af07d8004df46011a6f7d146aba08697b27b1207032c58fd0"
-  },
-  "android/app/src/test/java/io/github/sckrat/openscl4/features/migration/LegacyProfileMigrationTest.kt": {
-    "owner": "#591",
-    "reason": "The migration test imports the shared marker state from the current generated Kotlin bindings.",
-    "review": "Reassess the generated package import with #591.",
-    "sha256": "23ed44dcf26223874432205ba8edaa137e45d119dbd6496f57f34cce5f084d27"
+    "owner": "#593",
+    "reason": "Original input for upgrade, restoration or import tests.",
+    "review": "Recheck the exact literals when this evidence changes.",
+    "sha256": "f629c68675af17443b7247c0e6a15b6393c96375b6cf33fb45c1fdda63643d3d"
   },
   "android/app/src/test/java/io/github/sckrat/openscl4/features/migration/MigratedProfileStoreTest.kt": {
-    "owner": "#591",
-    "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
-    "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
+    "owner": "#593",
+    "reason": "Original 1.x input for direct catalog and profile migration and explicit recovery.",
+    "review": "Retain while direct upgrades from 1.x are supported.",
     "sha256": "e92c4dbfce1e6a0d9682f01bfe9d0438087a3f78074d8414d6575f7b0c0b2cae"
   },
-  "android/app/src/test/java/io/github/sckrat/openscl4/features/migration/MigratedRoomQuickPresetSlotTest.kt": {
-    "owner": "#591",
-    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
-    "review": "Update the package references with the Android namespace migration in #591.",
-    "sha256": "ca36862abd596b273c640bff9c29cc4db4eac290d8e6dd093f3c65e184293933"
-  },
   "android/app/src/test/java/io/github/sckrat/openscl4/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt": {
-    "owner": "#572",
-    "reason": "The persisted WorkManager class name and its regression fixture must survive the Kotlin package rename.",
-    "review": "Retain until supported direct upgrades no longer require the legacy worker alias.",
+    "owner": "#593",
+    "reason": "Original input for upgrade, restoration or import tests.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "2303005af1b6848ab9ba476a1b8ab2df2447fc954e85347275af83792b4c75f0"
   },
-  "android/app/src/test/java/io/github/sckrat/openscl4/features/modular/ModularCatalogEndToEndTest.kt": {
-    "owner": "#591",
-    "reason": "The catalog migration fixture must open the exact legacy openscq30_lib.sqlite filename used by supported direct upgrades.",
-    "review": "Keep the legacy filename while direct upgrades are supported and recheck the migration boundary in #593.",
-    "sha256": "44e8a858815b8e86027fb07281fb81b33cdad3265fa09e003ffc2fb0150735bd"
-  },
   "android/app/src/test/java/io/github/sckrat/openscl4/features/modular/ModularSavedDevicesCatalogTest.kt": {
-    "owner": "#591",
-    "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
-    "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
+    "owner": "#593",
+    "reason": "Original input for upgrade, restoration or import tests.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "b750c55d11bd627678c3a10b0421293cb76f8fcd90c06aaed0809befb1fe2e57"
   },
-  "android/app/src/test/java/io/github/sckrat/openscl4/features/modular/ModularStoredProfileActionsTest.kt": {
-    "owner": "#591",
-    "reason": "Test coverage. The displayed record and generation use the current generated UniFFI target import.",
-    "review": "Remove with the Kotlin and namespace migration in #591.",
-    "sha256": "ca36862abd596b273c640bff9c29cc4db4eac290d8e6dd093f3c65e184293933"
-  },
   "android/app/src/test/java/io/github/sckrat/openscl4/widget/SettingWidgetSettingsTest.kt": {
-    "owner": "#572",
-    "reason": "The cached widget JSON from an older installed version must retain its historical serialized type name.",
-    "review": "Retain until supported direct upgrades no longer require the legacy widget-state fixture.",
+    "owner": "#593",
+    "reason": "Original input for upgrade, restoration or import tests.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "229a400375156fd176060279de43d5d50d6cd573a8e4334b3445736881419b3a"
   },
   "android/app/src/test/java/io/github/sckrat/openscl4/widget/SettingWidgetStateTest.kt": {
-    "owner": "#572",
-    "reason": "The persisted WorkManager class name and its regression fixture must survive the Kotlin package rename.",
-    "review": "Retain until supported direct upgrades no longer require the legacy worker alias.",
+    "owner": "#593",
+    "reason": "Original input for upgrade, restoration or import tests.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "bd687977b65f837d22a69c32ae2c7358ba223aa1980595cf1284088281804bcd"
   },
   "android/app/src/test/resources/widget/legacy-connected.json": {
-    "owner": "#572",
-    "reason": "The literal worker name and prior cached JSON are required for direct updates that skip the transition release.",
-    "review": "Retain worker mapping and legacy fixtures until supported direct upgrades are verified or retired in #591/#593.",
+    "owner": "#593",
+    "reason": "Original input for upgrade, restoration or import tests.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "1fabfce0d61bebe1cc2d1796330878f1482f4d905b913614446afb45f78d5be8"
   },
   "android/app/src/test/resources/widget/legacy-modular.json": {
-    "owner": "#572",
-    "reason": "The literal worker name and prior cached JSON are required for direct updates that skip the transition release.",
-    "review": "Retain worker mapping and legacy fixtures until supported direct upgrades are verified or retired in #591/#593.",
+    "owner": "#593",
+    "reason": "Original input for upgrade, restoration or import tests.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "a4c7edd5c592633b1e0767cb18de690c98392584186a3c4e5dcb10ce65b7fdf9"
   },
   "android/buildSrc/src/test/kotlin/io/github/sckrat/openscl4/gradle/GeneratedSourcesCleanupTest.kt": {
-    "owner": "#590",
-    "reason": "Regression fixtures use the former native library and UniFFI filenames to prove repeated generation removes them.",
-    "review": "Retain while the rename regression is relevant; remove if the predecessor fixtures are retired.",
+    "owner": "#593",
+    "reason": "Removed generated package in a cleanup regression test.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "e664d308397bf002ec42a5643170722108e3f30de37d23d9f66f0810622c63c4"
   },
   "android/src/modular/saved_devices_tests.rs": {
-    "owner": "#571",
-    "reason": "The existing Android namespace and saved-database recovery fixture keep the deployed identifiers until staged migration.",
-    "review": "Recheck the generated bindings and user recovery with #587 and #591.",
-    "sha256": "a2b067e4df818c2e0f1681702c3405d2e85ae955f39bdb4a0378c5551548dfd9"
-  },
-  "cli/resources/manual/openscl4-cli.1": {
-    "owner": "#570",
-    "reason": "The transition instructions identify the removed database override and distinguish the original-client path from the new CLI path.",
-    "review": "Retain the release migration notice and recheck other active commands in #592.",
-    "sha256": "82438471eb617826c03fde1509c54782e97d8f9105998141428eb68ce9339c3f"
+    "owner": "#593",
+    "reason": "Original input for upgrade, restoration or import tests.",
+    "review": "Recheck the exact literals when this evidence changes.",
+    "sha256": "621043369aa45b4ded927e4a49846f62677287b036c9a044944fe8c17a23bec6"
   },
   "cli/tests/command_name.rs": {
     "owner": "#593",
-    "reason": "The public command rejects the retired subcommand.",
-    "review": "Check rejection of retired command names during the final audit in #593.",
+    "reason": "Negative cases for rejected commands or options.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "b7048f6e6edcb31b693c8a68a079dfa07452933c4dda54eeef046d6aa03c432b"
   },
   "cli/tests/saved_devices.rs": {
-    "owner": "#570",
-    "reason": "Negative environment and directory tests prove the former override and original-client database are never selected.",
-    "review": "Retain the negative isolation tests; review deliberate remaining references in #593.",
+    "owner": "#593",
+    "reason": "Negative checks for ignored former environment, storage and session names.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "50df459d6038917e4003bac24cb6c6ba61693da038db1ddc96325a6932735af8"
   },
+  "core/data/README.md": {
+    "owner": "#593",
+    "reason": "Capture source and upstream issue links.",
+    "review": "Verify against the original revision before changing the baseline.",
+    "sha256": "f1a7ca61dce741b6320becb04c312c56881534b8e1b2a84ab473b75b507a0034"
+  },
+  "core/data/a3116-state-reference.json": {
+    "owner": "#593",
+    "reason": "Original keys in the independent state fixture.",
+    "review": "Verify against the original revision before changing the baseline.",
+    "sha256": "602c1c9ba6c262a0760d9c4b95073516cdb6d4ed7d434cc869b23916d114d2d6"
+  },
+  "core/data/a3944-a3945-a3948-a3959-state-reference.json": {
+    "owner": "#593",
+    "reason": "Original keys in the independent state fixture.",
+    "review": "Verify against the original revision before changing the baseline.",
+    "sha256": "eff6f858578f64dbc380d92133fef442919eaac105bdd40459735184c89b5ca1"
+  },
   "desktop/src/bindings/app_transfer.rs": {
-    "owner": "#582",
-    "reason": "An explicit historical filename in the regression test proves legacy files remain accepted.",
-    "review": "Keep only the compatibility input; revisit with the staged Desktop path migration.",
+    "owner": "#593",
+    "reason": "Original input for upgrade, restoration or import tests.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "30683721cf0f5293199210585c18213d6169e76a856ffed54d91b76bb849ab4d"
   },
   "desktop/src/entry.rs": {
     "owner": "#593",
-    "reason": "Negative CLI checks require the retired window option to fail with a usage error.",
-    "review": "Review the negative command cases during the final naming audit.",
+    "reason": "Negative cases for rejected commands or options.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "d3277f5c21102e5e065efef2dbea1efb325e4283e57c94cd7ece9ab62cf17f26"
   },
   "desktop/tests/entrypoint.rs": {
     "owner": "#593",
-    "reason": "Negative CLI checks require the retired window option to fail with a usage error.",
-    "review": "Review the negative command cases during the final naming audit.",
+    "reason": "Negative cases for rejected commands or options.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "21e29ebc5ee45a1a326ad5d6519e6d1f16c4a35faec9452e50a3d50488bb190d"
   },
   "desktop/tests/windows_console.rs": {
     "owner": "#593",
-    "reason": "Negative CLI checks require the retired window option to fail with a usage error.",
-    "review": "Review the negative command cases during the final naming audit.",
+    "reason": "Negative cases for rejected commands or options.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "7cf964806ef6a32c44ec8879cbc576535b7d45a99a849f63d910ab35d54f644a"
   },
   "desktop/ui/pages/settings.slint": {
-    "owner": "#555",
-    "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
-    "review": "Recheck the credit and link whenever the text or location changes.",
-    "sha256": "015efe9c4697f1ed79997d7043b8a5402502bdf324bec347c7b1f8326e75a6ca"
+    "owner": "#593",
+    "reason": "Original project, source link and contributor credit.",
+    "review": "Recheck the exact literals when this evidence changes.",
+    "sha256": "155a5ad597db7a0a704002beee6cb370967f38da7e34116f0b98a8a1d2d520e4"
   },
-  "docs/evidence/431-android-a6-acceptance.md": {
-    "owner": "#557",
-    "reason": "The historical acceptance report names upstream OpenSCQ30 in fixture provenance; current source links use the new package.",
-    "review": "Retain the historical attribution and source revision; do not rewrite it as current product naming.",
-    "sha256": "eccfaa61e4c98590d1ac35eb39c10573c01a0201b1102b8ad4e8fd493b90b901"
+  "docs/evidence/304-app-check-en-checks.txt": {
+    "owner": "#593",
+    "reason": "Pinned screenshot paths and historical acceptance output.",
+    "review": "Verify against the original revision before changing the baseline.",
+    "sha256": "56e0377d202204ee4dd8d56e266213abd2a1e9edfd91c737aa43e086b71b190c"
   },
   "docs/evidence/446-tray-panel-acceptance.md": {
-    "owner": "#557",
-    "reason": "Original image paths pinned to their historical Git objects.",
-    "review": "Revalidate the archive links and checksums if the index changes.",
-    "sha256": "fd57180c3529c56b85ce2f729ff7eaba8cab7168eee23a7e10ce187150300e66"
-  },
-  "docs/evidence/531-legacy-removal-acceptance.md": {
-    "owner": "#592",
-    "reason": "This acceptance record names tested modules and the automation script on its original revision 63559c9a5.",
-    "review": "Keep the release evidence and source revision intact when reviewing provenance in #592.",
-    "sha256": "3cda8dd659454a70a1137f5472636f09b79991140a962bb6b91885ce9b38f23f"
+    "owner": "#593",
+    "reason": "Pinned screenshot paths and historical acceptance output.",
+    "review": "Verify against the original revision before changing the baseline.",
+    "sha256": "49931f9680c93f40fe47ebcb4da2b46da0d2a421370fb02bece6768ff5d50689"
   },
   "docs/evidence/screenshots.csv": {
-    "owner": "#557",
-    "reason": "Original image paths pinned to their historical Git objects.",
-    "review": "Revalidate the archive links and checksums if the index changes.",
+    "owner": "#593",
+    "reason": "Pinned screenshot paths and historical acceptance output.",
+    "review": "Verify against the original revision before changing the baseline.",
     "sha256": "698d73cfad6b82125885ce0f127190f163ec47609dcbee96818beb82ab746447"
   },
   "docs/history/upstream.md": {
-    "owner": "#592",
-    "reason": "Preserve upstream attribution and identifiers of retired code in the provenance record.",
-    "review": "Recheck archived references and authorship in #592.",
+    "owner": "#593",
+    "reason": "Original project, source link and contributor credit.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "926e35da1e1a67fed644372f7d2af7843db5fdcb644c076d5ceb152dfa3feec4"
   },
   "docs/model-parity-android.json": {
-    "owner": "#591",
-    "reason": "Active Android test links must follow the renamed Kotlin files under the current package.",
-    "review": "Update the package references with the Android namespace migration in #591.",
-    "sha256": "9185ace3fe6b22b902d110faf6a58a9efd077676a4b5684210ec15c28615f3d9"
+    "owner": "#593",
+    "reason": "Pinned historical source locations and identifiers for independent parity evidence.",
+    "review": "Verify against the original revision before changing the baseline.",
+    "sha256": "7f6bf8264163a4bfee9b4f54fc0b527bb1c8abf4cc81b2bb13512be3afa4b260"
   },
   "docs/model-parity-provenance.json": {
-    "owner": "#580",
-    "reason": "Pinned historical Desktop identities and the independent source registry.",
-    "review": "Review on changes to source attestations and remove obsolete current links.",
+    "owner": "#593",
+    "reason": "Pinned historical source locations and identifiers for independent parity evidence.",
+    "review": "Verify against the original revision before changing the baseline.",
     "sha256": "4f8eace3392f439cc21271b5c0b75febe2cb50cb8884c19b392e98671178d17e"
   },
+  "lib/src/discovery/tests.rs": {
+    "owner": "#593",
+    "reason": "Forbidden names, dependency checks and negative controls.",
+    "review": "Recheck the exact literals when this evidence changes.",
+    "sha256": "acf3d738f40c8235f415d3999e1d6359771ba68be8e0b9b5520e38d794250da4"
+  },
   "lib/src/storage/android_database.rs": {
-    "owner": "#571",
-    "reason": "The deployed 1.x SQLite filename is necessary to recognize direct upgrades and recovery.",
-    "review": "Retain while direct upgrades from 1.x are supported; recheck #593.",
+    "owner": "#593",
+    "reason": "Locate the 1.x database for direct upgrades and recovery.",
+    "review": "Retain while direct upgrades from 1.x are supported.",
     "sha256": "f730a513d0ec4acc3167565bf60ad1aae4c0184a8272febfc0fb31b26ca434ec"
+  },
+  "lib/tests/profile_migration.rs": {
+    "owner": "#593",
+    "reason": "Original input for upgrade, restoration or import tests.",
+    "review": "Recheck the exact literals when this evidence changes.",
+    "sha256": "81f404e3b7c34830a8edeae08c9de9d427d15fb682db6c5d9674fb90d5974829"
+  },
+  "packaging/linux/README.md": {
+    "owner": "#593",
+    "reason": "Original project, source link and contributor credit.",
+    "review": "Recheck the exact literals when this evidence changes.",
+    "sha256": "af0186d0f69f3fe330b47d73e0c07731a75831103a7ea76848fe49be774b4674"
+  },
+  "packaging/linux/control": {
+    "owner": "#593",
+    "reason": "Original project, source link and contributor credit.",
+    "review": "Recheck the exact literals when this evidence changes.",
+    "sha256": "b27fd9b495a3eedf791d6426d60f39ba212630155067f8c7954577a21aa83302"
+  },
+  "packaging/windows/setup.iss": {
+    "owner": "#593",
+    "reason": "Original project, source link and contributor credit.",
+    "review": "Recheck the exact literals when this evidence changes.",
+    "sha256": "54a0ab07f7f4883e708625608f7f6b814472e99f8a3712282618281a2758d11f"
   },
   "scripts/check_cargo_boundaries.py": {
     "owner": "#593",
-    "reason": "The guard and its negative tests identify retired packages and symbols, including dependencies hidden by Cargo aliases.",
-    "review": "Keep the forbidden identifiers for regression coverage and recheck the separate Android root with #590.",
+    "reason": "Forbidden names, dependency checks and negative controls.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "c598c7ca2835f69fed204c695c80cf78cc02308ce23aaacef6f71de96bd56f9a"
+  },
+  "scripts/check_package_names.py": {
+    "owner": "#593",
+    "reason": "Exact upstream attribution and derivation of supported on-disk input names.",
+    "review": "Recheck the exact literals when this evidence changes.",
+    "sha256": "b86e935d4a53ffc89770d111ef26aa4da659d145daeea3e1e437e0df29bd983d"
   },
   "scripts/cleanup_check.py": {
     "owner": "#593",
-    "reason": "Search vocabulary for the two retired names.",
-    "review": "Revisit when switching to the final packaged application check.",
+    "reason": "Forbidden names, dependency checks and negative controls.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "8744a1b51bb44a2edc1fdf5ab971cf48213c60682214b4bf2b112e31ab0ddf34"
   },
-  "scripts/cleanup_exceptions.json": {
-    "owner": "#593",
-    "reason": "The registry documents the historical application name in attribution and compatibility fixtures.",
-    "review": "Review the retained provenance and supported upgrade evidence during the final audit in #593.",
-    "sha256": "55180253fafbeb0ceff8121591fa9071398241d339f677676ea14c483e0a89ae"
-  },
   "scripts/dedup_metrics.py": {
-    "owner": "#553",
-    "reason": "Reproduce the original four-area measurement on the pinned source snapshot.",
-    "review": "Remove the old selection when comparison with the pre-migration snapshot is retired.",
+    "owner": "#593",
+    "reason": "Reproduce historical source coverage on the original revision.",
+    "review": "Verify against the original revision before changing the baseline.",
     "sha256": "e9d99903c774ade73dd4613b578773c74b77182fd29ee78031fa40ffb0ba8122"
   },
   "scripts/legacy_boundary_check.py": {
     "owner": "#593",
-    "reason": "The guard and its negative tests identify retired packages and symbols, including dependencies hidden by Cargo aliases.",
-    "review": "Keep the forbidden identifiers for regression coverage and recheck the separate Android root with #590.",
+    "reason": "Forbidden names, dependency checks and negative controls.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "28c19bac20f71693579c4c299955bbd4833b0abcbb0f207153a5bde61695dce6"
   },
+  "scripts/model_parity_android_contract.py": {
+    "owner": "#593",
+    "reason": "Pinned historical source locations and identifiers for independent parity evidence.",
+    "review": "Verify against the original revision before changing the baseline.",
+    "sha256": "9b439abb1167a5d849a83b6080418a1f35661fc701238588956ca993fa68ed7e"
+  },
   "scripts/tests/test_client_surface_names.py": {
-    "owner": "#582",
-    "reason": "Negative names checks, existing technical paths and upstream credit verify current client-facing identity.",
-    "review": "Remove technical path references after the staged path renames; retain the compatibility and attribution checks.",
+    "owner": "#593",
+    "reason": "Forbidden names, dependency checks and negative controls.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "0fa97216cca28d6fc29d243cb3138afc45701b631bfaadfff21ccce74e1f6b5e"
   },
   "scripts/tests/test_legacy_boundary_check.py": {
     "owner": "#593",
-    "reason": "The guard and its negative tests identify retired packages and symbols, including dependencies hidden by Cargo aliases.",
-    "review": "Keep the forbidden identifiers for regression coverage and recheck the separate Android root with #590.",
+    "reason": "Forbidden names, dependency checks and negative controls.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "469c8756d04e94012e9f8f5d53537f9ce51cbc4c35ad61f6a9c5bb4b6986bd4a"
   },
   "scripts/tests/test_public_command.py": {
     "owner": "#593",
-    "reason": "These tests guard against retired public commands and require rejection of the old Desktop option.",
-    "review": "Review the negative command cases during the final naming audit.",
+    "reason": "Forbidden names, dependency checks and negative controls.",
+    "review": "Recheck the exact literals when this evidence changes.",
     "sha256": "7320e2dc3d1ee2d9f24d23d4e3f8c9de9de6f2b3853096cb2859cd9cf09b38f6"
+  },
+  "scripts/tests/test_release.py": {
+    "owner": "#593",
+    "reason": "Forbidden names, dependency checks and negative controls.",
+    "review": "Recheck the exact literals when this evidence changes.",
+    "sha256": "3bc80f22fb10a23a9a6a67b9b4f63fd904ca699f67045da0b232f3d2b1032e90"
   }
 }

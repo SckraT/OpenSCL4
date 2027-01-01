@@ -230,6 +230,7 @@ impl TryFrom<openscl4_lib::storage::AndroidDatabaseSelection> for AndroidDatabas
 /// The validated candidate as shown in the recovery dialog, with an opaque stale-choice check.
 #[derive(uniffi::Record)]
 pub struct AndroidDatabaseRecoveryCandidate {
+    pub legacy_filename: bool,
     pub name: String,
     pub devices: u64,
     pub profiles: u64,
@@ -245,6 +246,7 @@ pub fn list_android_database_candidates(
         openscl4_lib::storage::android_database_candidates(std::path::Path::new(&data_dir))?
             .into_iter()
             .map(|candidate| AndroidDatabaseRecoveryCandidate {
+                legacy_filename: candidate.has_legacy_filename(),
                 name: candidate.name,
                 devices: candidate.devices,
                 profiles: candidate.profiles,

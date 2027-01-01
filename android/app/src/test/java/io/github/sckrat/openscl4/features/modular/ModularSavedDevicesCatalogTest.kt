@@ -104,7 +104,7 @@ class ModularSavedDevicesCatalogTest {
             val candidates = listAndroidDatabaseCandidates(root.path)
             assertEquals(setOf(legacy.name, active.name), candidates.map { it.name }.toSet())
             assertTrue(candidates.all { it.devices == 1uL })
-            val selected = recoverAndroidDatabase(root.path, candidates.single { it.name == legacy.name })
+            val selected = recoverAndroidDatabase(root.path, candidates.single { it.legacyFilename })
             assertEquals("openscl4-recovered.sqlite", File(selected.path).name)
             assertEquals(listOf(PairedDevice(ADDRESS, "SoundcoreA3954", false)), catalog.list())
             assertEquals(selected.path, resolveAndroidDatabase(root.path).path)

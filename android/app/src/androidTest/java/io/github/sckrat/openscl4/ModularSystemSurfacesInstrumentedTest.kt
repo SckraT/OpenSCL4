@@ -47,6 +47,7 @@ import io.github.sckrat.openscl4.features.modular.summaryRes
 import io.github.sckrat.openscl4.features.modular.toSurface
 import io.github.sckrat.openscl4.features.preferences.SoundModesView
 import io.github.sckrat.openscl4.features.soundcoredevice.service.DeviceService
+import io.github.sckrat.openscl4.features.statusnotification.SystemNotificationChannels
 import io.github.sckrat.openscl4.features.statusnotification.storage.FeaturedSettingSlot
 import io.github.sckrat.openscl4.features.statusnotification.storage.FeaturedSettingSlotDao
 import io.github.sckrat.openscl4.lib.bindings.ModularRejection
@@ -145,11 +146,11 @@ class ModularSystemSurfacesInstrumentedTest : AppRootTestBase() {
             assertTrue("the notification carries the confirmed LDAC flag: $text", text.contains(ldacLine))
         }
         assertEquals("the closed mode has one notification on the device channel", 1, deviceNotifications().size)
-        assertEquals(DeviceService.NOTIFICATION_CHANNEL_ID, notification.channelId)
+        assertEquals(SystemNotificationChannels.deviceId(context), notification.channelId)
         assertEquals(
             "the channel is the shared modular device channel",
             getString(R.string.device_action_notification_channel),
-            notificationManager.getNotificationChannel(DeviceService.NOTIFICATION_CHANNEL_ID)?.name,
+            notificationManager.getNotificationChannel(SystemNotificationChannels.deviceId(context))?.name,
         )
         assertFalse(
             "the notification must not reveal a MAC address",
@@ -824,12 +825,12 @@ class ModularSystemSurfacesInstrumentedTest : AppRootTestBase() {
     }
 
     private fun deviceNotifications(): List<Notification> = notificationManager.activeNotifications
-        .filter { it.notification.channelId == DeviceService.NOTIFICATION_CHANNEL_ID }
+        .filter { it.notification.channelId == SystemNotificationChannels.deviceId(context) }
         .map { it.notification }
 
     private fun deviceNotificationPostTime(title: String): Long = notificationManager.activeNotifications
         .firstOrNull {
-            it.notification.channelId == DeviceService.NOTIFICATION_CHANNEL_ID &&
+            it.notification.channelId == SystemNotificationChannels.deviceId(context) &&
                 notificationTitle(it.notification) == title
         }
         ?.postTime ?: -1L

@@ -1,7 +1,7 @@
 //! End-to-end Liberty 4 (A3953) and Liberty 5 (A3957) sessions on the virtual transport.
 //!
 //! Every expected outbound frame below is the documented legacy wire format built
-//! from the masked pilot capture, so the replay transport compares the session's
+//! from the masked capture, so the replay transport compares the session's
 //! actual request byte for byte. State before and after each operation is an
 //! independent inbound frame; the after states apply only the documented effect
 //! of the write at the offsets the models crate measured. The negative cases
@@ -180,20 +180,20 @@ mod tests {
         // The capture reports one equalizer channel and leaves the other absent.
         assert_eq!(
             state.equalizer_left,
-            Some(curve_from_pilot(&body(A3953_STATE), 34))
+            Some(curve_from_body(&body(A3953_STATE), 34))
         );
         assert_eq!(state.equalizer_right, None);
         handle.close().await.expect("release the link");
     }
 
-    fn curve_from_pilot(pilot: &[u8], offset: usize) -> EqualizerSetting {
-        let preset_id = u16::from_le_bytes([pilot[offset - 2], pilot[offset - 1]]);
+    fn curve_from_body(baseline: &[u8], offset: usize) -> EqualizerSetting {
+        let preset_id = u16::from_le_bytes([baseline[offset - 2], baseline[offset - 1]]);
         let mut volume_adjustments = [0; openscl4_models::EQUALIZER_BANDS];
         // The models expose only the first eight bands of each channel.
         for (gain, byte) in volume_adjustments
             .iter_mut()
             .take(8)
-            .zip(&pilot[offset..offset + 8])
+            .zip(&baseline[offset..offset + 8])
         {
             *gain = i16::from(*byte) - 120;
         }
@@ -205,8 +205,8 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn confirms_and_restores_the_a3953_ambient_mode() {
-        let pilot = body(A3953_STATE);
-        let mut noise_canceling = pilot.clone();
+        let baseline = body(A3953_STATE);
+        let mut noise_canceling = baseline.clone();
         noise_canceling[121..127].copy_from_slice(&[0, 0x30, 0, 0, 1, 1]);
         let mut normal = noise_canceling.clone();
         normal[121..127].copy_from_slice(&[2, 0x30, 0, 0, 1, 1]);
@@ -215,7 +215,7 @@ mod tests {
             liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3953_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3953_STATE))),
-                (state_request(), Some(state_reply(&pilot))),
+                (state_request(), Some(state_reply(&baseline))),
                 (hex(A3953_AMBIENT_NC), Some(acknowledgement([0x06, 0x81]))),
                 (state_request(), Some(state_reply(&noise_canceling))),
                 (state_request(), Some(state_reply(&noise_canceling))),
@@ -228,7 +228,7 @@ mod tests {
             target(),
         );
         assert_eq!(
-            ready(&handle.confirmed_view().await.expect("pilot state")).sound_mode,
+            ready(&handle.confirmed_view().await.expect("fixture state")).sound_mode,
             Some(openscl4_session::SoundMode::Normal)
         );
 
@@ -265,25 +265,25 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn confirms_and_restores_the_a3953_wind_noise_suppression() {
-        let pilot = body(A3953_STATE);
-        assert_eq!(pilot[125], 1);
-        let mut disabled = pilot.clone();
+        let baseline = body(A3953_STATE);
+        assert_eq!(baseline[125], 1);
+        let mut disabled = baseline.clone();
         disabled[125] = 0;
 
         let handle = SessionRunner::start(
             liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3953_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3953_STATE))),
-                (state_request(), Some(state_reply(&pilot))),
+                (state_request(), Some(state_reply(&baseline))),
                 (hex(A3953_WIND_OFF), Some(acknowledgement([0x06, 0x81]))),
                 (state_request(), Some(state_reply(&disabled))),
                 (state_request(), Some(state_reply(&disabled))),
                 (hex(A3953_WIND_ON), Some(acknowledgement([0x06, 0x81]))),
-                (state_request(), Some(state_reply(&pilot))),
+                (state_request(), Some(state_reply(&baseline))),
             ])),
             target(),
         );
-        let initial = ready(&handle.confirmed_view().await.expect("pilot state"));
+        let initial = ready(&handle.confirmed_view().await.expect("fixture state"));
         assert_eq!(initial.settings.wind_noise_suppression, Some(true));
         assert_eq!(
             initial.sound_mode,
@@ -318,8 +318,8 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn keeps_the_a3953_wind_noise_unconfirmed_when_a_neighbour_byte_changes() {
-        let pilot = body(A3953_STATE);
-        let mut changed = pilot.clone();
+        let baseline = body(A3953_STATE);
+        let mut changed = baseline.clone();
         changed[125] = 0;
         // The read-back reports the requested suppression but also rewrote the
         // manual strength nibble the request must echo unchanged.
@@ -327,12 +327,12 @@ mod tests {
         let mut exchanges = VecDeque::from([
             (identity_request(), Some(hex(A3953_IDENTITY))),
             (state_request(), Some(Bytes::from_static(A3953_STATE))),
-            (state_request(), Some(state_reply(&pilot))),
+            (state_request(), Some(state_reply(&baseline))),
             (hex(A3953_WIND_OFF), Some(acknowledgement([0x06, 0x81]))),
         ]);
         exchanges.extend(retrying_state_replies(&changed));
         let handle = SessionRunner::start(liberty_replay(exchanges), target());
-        handle.confirmed_view().await.expect("pilot state");
+        handle.confirmed_view().await.expect("fixture state");
 
         let result = handle
             .dispatch(SessionCommand::SetExtendedWindNoiseSuppression(false))
@@ -364,7 +364,7 @@ mod tests {
                 ])),
                 target(),
             );
-            handle.confirmed_view().await.expect("edited pilot state");
+            handle.confirmed_view().await.expect("edited fixture state");
             assert_eq!(
                 handle
                     .dispatch(SessionCommand::SetExtendedWindNoiseSuppression(true))
@@ -412,7 +412,7 @@ mod tests {
             ])),
             target(),
         );
-        handle.confirmed_view().await.expect("pilot state");
+        handle.confirmed_view().await.expect("fixture state");
         for command in [
             SessionCommand::SetTransparencyMode(TransparencyMode::VocalMode),
             SessionCommand::SetExtendedNoiseCancelingMode(NoiseCancelingMode::Manual),
@@ -433,23 +433,23 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn confirms_both_a3953_spatial_audio_directions() {
-        let pilot = body(A3953_STATE);
-        let mut enabled = pilot.clone();
+        let baseline = body(A3953_STATE);
+        let mut enabled = baseline.clone();
         enabled[146..149].copy_from_slice(&[1, 1, 0]);
         let handle = SessionRunner::start(
             liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3953_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3953_STATE))),
-                (state_request(), Some(state_reply(&pilot))),
+                (state_request(), Some(state_reply(&baseline))),
                 (hex(A3953_SPATIAL_ON), Some(acknowledgement([0x10, 0x81]))),
                 (state_request(), Some(state_reply(&enabled))),
                 (state_request(), Some(state_reply(&enabled))),
                 (hex(A3953_SPATIAL_OFF), Some(acknowledgement([0x10, 0x81]))),
-                (state_request(), Some(state_reply(&pilot))),
+                (state_request(), Some(state_reply(&baseline))),
             ])),
             target(),
         );
-        handle.confirmed_view().await.expect("pilot state");
+        handle.confirmed_view().await.expect("fixture state");
 
         let write = SpatialAudioWrite {
             enabled: true,
@@ -497,17 +497,17 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_lost_a3953_spatial_write_is_not_applied() {
-        let pilot = body(A3953_STATE);
+        let baseline = body(A3953_STATE);
         let mut exchanges = VecDeque::from([
             (identity_request(), Some(hex(A3953_IDENTITY))),
             (state_request(), Some(Bytes::from_static(A3953_STATE))),
-            (state_request(), Some(state_reply(&pilot))),
+            (state_request(), Some(state_reply(&baseline))),
             (hex(A3953_SPATIAL_ON), Some(acknowledgement([0x10, 0x81]))),
         ]);
-        // Every confirmation read still reports the disabled pilot controls.
-        exchanges.extend(retrying_state_replies(&pilot));
+        // Every confirmation read still reports the disabled controls from the capture.
+        exchanges.extend(retrying_state_replies(&baseline));
         let handle = SessionRunner::start(liberty_replay(exchanges), target());
-        handle.confirmed_view().await.expect("pilot state");
+        handle.confirmed_view().await.expect("fixture state");
 
         let result = handle
             .dispatch(SessionCommand::SetSpatialAudio(SpatialAudioWrite {
@@ -538,15 +538,15 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn confirms_the_a3953_spatial_content_profile() {
-        let pilot = body(A3953_STATE);
+        let baseline = body(A3953_STATE);
         // The content profile closes the three-control block at body 146..149.
-        let mut movie = pilot.clone();
+        let mut movie = baseline.clone();
         movie[148] = 1;
         let handle = SessionRunner::start(
             liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3953_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3953_STATE))),
-                (state_request(), Some(state_reply(&pilot))),
+                (state_request(), Some(state_reply(&baseline))),
                 (
                     hex(A3953_SPATIAL_CONTENT_MOVIE),
                     Some(acknowledgement([0x10, 0x81])),
@@ -555,7 +555,7 @@ mod tests {
             ])),
             target(),
         );
-        handle.confirmed_view().await.expect("pilot state");
+        handle.confirmed_view().await.expect("fixture state");
 
         let CommandOutcome::Applied(state) = handle
             .dispatch(SessionCommand::SetSpatialAudioContent(
@@ -581,10 +581,10 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a3953_spatial_content_write_preserves_the_fresh_controls() {
-        let pilot = body(A3953_STATE);
+        let baseline = body(A3953_STATE);
         // The fresh state read before the write reports different controls than
         // the confirmed snapshot; the write must echo them and change content.
-        let mut fresh = pilot.clone();
+        let mut fresh = baseline.clone();
         fresh[146..149].copy_from_slice(&[1, 2, 0]);
         let mut after = fresh.clone();
         after[148] = 1;
@@ -601,7 +601,7 @@ mod tests {
             ])),
             target(),
         );
-        handle.confirmed_view().await.expect("pilot state");
+        handle.confirmed_view().await.expect("fixture state");
 
         let CommandOutcome::Applied(state) = handle
             .dispatch(SessionCommand::SetSpatialAudioContent(
@@ -627,20 +627,20 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_lost_a3953_spatial_content_write_is_not_applied() {
-        let pilot = body(A3953_STATE);
+        let baseline = body(A3953_STATE);
         let mut exchanges = VecDeque::from([
             (identity_request(), Some(hex(A3953_IDENTITY))),
             (state_request(), Some(Bytes::from_static(A3953_STATE))),
-            (state_request(), Some(state_reply(&pilot))),
+            (state_request(), Some(state_reply(&baseline))),
             (
                 hex(A3953_SPATIAL_CONTENT_MOVIE),
                 Some(acknowledgement([0x10, 0x81])),
             ),
         ]);
         // Every confirmation read still reports the captured music profile.
-        exchanges.extend(retrying_state_replies(&pilot));
+        exchanges.extend(retrying_state_replies(&baseline));
         let handle = SessionRunner::start(liberty_replay(exchanges), target());
-        handle.confirmed_view().await.expect("pilot state");
+        handle.confirmed_view().await.expect("fixture state");
 
         let result = handle
             .dispatch(SessionCommand::SetSpatialAudioContent(
@@ -698,8 +698,8 @@ mod tests {
         // The confirmed snapshot reports a known profile, but the fresh state read
         // before the write carries an undocumented content byte. The write must be
         // rejected instead of being sent with a guessed value.
-        let pilot = body(A3953_STATE);
-        let mut unknown = pilot.clone();
+        let baseline = body(A3953_STATE);
+        let mut unknown = baseline.clone();
         unknown[148] = 2;
         let handle = SessionRunner::start(
             liberty_replay(VecDeque::from([
@@ -709,7 +709,7 @@ mod tests {
             ])),
             target(),
         );
-        handle.confirmed_view().await.expect("pilot state");
+        handle.confirmed_view().await.expect("fixture state");
 
         let result = handle
             .dispatch(SessionCommand::SetSpatialAudioContent(
@@ -729,20 +729,20 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn confirms_the_a3953_press_sensitivity_write() {
-        let pilot = body(A3953_STATE);
-        let mut pressed = pilot.clone();
+        let baseline = body(A3953_STATE);
+        let mut pressed = baseline.clone();
         pressed[155] = 3;
         let handle = SessionRunner::start(
             liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3953_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3953_STATE))),
-                (state_request(), Some(state_reply(&pilot))),
+                (state_request(), Some(state_reply(&baseline))),
                 (hex(A3953_PRESS_3), Some(acknowledgement([0x04, 0x85]))),
                 (state_request(), Some(state_reply(&pressed))),
             ])),
             target(),
         );
-        handle.confirmed_view().await.expect("pilot state");
+        handle.confirmed_view().await.expect("fixture state");
         let CommandOutcome::Applied(state) = handle
             .dispatch(SessionCommand::SetPressSensitivity(3))
             .expect("accept the press-sensitivity write")
@@ -758,16 +758,16 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_lost_a3953_press_write_is_not_applied() {
-        let pilot = body(A3953_STATE);
+        let baseline = body(A3953_STATE);
         let mut exchanges = VecDeque::from([
             (identity_request(), Some(hex(A3953_IDENTITY))),
             (state_request(), Some(Bytes::from_static(A3953_STATE))),
-            (state_request(), Some(state_reply(&pilot))),
+            (state_request(), Some(state_reply(&baseline))),
             (hex(A3953_PRESS_3), Some(acknowledgement([0x04, 0x85]))),
         ]);
-        exchanges.extend(retrying_state_replies(&pilot));
+        exchanges.extend(retrying_state_replies(&baseline));
         let handle = SessionRunner::start(liberty_replay(exchanges), target());
-        handle.confirmed_view().await.expect("pilot state");
+        handle.confirmed_view().await.expect("fixture state");
 
         let result = handle
             .dispatch(SessionCommand::SetPressSensitivity(3))
@@ -793,7 +793,7 @@ mod tests {
             ])),
             target(),
         );
-        handle.confirmed_view().await.expect("pilot state");
+        handle.confirmed_view().await.expect("fixture state");
         let result = handle
             .dispatch(SessionCommand::SetPressSensitivity(5))
             .expect("the command reaches validation")
@@ -810,9 +810,9 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn confirms_the_a3953_custom_equalizer_curve() {
-        let pilot = body(A3953_STATE);
+        let baseline = body(A3953_STATE);
         let setting = curve();
-        let mut after = pilot.clone();
+        let mut after = baseline.clone();
         after[32..34].copy_from_slice(&setting.preset_id.to_le_bytes());
         after[34..54].copy_from_slice(&hex(A3953_EQUALIZER)[13..33]);
         after[55] = 0;
@@ -820,13 +820,13 @@ mod tests {
             liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3953_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3953_STATE))),
-                (state_request(), Some(state_reply(&pilot))),
+                (state_request(), Some(state_reply(&baseline))),
                 (hex(A3953_EQUALIZER), Some(acknowledgement([0x03, 0x87]))),
                 (state_request(), Some(state_reply(&after))),
             ])),
             target(),
         );
-        handle.confirmed_view().await.expect("pilot state");
+        handle.confirmed_view().await.expect("fixture state");
         let CommandOutcome::Applied(state) = handle
             .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
                 equalizer: Some(setting),
@@ -847,9 +847,9 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn confirms_the_a3953_equalizer_from_the_measured_channel() {
-        let pilot = body(A3953_STATE);
+        let baseline = body(A3953_STATE);
         let setting = curve();
-        let mut partial = pilot.clone();
+        let mut partial = baseline.clone();
         partial[32..34].copy_from_slice(&setting.preset_id.to_le_bytes());
         // Only the first channel reports the requested curve; the second keeps
         // the capture's absent marker.
@@ -858,12 +858,12 @@ mod tests {
         let mut exchanges = VecDeque::from([
             (identity_request(), Some(hex(A3953_IDENTITY))),
             (state_request(), Some(Bytes::from_static(A3953_STATE))),
-            (state_request(), Some(state_reply(&pilot))),
+            (state_request(), Some(state_reply(&baseline))),
             (hex(A3953_EQUALIZER), Some(acknowledgement([0x03, 0x87]))),
         ]);
         exchanges.push_back((state_request(), Some(state_reply(&partial))));
         let handle = SessionRunner::start(liberty_replay(exchanges), target());
-        handle.confirmed_view().await.expect("pilot state");
+        handle.confirmed_view().await.expect("fixture state");
 
         let result = handle
             .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
@@ -909,8 +909,8 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn refuses_the_a3953_equalizer_when_pairing_is_lost_before_the_write() {
-        let pilot = body(A3953_STATE);
-        let mut disconnected = pilot.clone();
+        let baseline = body(A3953_STATE);
+        let mut disconnected = baseline.clone();
         disconnected[1] = 0;
         let handle = SessionRunner::start(
             liberty_replay(VecDeque::from([
@@ -921,7 +921,7 @@ mod tests {
             ])),
             target(),
         );
-        handle.confirmed_view().await.expect("pilot state");
+        handle.confirmed_view().await.expect("fixture state");
         let result = handle
             .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
                 equalizer: Some(curve()),
@@ -947,8 +947,8 @@ mod tests {
         low_battery_prompt_offset: usize,
         wearing_tone_offset: usize,
     ) {
-        let pilot = body(fixture);
-        let mut cycle = pilot.clone();
+        let baseline = body(fixture);
+        let mut cycle = baseline.clone();
         cycle[cycle_offset] = 0x07;
         let mut disabled_timer = cycle.clone();
         disabled_timer[auto_power_off_offset] = 0;
@@ -965,7 +965,7 @@ mod tests {
             liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(identity))),
                 (state_request(), Some(Bytes::from_static(fixture))),
-                (state_request(), Some(state_reply(&pilot))),
+                (state_request(), Some(state_reply(&baseline))),
                 (request([0x06, 0x82], &[0x07]), None),
                 (state_request(), Some(state_reply(&cycle))),
                 (state_request(), Some(state_reply(&cycle))),
@@ -983,7 +983,7 @@ mod tests {
             ])),
             target(),
         );
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         let commands = [
             SessionCommand::SetAmbientSoundModeCycle(openscl4_session::AmbientSoundModeCycle {
                 noise_canceling: true,
@@ -1063,7 +1063,7 @@ mod tests {
             ])),
             target(),
         );
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
 
         let CommandOutcome::Applied(state) = handle
             .dispatch(SessionCommand::SetLdac(true))
@@ -1091,7 +1091,7 @@ mod tests {
             ])),
             target(),
         );
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         assert_eq!(
             handle
                 .dispatch(SessionCommand::SetLdac(true))
@@ -1156,7 +1156,7 @@ mod tests {
             current = after.clone();
         }
         let handle = SessionRunner::start(liberty_replay(exchanges), target());
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
 
         for (index, (action, _, _)) in steps.into_iter().enumerate() {
             let CommandOutcome::Applied(state) = handle
@@ -1211,7 +1211,7 @@ mod tests {
             ])),
             target(),
         );
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         assert_eq!(
             handle
                 .dispatch(SessionCommand::SetFamilyButtonActionForTws {
@@ -1250,7 +1250,7 @@ mod tests {
             ])),
             target(),
         );
-        let state = ready(&handle.confirmed_view().await.expect("pilot state"));
+        let state = ready(&handle.confirmed_view().await.expect("fixture state"));
         let buttons = state
             .family_buttons
             .expect("the remaining buttons stay readable");
@@ -1290,7 +1290,7 @@ mod tests {
             ])),
             target(),
         );
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         assert_eq!(
             handle
                 .dispatch(SessionCommand::SetFamilyButtonAction {
@@ -1320,7 +1320,7 @@ mod tests {
             ])),
             target(),
         );
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         let CommandOutcome::Accepted(state) = handle
             .dispatch(SessionCommand::ResetButtons)
             .expect("queue button reset")
@@ -1355,7 +1355,7 @@ mod tests {
             ])),
             target(),
         );
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         assert!(matches!(
             handle
                 .dispatch(SessionCommand::ResetButtons)
@@ -1401,7 +1401,7 @@ mod tests {
         assert_eq!(state.tws_connected, Some(true));
         assert_eq!(
             state.equalizer_left,
-            Some(curve_from_pilot(&body(A3957_STATE), 40))
+            Some(curve_from_body(&body(A3957_STATE), 40))
         );
         assert_eq!(state.equalizer_right, None);
         handle.close().await.expect("release the link");
@@ -1409,23 +1409,23 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn confirms_and_restores_the_a3957_gaming_mode() {
-        let pilot = body(A3957_STATE);
-        let mut enabled = pilot.clone();
+        let baseline = body(A3957_STATE);
+        let mut enabled = baseline.clone();
         enabled[146] = 1;
         let handle = SessionRunner::start(
             liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3957_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3957_STATE))),
-                (state_request(), Some(state_reply(&pilot))),
+                (state_request(), Some(state_reply(&baseline))),
                 (hex(A3957_GAMING_ON), Some(acknowledgement([0x10, 0x85]))),
                 (state_request(), Some(state_reply(&enabled))),
                 (state_request(), Some(state_reply(&enabled))),
                 (hex(A3957_GAMING_OFF), Some(acknowledgement([0x10, 0x85]))),
-                (state_request(), Some(state_reply(&pilot))),
+                (state_request(), Some(state_reply(&baseline))),
             ])),
             target(),
         );
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
 
         let CommandOutcome::Applied(state) = handle
             .dispatch(SessionCommand::SetGamingMode(true))
@@ -1453,16 +1453,16 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_lost_a3957_gaming_write_is_not_applied() {
-        let pilot = body(A3957_STATE);
+        let baseline = body(A3957_STATE);
         let mut exchanges = VecDeque::from([
             (identity_request(), Some(hex(A3957_IDENTITY))),
             (state_request(), Some(Bytes::from_static(A3957_STATE))),
-            (state_request(), Some(state_reply(&pilot))),
+            (state_request(), Some(state_reply(&baseline))),
             (hex(A3957_GAMING_ON), Some(acknowledgement([0x10, 0x85]))),
         ]);
-        exchanges.extend(retrying_state_replies(&pilot));
+        exchanges.extend(retrying_state_replies(&baseline));
         let handle = SessionRunner::start(liberty_replay(exchanges), target());
-        handle.confirmed_view().await.expect("pilot state");
+        handle.confirmed_view().await.expect("fixture state");
 
         let result = handle
             .dispatch(SessionCommand::SetGamingMode(true))
@@ -1481,14 +1481,14 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn confirms_and_restores_the_a3957_ambient_mode() {
-        let pilot = body(A3957_STATE);
-        let mut transparency = pilot.clone();
+        let baseline = body(A3957_STATE);
+        let mut transparency = baseline.clone();
         transparency[119] = 1;
         let handle = SessionRunner::start(
             liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3957_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3957_STATE))),
-                (state_request(), Some(state_reply(&pilot))),
+                (state_request(), Some(state_reply(&baseline))),
                 (
                     hex(A3957_AMBIENT_TRANSPARENCY),
                     Some(acknowledgement([0x06, 0x81])),
@@ -1496,12 +1496,12 @@ mod tests {
                 (state_request(), Some(state_reply(&transparency))),
                 (state_request(), Some(state_reply(&transparency))),
                 (hex(A3957_AMBIENT_NC), Some(acknowledgement([0x06, 0x81]))),
-                (state_request(), Some(state_reply(&pilot))),
+                (state_request(), Some(state_reply(&baseline))),
             ])),
             target(),
         );
         assert_eq!(
-            ready(&handle.confirmed_view().await.expect("pilot state")).sound_mode,
+            ready(&handle.confirmed_view().await.expect("fixture state")).sound_mode,
             Some(openscl4_session::SoundMode::NoiseCanceling)
         );
 
@@ -1551,7 +1551,7 @@ mod tests {
             ])),
             target(),
         );
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
 
         let outcome = handle
             .dispatch(SessionCommand::SetExtendedManualNoiseCanceling(5))
@@ -1585,7 +1585,7 @@ mod tests {
             ])),
             target(),
         );
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         let CommandOutcome::Applied(state) = handle
             .dispatch(SessionCommand::SetExtendedManualNoiseCanceling(3))
             .expect("queue the A3957 manual strength")
@@ -1628,7 +1628,7 @@ mod tests {
         }));
         exchanges.push_back((state_request(), Some(state_reply(&applied))));
         let handle = SessionRunner::start(liberty_replay(exchanges), target());
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         let CommandOutcome::Applied(state) = handle
             .dispatch(SessionCommand::SetTransportationMode(
                 openscl4_models::TransportationMode::Car,
@@ -1670,7 +1670,7 @@ mod tests {
         }));
         exchanges.extend(retrying_state_replies(&root_not_restored));
         let handle = SessionRunner::start(liberty_replay(exchanges), target());
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         let result = handle
             .dispatch(SessionCommand::SetTransportationMode(
                 openscl4_models::TransportationMode::Car,
@@ -1708,7 +1708,7 @@ mod tests {
         }));
         exchanges.push_back((state_request(), Some(state_reply(&applied))));
         let handle = SessionRunner::start(liberty_replay(exchanges), target());
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         assert!(matches!(
             handle
                 .dispatch(command)
@@ -1795,7 +1795,7 @@ mod tests {
         exchanges.push_back((outbound([0x06, 0x81], &[0, 0x52, 1, 2, 3, 2, 3]), None));
         exchanges.extend(retrying_state_replies(&intermediate));
         let handle = SessionRunner::start(liberty_replay(exchanges), target());
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         let result = handle
             .dispatch(SessionCommand::SetTransportationMode(
                 openscl4_models::TransportationMode::Car,
@@ -1864,7 +1864,7 @@ mod tests {
             (state_request(), Some(state_reply(&initial))),
         ]);
         let handle = SessionRunner::start(liberty_replay(exchanges), target());
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         for command in commands {
             assert_eq!(
                 handle
@@ -1892,7 +1892,7 @@ mod tests {
             ])),
             target(),
         );
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         let result = handle
             .dispatch(SessionCommand::SetExtendedManualNoiseCanceling(1))
             .expect("queue the A3957 manual strength")
@@ -1925,7 +1925,7 @@ mod tests {
             ])),
             target(),
         );
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         let result = handle
             .dispatch(SessionCommand::SetExtendedManualNoiseCanceling(3))
             .expect("queue the A3957 manual strength")
@@ -1942,9 +1942,9 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn confirms_the_a3957_custom_equalizer_curve() {
-        let pilot = body(A3957_STATE);
+        let baseline = body(A3957_STATE);
         let setting = curve();
-        let mut after = pilot.clone();
+        let mut after = baseline.clone();
         after[38..40].copy_from_slice(&setting.preset_id.to_le_bytes());
         after[40..60].copy_from_slice(&hex(A3957_EQUALIZER)[13..33]);
         after[61] = 0;
@@ -1952,13 +1952,13 @@ mod tests {
             liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3957_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3957_STATE))),
-                (state_request(), Some(state_reply(&pilot))),
+                (state_request(), Some(state_reply(&baseline))),
                 (hex(A3957_EQUALIZER), Some(acknowledgement([0x03, 0x87]))),
                 (state_request(), Some(state_reply(&after))),
             ])),
             target(),
         );
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         let CommandOutcome::Applied(state) = handle
             .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
                 equalizer: Some(setting),
@@ -1978,9 +1978,9 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn confirms_the_a3957_equalizer_from_the_measured_channel() {
-        let pilot = body(A3957_STATE);
+        let baseline = body(A3957_STATE);
         let setting = curve();
-        let mut partial = pilot.clone();
+        let mut partial = baseline.clone();
         partial[38..40].copy_from_slice(&setting.preset_id.to_le_bytes());
         // Only the first channel reports the requested curve; the second keeps
         // the capture's absent marker (`FF`). The after-state is derived from the
@@ -1990,12 +1990,12 @@ mod tests {
         let mut exchanges = VecDeque::from([
             (identity_request(), Some(hex(A3957_IDENTITY))),
             (state_request(), Some(Bytes::from_static(A3957_STATE))),
-            (state_request(), Some(state_reply(&pilot))),
+            (state_request(), Some(state_reply(&baseline))),
             (hex(A3957_EQUALIZER), Some(acknowledgement([0x03, 0x87]))),
         ]);
         exchanges.push_back((state_request(), Some(state_reply(&partial))));
         let handle = SessionRunner::start(liberty_replay(exchanges), target());
-        handle.confirmed_view().await.expect("pilot state");
+        handle.confirmed_view().await.expect("fixture state");
 
         let result = handle
             .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
@@ -2058,7 +2058,7 @@ mod tests {
             ),
         ];
         for (identity, fixture, write_hex, preset, bands) in cases {
-            let pilot = body(fixture);
+            let baseline = body(fixture);
             let write = hex(write_hex);
             let requested = curve();
             let contradictory =
@@ -2085,12 +2085,12 @@ mod tests {
                 let mut exchanges = VecDeque::from([
                     (identity_request(), Some(hex(identity))),
                     (state_request(), Some(Bytes::from_static(fixture))),
-                    (state_request(), Some(state_reply(&pilot))),
+                    (state_request(), Some(state_reply(&baseline))),
                     (write.clone(), Some(acknowledgement([0x03, 0x87]))),
                 ]);
                 exchanges.extend(retrying_state_replies(&read_back));
                 let handle = SessionRunner::start(liberty_replay(exchanges), target());
-                handle.confirmed_view().await.expect("pilot state");
+                handle.confirmed_view().await.expect("fixture state");
                 let result = handle
                     .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
                         equalizer: Some(requested),
@@ -2127,7 +2127,7 @@ mod tests {
         ]);
         exchanges.extend(retrying_state_replies(&disabled));
         let handle = SessionRunner::start(liberty_replay(exchanges), target());
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         assert!(matches!(
             handle
                 .dispatch(SessionCommand::SetFamilyButtonActionForTws {
@@ -2163,7 +2163,7 @@ mod tests {
             ])),
             target(),
         );
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         let CommandOutcome::Applied(state) = handle
             .dispatch(SessionCommand::SetAmbientSoundPrompt(true))
             .expect("queue the measured ambient sound prompt write")
@@ -2220,7 +2220,7 @@ mod tests {
             ])),
             target(),
         );
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         let commands = [
             SessionCommand::SetTouchTone(false),
             SessionCommand::SetSoundLeakCompensation(true),
@@ -2275,7 +2275,7 @@ mod tests {
             ])),
             target(),
         );
-        handle.confirmed_view().await.expect("pilot state");
+        handle.confirmed_view().await.expect("fixture state");
         let spatial = handle
             .dispatch(SessionCommand::SetSpatialAudio(SpatialAudioWrite {
                 enabled: true,
@@ -2466,7 +2466,7 @@ mod tests {
             }
         }
         let handle = SessionRunner::start(liberty_replay(exchanges), target());
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         for requested in [!initially_enabled, initially_enabled] {
             let CommandOutcome::Applied(state) = handle
                 .dispatch(SessionCommand::SetDualConnections(requested))
@@ -2534,7 +2534,7 @@ mod tests {
             Some(peer_page(1, 1, &[(3, false), (0, true), (2, false)])),
         ));
         let handle = SessionRunner::start(liberty_replay(exchanges), target());
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         let forgotten = peer_id(&handle, 1);
         let target_peer = peer_id(&handle, 2);
 
@@ -2603,7 +2603,7 @@ mod tests {
             Some(peer_page(2, 1, &[(0, false), (1, true)])),
         ));
         let handle = SessionRunner::start(liberty_replay(exchanges), target());
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         let first = peer_id(&handle, 0);
         assert!(matches!(
             handle
@@ -2637,7 +2637,7 @@ mod tests {
             Some(peer_page(1, 1, &[(0, true), (1, true), (3, false)])),
         ));
         let handle = SessionRunner::start(liberty_replay(exchanges), target());
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         let target_peer = peer_id(&handle, 2);
         assert_eq!(
             handle
@@ -2694,7 +2694,7 @@ mod tests {
         }
         let handle =
             SessionRunner::start(super::delayed_replay::DelayedReplay(exchanges), target());
-        ready(&handle.confirmed_view().await.expect("pilot state"));
+        ready(&handle.confirmed_view().await.expect("fixture state"));
         let target_peer = peer_id(&handle, 2);
         let submitted = tokio::time::Instant::now();
         assert!(matches!(

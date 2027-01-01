@@ -1,5 +1,4 @@
-//! Battery levels and the one earbud state, as android/app/src/main/java/com/oppzippy/openscq30/ui/deviceselection/
-//! ActiveDevice.kt and ui/sound/SoundOverview.kt read them.
+//! Battery levels and single-earbud state.
 
 use crate::settings::{Setting, SettingId};
 

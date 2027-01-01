@@ -1,5 +1,4 @@
-//! Equalizer profiles saved by OpenSCQ30 v1, which kept them in config.toml. The importer
-//! preserves the file format used by the former OpenSCQ30 desktop client.
+//! Import equalizer profiles from the original desktop v1 config.toml.
 
 use std::{collections::HashMap, path::Path};
 

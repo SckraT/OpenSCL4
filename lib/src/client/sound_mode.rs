@@ -1,5 +1,4 @@
-//! The sound modes as one scale from 1 to 11, as android/app/src/main/java/com/oppzippy/openscq30/ui/sound/
-//! SoundModeScale.kt: 1 to 5 transparency (1 the strongest), 6 normal, 7 to 11 noise canceling (11 the strongest).
+//! Sound mode scale. Transparency runs from 1 (strongest) to 5, normal is 6, and noise canceling runs from 7 to 11 (strongest).
 
 use crate::i18n::fl;
 use crate::settings::{Setting, SettingId, Value};

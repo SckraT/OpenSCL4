@@ -684,7 +684,7 @@ mod tests {
         *connects.lock().expect("connection count")
     }
 
-    /// The 36-byte state body of the captured A3116 pilot frame.
+    /// The 36-byte state body of the captured A3116 frame.
     fn state_body() -> Vec<u8> {
         assert_eq!(CAPTURED_STATE.len(), 45, "the captured A3116 state frame");
         CAPTURED_STATE[9..].to_vec()

@@ -132,7 +132,7 @@ mod tests {
     #[test]
     fn invalid_legacy_data_does_not_publish_a_backup_or_partial_store() {
         let directory = tempfile::tempdir().unwrap();
-        let source = directory.path().join("openscq30_lib.sqlite");
+        let source = directory.path().join("openscl4.sqlite");
         let backup = directory.path().join("legacy-profiles.sqlite");
         let destination = directory.path().join("profiles.json");
         let connection = fixture(&source);

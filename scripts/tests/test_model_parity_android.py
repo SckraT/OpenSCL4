@@ -2196,9 +2196,9 @@ class FixtureContractTest(unittest.TestCase):
             "source:android/src/modular/parity_tests.rs::all_forty_models_match_the_reference_snapshot_availability_and_publish_the_surface_fixture",
             "doc:docs/does-not-exist.md::missing",
             "doc:docs/model-parity-android.md::контракт",
-            "doc:docs/evidence/431-android-parity.md::Решение владельца",
+            "doc:docs/evidence/446-tray-panel-acceptance.md::Windows tray panel rerun",
             "fixture:docs/model-parity-android.md::# Android",
-            "fixture:docs/evidence/431-android-parity.md::#431",
+            "fixture:docs/evidence/446-tray-panel-acceptance.md::Windows tray panel rerun",
             "test:scripts/tests/test_model_parity_android.py::ValidDocumentTest.test_document_is_structurally_valid",
         ):
             with self.subTest(reference=reference):
