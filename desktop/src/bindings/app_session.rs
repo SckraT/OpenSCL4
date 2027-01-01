@@ -27,8 +27,8 @@ impl SessionRef {
     }
 
     /// Takes the handle of a session the worker opened.
-    pub(super) fn set(&self, handle: SessionHandle) {
-        *self.lock() = Some(Arc::new(handle));
+    pub(super) fn set(&self, handle: Arc<SessionHandle>) {
+        *self.lock() = Some(handle);
     }
 
     /// Forgets the active session; a command submitted from now on reaches nothing.

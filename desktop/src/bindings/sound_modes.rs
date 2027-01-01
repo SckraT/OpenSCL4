@@ -3296,7 +3296,8 @@ mod tests {
             .expect("the session confirms the initial state");
         assert_eq!(Some(SoundMode::NoiseCanceling), initial.sound_mode);
         let session = SessionRef::new();
-        session.set(handle.clone());
+        let handle = Arc::new(handle);
+        session.set(Arc::clone(&handle));
         let (sender, mut events) = tokio::sync::mpsc::unbounded_channel();
         let dispatch: Dispatch = Arc::new(move |event| {
             let _ = sender.send(event);
@@ -3360,15 +3361,15 @@ mod tests {
             .expect("the tray command reports its completion")
             .expect("the event channel stays open");
         let Event::TrayModeFinished {
+            token,
             pending,
             result,
             snapshot_revision,
-            ..
         } = event
         else {
             panic!("expected the tray completion");
         };
-        assert!(modes.tray_finished(&pending, &result, snapshot_revision));
+        assert!(modes.tray_finished(&token, &pending, &result, snapshot_revision));
         let (pending, notice, _) = modes.tray_feedback();
         assert_eq!(
             None, pending,

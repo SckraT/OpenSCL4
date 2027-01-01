@@ -494,10 +494,11 @@ async fn run(
                 match open_attempt(&mut requests, &opener, &entry, open_timeout).await {
                     OpenAttempt::Finished(Ok(handle)) => {
                         tracing::info!(target: SESSION_LOG, event = "opened", "device session started");
+                        let handle = Arc::new(handle);
                         dispatch(Event::Opened {
                             epoch,
                             entry,
-                            handle: handle.clone(),
+                            handle: Arc::clone(&handle),
                         });
                         let subscription = subscribe(&handle, epoch, &dispatch);
                         active = Some(Active {
@@ -608,7 +609,7 @@ async fn open_attempt(
 
 /// The open session and the task that forwards its snapshots.
 struct Active {
-    handle: SessionHandle,
+    handle: Arc<SessionHandle>,
     subscription: JoinHandle<()>,
 }
 
@@ -717,7 +718,7 @@ mod tests {
     }
 
     /// The next `Opened` event of `epoch`, as the worker dispatched it.
-    fn wait_for_opened(events: &Receiver<Event>, epoch: u64) -> SessionHandle {
+    fn wait_for_opened(events: &Receiver<Event>, epoch: u64) -> Arc<SessionHandle> {
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());

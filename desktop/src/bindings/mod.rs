@@ -45,7 +45,7 @@ enum Event {
     Opened {
         epoch: u64,
         entry: Arc<devices::DeviceEntry>,
-        handle: SessionHandle,
+        handle: Arc<SessionHandle>,
     },
     /// The transport could not be resolved or opened, so no session exists for the profile.
     OpenFailed {

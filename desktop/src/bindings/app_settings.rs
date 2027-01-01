@@ -1211,7 +1211,7 @@ impl SettingsBinding {
             }
             SettingCommand::SleepAudio(action) => {
                 match submit_sleep_audio(
-                    &handle,
+                    handle,
                     generation,
                     action,
                     &self.runtime,
@@ -1255,7 +1255,7 @@ pub(super) struct ReadoutReport {
 /// read-back is the result the page reports: a failed flag leaves the action unsent, and a failed action reports
 /// its own typed cause while the flag is already confirmed.
 fn submit_sleep_audio(
-    handle: &openscl4_session::SessionHandle,
+    handle: Arc<openscl4_session::SessionHandle>,
     generation: u64,
     action: Option<PostSleepAudio>,
     runtime: &tokio::runtime::Handle,
@@ -1265,7 +1265,6 @@ fn submit_sleep_audio(
     let enabled = action.is_some();
     let first = handle
         .dispatch_in_generation(SessionCommand::SetAutoSwitchOnceAsleep(enabled), generation)?;
-    let handle = handle.clone();
     let dispatch = Arc::clone(dispatch);
     Ok(runtime.spawn(async move {
         let (result, mut snapshot_revision) = first.wait_with_admission_and_revision().await;
@@ -1781,7 +1780,7 @@ mod tests {
             let _ = events.send(event);
         });
         let session = crate::bindings::app_session::SessionRef::new();
-        session.set(handle);
+        session.set(Arc::new(handle));
         let mut settings = SettingsBinding::new(
             session,
             runtime.handle().clone(),
@@ -2805,8 +2804,9 @@ mod tests {
         });
         let (sender, receiver) = mpsc::channel();
         let dispatch: Dispatch = Arc::new(|_| {});
+        let handle = Arc::new(handle);
         let _task = submit_sleep_audio(
-            &handle,
+            Arc::clone(&handle),
             generation,
             Some(PostSleepAudio::PlayLocal),
             runtime.handle(),
