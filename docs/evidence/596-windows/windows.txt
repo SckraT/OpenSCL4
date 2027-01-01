@@ -1,0 +1,115 @@
+Windows 11 Pro 26H2 build 26300.10251 / Explorer / ru-RU
+OpenSCL4 2.14.0  a4e4b583f93a8f4a3ede579564a57a76583e8c47
+bb70df7cb1cdef2878dfacb948a4b13eb02501936dd54b3980b4bf712a3f13ea  openscl4-2.14.0-windows-x86_64-setup.exe
+22abc848a257dc41d382e557dfe0694c9ee25958460dca8a95e43904ee197593  openscl4-2.14.0-windows-x86_64.exe
+3cf89b9ecf16879b88779bca22fd8dce766c6f6219ad36bad312e4afed1b64b9  openscl4-cli.exe
+
+Local upgrade: installed 1.0.1 to 2.14.0
+Prior OpenSCL4 executable SHA-256 7c0549a73199b4461f7ac0bca0f2870cd2a8c53fd2f7f8a7a3841b9cc0bfecb3 (local build)
+Inno exit 0. Registry version 2.14.0. App ID and path unchanged. Installed EXE matches portable EXE.
+Hashes of the original user data files unchanged. All app exercises use separate test profiles.
+Published 1.0.2 baseline EXE SHA-256 9bcc716722860cf3313d24c664c1e0fa3e41067596ab336b6a5268a30e9cd726
+
+Empty profile and synthetic 1.0.2 migration / installed
+PASS empty configuration. One active A3954. Same HWND after second launch with exit status 0.
+ui invoke Настройки
+ui invoke Выйти из OpenSCL4
+PASS session events opened closed
+1.0.2 created the schema. Injected synthetic A3954 demo, A3062 saved record, one EQ profile and one preset.
+2.14.0 imported both entries. One preset revision 1. Normal + manualNoiseCanceling 3. No duplicate.
+CLI initially empty, one A3949 demo after explicit add. GUI files rechecked.
+first DB+config unchanged, models, profile and preset verified; marker and backup present
+second DB+config unchanged, models, profile and preset verified; marker and backup present
+after_cli DB+config unchanged, models, profile and preset verified; marker and backup present
+PASS isolated CLI DB and GUI migration, sessions = opened,closed,opened,closed
+
+Empty profile and synthetic 1.0.2 migration / portable
+PASS empty configuration. One active A3954. Same HWND after second launch with exit status 0.
+ui invoke Настройки
+ui invoke Выйти из OpenSCL4
+PASS session events opened closed
+1.0.2 created the schema. Injected synthetic A3954 demo, A3062 saved record, one EQ profile and one preset.
+2.14.0 imported both entries. One preset revision 1. Normal + manualNoiseCanceling 3. No duplicate.
+CLI initially empty, one A3949 demo after explicit add. GUI files rechecked.
+first DB+config unchanged, models, profile and preset verified; marker and backup present
+second DB+config unchanged, models, profile and preset verified; marker and backup present
+after_cli DB+config unchanged, models, profile and preset verified; marker and backup present
+PASS isolated CLI DB and GUI migration, sessions = opened,closed,opened,closed
+
+Command line
+installed: help 0, catalog 40 + development, A3954 11 -> 6 -> 11, cmd.exe version 0, removed command 2, removed flag 2, isolated files 0
+portable: help 0, catalog 40 + development, A3954 11 -> 6 -> 11, cmd.exe version 0, removed command 2, removed flag 2, isolated files 0
+standalone: help 0, catalog 40 + development, A3954 11 -> 6 -> 11, cmd.exe version 0, removed command 2, removed flag 2, isolated files 0
+Compared each Desktop EXE against standalone CLI. Each run per binary:
+openscl4: 69 commands, exit 0/1/2 = 58/10/1, 58 JSON documents, 40 virtual snapshots, 16 restored settings
+openscl4-cli: 69 commands, exit 0/1/2 = 58/10/1, 58 JSON documents, 40 virtual snapshots, 16 restored settings
+catalog, 40 virtual sessions, A3954 mode/settings/peer restoration, unknown identity and incompatible state read-only + refused writes, usage error, 4 settings JSON forms, ordered write/read, unsaved record, restricted fields and stopped writes, A3949 factory preset and refused curve, explicit demo database import and refused overwrite, trace output privacy
+
+No tray / portable A3954
+tray=true closeToTray=true. Shell_NotifyIconW(NIM_ADD) failed. Window visible. Close exited 0. Session opened and closed.
+
+Explorer / A3954 / en / portable EXE / 93 passed, 0 failed
+session events: opened,closed
+PASS closing the main window with a hosted tray hides it and keeps the app and session alive
+PASS a real left click on the tray icon opens one visible panel window of the app
+PASS Space on the focused Normal tile switches the confirmed sound mode
+PASS a real click on the Noise Canceling child mode tile changes the confirmed mode back
+PASS Enter on the focused quick preset restores the confirmed Noise Canceling mode and marks the preset
+PASS the fresh main window shows the new confirmed Normal mode (slider 6), different from the pre-hide position
+PASS the second app launch exits on its own without opening a second window
+PASS a real right click on the tray icon opens the native popup menu window of the app
+PASS the native tray menu offers the Sound mode submenu with every supported mode and no unsupported one
+PASS the native tray menu offers Quick presets with the saved preset
+PASS the native tray menu offers Open OpenSCL4 and Quit
+PASS a real click on the native menu Open OpenSCL4 item restores the hidden main window
+PASS the explicit Quit via panel was applied to a running process
+PASS the explicit Quit via panel ends the app naturally with exit code 0 (no forced termination)
+PASS the app log shows the transport session was closed after the last user action
+
+A3954 / en / native file dialogs and a second session with the stored curves
+Imported 2 profiles
+Export SHA-256 d59e127658e33f86cdbdcf33bf375b121dc36ccc7df9bd7e17fcb4ef275e3945
+ui invoke Equalizer
+confirmed 596 Ocean twice with 8 bands
+confirmed 596 Берег twice with 8 bands
+PASS session events opened closed
+
+Explorer / A3954 / ru / portable EXE / 93 passed, 0 failed
+session events: opened,closed
+PASS Tab reaches the Обычный mode tile in the panel
+PASS Space on the focused Обычный tile switches the confirmed sound mode
+PASS a real click on the Шумоподавление child mode tile changes the confirmed mode back
+PASS the explicit Quit via menu was applied to a running process
+PASS the explicit Quit via menu ends the app naturally with exit code 0 (no forced termination)
+
+A3954 / ru / native file dialogs and a second session with the stored curves
+Импортировано 3 профиля
+Export SHA-256 994fa47216e18d82ac248c39e3517c6208591b1f5f0a527aad0ccb91002d53f9
+ui invoke Эквалайзер
+confirmed 596 Ocean twice with 8 bands
+confirmed 596 Берег twice with 8 bands
+PASS session events opened closed
+
+Desktop library / headless / selected checks
+test result: ok. 729 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 676.57s
+test bindings::window::tests::a3945_does_not_confirm_the_action_if_read_back_keeps_the_gesture_disabled ... ok
+test bindings::window::tests::a3945_enables_next_song_in_order_and_reports_action_zero_only_when_enabled ... ok
+test bindings::window::tests::a3945_rejects_a_tws_change_between_selection_and_the_fresh_state_read ... ok
+test bindings::window::tests::a3945_shows_the_disabled_double_press_even_with_volume_up_stored ... ok
+test bindings::window::tests::a_main_window_mode_retry_after_an_equalizer_only_preset_succeeds_repeats_the_failed_mode ... ok
+test bindings::window::tests::a_main_window_retry_after_switching_devices_sends_no_mode_frame_to_the_new_device ... ok
+test bindings::window::tests::a_stale_preset_request_does_not_apply_a_replaced_or_recreated_record ... ok
+test bindings::window::tests::import_feedback_reports_the_committed_count_in_both_languages ... ok
+test bindings::window::tests::saved_records_of_three_models_switch_one_at_a_time_and_ignore_a_late_snapshot ... ok
+test bindings::window::tests::session_events::a_delayed_scale_failure_cannot_restore_retry_after_a_tray_preset_changes_the_mode ... ok
+test bindings::window::tests::session_events::a_delayed_tray_success_keeps_the_retry_of_the_newer_window_failure ... ok
+test bindings::window::tests::the_tray_refuses_a_stale_request_after_the_list_or_target_changes ... ok
+
+Supplemental headless A3945 / test-only translation switch on the existing virtual responder
+running 1 test
+en Double press = Disabled, selectable
+ru Двойное нажатие = Выключено, selectable
+en Double press = Disabled, selectable
+test bindings::window::tests::qa596_a3945_disabled_gesture_in_both_languages ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 729 filtered out; finished in 1.87s

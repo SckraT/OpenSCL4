@@ -1,0 +1,43 @@
+Ubuntu 24.04.5 LTS x86_64 fuse3	3.14.0-5build1
+lxqt-panel	1.4.0-0ubuntu6
+openbox	3.6.1-12build5
+sqlite3	3.45.1-1ubuntu2.15
+xvfb	2:21.1.12-1ubuntu1.9
+deb en seeded with previous binary and synthetic records
+deb en 1.0.2 to 2.14.0 and reopen; A3945 intact, theme/accent, profile, preset, revision 1 retained; source SQLite unchanged 97cdacf9f18b7f6bbbf8113a41af7b5712640f7f3286b763c7582ef7bcc8a720
+deb en clean launch, one window on second invocation, close without tray exits 0
+deb removed command status 2; no Bluetooth, system D-Bus or X11 connection in strace
+deb en_US.UTF-8 A3945 leftDoublePress null + A3954 mode & EQ restored
+deb ru_RU.UTF-8 A3945 leftDoublePress null + A3954 mode & EQ restored
+deb help/version/list-models (40 + 1), A3954 mode restore 0, unknown identity write 1, removed command 2; CLI isolated
+en LXQt tray hide, icon show, menu Open restored same window and single session
+en window copied correct Studio596 to clipboard
+en two imported A3954 profiles persisted as tenths of dB; clipboard export exact fixture text
+en Pixel Android -> Linux clipboard: all 3 records added, 24 band values, three previous profiles intact 994fa47216e18d82ac248c39e3517c6208591b1f5f0a527aad0ccb91002d53f9
+en Quit from menu 0; session opened, closed exactly once
+en all 6 profiles on restart; source database unchanged
+tar ru seeded with previous binary and synthetic records
+tar ru 1.0.2 to 2.14.0 and reopen; A3945 intact, theme/accent, profile, preset, revision 1 retained; source SQLite unchanged e673ddfd534c0f2845b5eeaeb2cb01d4b4e34a0d642b78513912a5008c4122e7
+tar ru clean launch, one window on second invocation, close without tray exits 0
+tar removed command status 2; no Bluetooth, system D-Bus or X11 connection in strace
+tar en_US.UTF-8 A3945 leftDoublePress null + A3954 mode & EQ restored
+tar ru_RU.UTF-8 A3945 leftDoublePress null + A3954 mode & EQ restored
+tar help/version/list-models (40 + 1), A3954 mode restore 0, unknown identity write 1, removed command 2; CLI isolated
+ru LXQt tray hide, icon show, menu Open restored same window and single session
+ru window copied correct Studio596 to clipboard
+ru two imported A3954 profiles persisted as tenths of dB; clipboard export exact fixture text
+ru Pixel Android -> Linux clipboard: all 3 records added, 24 band values, three previous profiles intact 994fa47216e18d82ac248c39e3517c6208591b1f5f0a527aad0ccb91002d53f9
+ru Quit from menu 0; session opened, closed exactly once
+ru all 6 profiles on restart; source database unchanged
+appimage ru seeded with previous binary and synthetic records
+AppImage default mount, FUSE confirmed by live window process
+appimage ru 1.0.2 to 2.14.0 and reopen; A3945 intact, theme/accent, profile, preset, revision 1 retained; source SQLite unchanged d11b22d24102af7c21af05b0463d53b56f3cbe5dd624f311ae61f9387d5b708a
+appimage ru clean launch, one window on second invocation, close without tray exits 0
+appimage en_US.UTF-8 A3945 leftDoublePress null + A3954 mode & EQ restored
+appimage ru_RU.UTF-8 A3945 leftDoublePress null + A3954 mode & EQ restored
+appimage help/version/list-models (40 + 1), A3954 mode restore 0, unknown identity write 1, removed command 2; CLI isolated
+standalone removed command status 2; no Bluetooth, system D-Bus or X11 connection in strace
+standalone en_US.UTF-8 A3945 leftDoublePress null + A3954 mode & EQ restored
+standalone ru_RU.UTF-8 A3945 leftDoublePress null + A3954 mode & EQ restored
+standalone help/version/list-models (40 + 1), A3954 mode restore 0, unknown identity write 1, removed command 2; CLI isolated
+LXQt tray host lost while hidden: one session, same window restored; normal close 0 and session released
