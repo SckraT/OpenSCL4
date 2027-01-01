@@ -1,4 +1,4 @@
-//! The session-side boundaries the Desktop pilot's audio binding relies on: live equalizer values are admitted
+//! The Desktop audio binding relies on the session's ordering rules. Live equalizer values are admitted
 //! against an expected connection generation, and a command result carries the revision of the view it completed
 //! on, so a caller never pairs an older snapshot with a newer revision.
 
@@ -166,6 +166,49 @@ mod tests {
         assert!(
             equalizer_frames(&sent) > frames,
             "the accepted live value was written"
+        );
+        handle.close().await.expect("close the virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_delayed_wait_returns_the_published_view_at_completion() {
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let handle = start(&sent);
+        handle.confirmed_view().await.expect("initial A3062 state");
+        let mut views = handle.subscribe();
+        let first = handle
+            .dispatch(SessionCommand::SetAmbientSoundMode(SoundMode::Transparency))
+            .unwrap();
+        let published = Arc::clone(
+            &views
+                .wait_for(|view| {
+                    view.last_confirmed.and_then(|state| state.sound_mode)
+                        == Some(SoundMode::Transparency)
+                })
+                .await
+                .unwrap(),
+        );
+        handle
+            .dispatch(SessionCommand::SetAmbientSoundMode(SoundMode::Normal))
+            .unwrap()
+            .wait()
+            .await
+            .unwrap();
+        let latest = handle.latest_view();
+        assert!(latest.revision > published.revision);
+        let (result, at_completion) = first.wait_with_admission_and_view().await;
+        result.unwrap();
+        let at_completion = at_completion.unwrap();
+        assert!(Arc::ptr_eq(&published, &at_completion));
+        assert_eq!(
+            Some(SoundMode::Transparency),
+            at_completion
+                .last_confirmed
+                .and_then(|state| state.sound_mode)
+        );
+        assert_eq!(
+            Some(SoundMode::Normal),
+            latest.last_confirmed.and_then(|state| state.sound_mode)
         );
         handle.close().await.expect("close the virtual link");
     }
