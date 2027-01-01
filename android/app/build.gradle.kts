@@ -2,6 +2,7 @@ import com.android.build.gradle.internal.tasks.DeviceProviderInstrumentTestTask
 import dagger.hilt.android.plugin.util.capitalize
 import io.github.sckrat.openscl4.gradle.CopyNativeLibTask
 import io.github.sckrat.openscl4.gradle.GenerateUniffiBindingsTask
+import io.github.sckrat.openscl4.gradle.clearConnectedTestResults
 import io.github.sckrat.openscl4.gradle.requireConnectedTestsRan
 import java.io.FileInputStream
 import java.util.Properties
@@ -307,7 +308,10 @@ afterEvaluate {
 // A connected run whose instrumentation crashes before the first test otherwise succeeds with zero tests.
 tasks.withType<DeviceProviderInstrumentTestTask>().configureEach {
     val resultsDirectory = resultsDir
-    doLast { requireConnectedTestsRan(resultsDirectory.get().asFile) }
+    val requestedClasses = providers.gradleProperty("android.testInstrumentationRunnerArguments.class")
+    outputs.upToDateWhen { false }
+    doFirst { clearConnectedTestResults(resultsDirectory.get().asFile) }
+    doLast { requireConnectedTestsRan(resultsDirectory.get().asFile, requestedClasses.orNull) }
 }
 
 gradleToCargoProfiles.forEach { (gradleBuildProfile, cargoProfile) ->
