@@ -2,6 +2,7 @@ import com.android.build.gradle.internal.tasks.DeviceProviderInstrumentTestTask
 import dagger.hilt.android.plugin.util.capitalize
 import io.github.sckrat.openscl4.gradle.CopyNativeLibTask
 import io.github.sckrat.openscl4.gradle.GenerateUniffiBindingsTask
+import io.github.sckrat.openscl4.gradle.prepareConnectedTests
 import io.github.sckrat.openscl4.gradle.requireConnectedTestsRan
 import java.io.FileInputStream
 import java.util.Properties
@@ -181,6 +182,9 @@ dependencies {
     // UI Tests
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+    // On API 36 the target's CoroutineExceptionHandler loader cannot see providers in the test APK.
+    // Keep the collector beside its loader in debug only, aligned by the target's coroutines BOM.
+    debugRuntimeOnly("org.jetbrains.kotlinx:kotlinx-coroutines-test")
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
     // Optional - Integration with activities
@@ -304,7 +308,19 @@ afterEvaluate {
 // A connected run whose instrumentation crashes before the first test otherwise succeeds with zero tests.
 tasks.withType<DeviceProviderInstrumentTestTask>().configureEach {
     val resultsDirectory = resultsDir
-    doLast { requireConnectedTestsRan(resultsDirectory.get().asFile) }
+    val prefix = "android.testInstrumentationRunnerArguments."
+    val requestedClasses = providers.gradleProperty("${prefix}class")
+    val logOnly = providers.gradleProperty("${prefix}log")
+    val listForOrchestrator = providers.gradleProperty("${prefix}listTestsForOrchestrator")
+    outputs.upToDateWhen { false }
+    doFirst {
+        prepareConnectedTests(
+            resultsDirectory.get().asFile,
+            logOnly = logOnly.orNull.toBoolean(),
+            listForOrchestrator = listForOrchestrator.orNull.toBoolean(),
+        )
+    }
+    doLast { requireConnectedTestsRan(resultsDirectory.get().asFile, requestedClasses.orNull) }
 }
 
 gradleToCargoProfiles.forEach { (gradleBuildProfile, cargoProfile) ->
