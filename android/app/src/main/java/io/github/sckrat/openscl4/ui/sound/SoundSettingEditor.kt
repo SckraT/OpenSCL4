@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -103,7 +104,12 @@ fun SoundSettingEditor(
     modifier: Modifier = Modifier,
 ) {
     if (LocalSettingControls.current[settingId] == ClientSettingControl.HIDDEN) return
-    val name = translateSettingId(settingId)
+    val information = if (setting is Setting.InformationSetting) {
+        remember(settingId, setting, LocalConfiguration.current.locales) { setting.localizedText(settingId) }
+    } else {
+        null
+    }
+    val name = information?.first ?: translateSettingId(settingId)
     val pending = LocalPendingSettingWrites.current[settingId]
     val requested = pending?.requestedValue
     val availability = settingAvailability(LocalSettingAvailability.current, settingId)
@@ -187,7 +193,10 @@ fun SoundSettingEditor(
                     isConnections = settingId == "dualConnectionsDevices",
                 )
 
-                is Setting.InformationSetting -> SoundInformationSetting(name, setting.translatedValue)
+                is Setting.InformationSetting -> SoundInformationSetting(
+                    name,
+                    information?.second ?: setting.translatedValue,
+                )
 
                 is Setting.Action -> SoundActionSetting(name, enabled) { onChange(true.toValue()) }
 

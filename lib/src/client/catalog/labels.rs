@@ -108,12 +108,15 @@ fn table_label<'a>(code: &str, codes: &[&str], labels: &[&'a str]) -> Option<&'a
         .find_map(|(&option, &label)| (option == code).then_some(label))
 }
 
+pub(super) fn wind_detection_label(detected: bool) -> String {
+    if detected { fl!("yes") } else { fl!("no") }
+}
+
 fn current_information_label(id: SettingId, value: &str) -> Option<String> {
     use SettingId as Id;
 
     Some(match (id, value) {
-        (Id::WindNoiseDetected, "true") => fl!("yes"),
-        (Id::WindNoiseDetected, "false") => fl!("no"),
+        (Id::WindNoiseDetected, value) => wind_detection_label(value.parse().ok()?),
         (Id::SinglePress, "AmbientSoundMode") => fl!("ambient-sound-mode"),
         (Id::AdaptiveNoiseCanceling, "Weak" | "Moderate" | "Strong") => {
             localized_option_label(value)

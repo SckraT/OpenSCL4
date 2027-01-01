@@ -232,6 +232,7 @@ class SettingWidget : GlanceAppWidget() {
         glanceId: GlanceId,
         replacement: (String?) -> String?,
     ): Boolean = publishModularWidgetState(
+        localeTags = context.resources.configuration.locales.toLanguageTags(),
         edit = { change -> updateAppWidgetState(context, glanceId) { change(it) } },
         render = { update(context, glanceId) },
         replacement = replacement,
@@ -409,9 +410,11 @@ private fun modularSetSettingAction(
 )
 
 private val modularRenderPendingKey = booleanPreferencesKey("modularRenderPending")
+private val modularRenderLocalesKey = stringPreferencesKey("modularRenderLocales")
 
 /** Writes one widget's projection and keeps its render pending until the host accepts the refresh. */
 internal suspend fun publishModularWidgetState(
+    localeTags: String,
     edit: suspend ((MutablePreferences) -> Unit) -> Unit,
     render: suspend () -> Unit,
     replacement: (String?) -> String?,
@@ -420,8 +423,10 @@ internal suspend fun publishModularWidgetState(
     edit { preferences ->
         val current = preferences[SettingWidget.STATE_KEY]
         val next = replacement(current)
-        if (next != null && next != current) {
+        // A locale change can redraw the same device revision without changing its serialized state.
+        if (next != null && (next != current || preferences[modularRenderLocalesKey] != localeTags)) {
             preferences[SettingWidget.STATE_KEY] = next
+            preferences[modularRenderLocalesKey] = localeTags
             preferences[modularRenderPendingKey] = true
         }
         renderPending = preferences[modularRenderPendingKey] == true
@@ -602,7 +607,15 @@ private fun WidgetSettingRow(
     when (row) {
         is WidgetSetting.Editable -> ShowSetting(context, row.settingId, row.setting, isCompactLayout, setValue)
 
-        is WidgetSetting.Information -> ReadOnlySettingValue(row.settingId, settingValueText(context, row.setting))
+        is WidgetSetting.Information -> {
+            val setting = row.setting
+            if (setting is Setting.InformationSetting) {
+                val (name, value) = setting.localizedText(row.settingId)
+                ReadOnlySettingText(name, value)
+            } else {
+                ReadOnlySettingValue(row.settingId, settingValueText(context, setting))
+            }
+        }
 
         is WidgetSetting.ReadOnly -> Column(GlanceModifier.fillMaxWidth()) {
             ReadOnlySettingValue(row.settingId, settingValueText(context, row.setting))
@@ -889,10 +902,15 @@ private fun SelectableButton(
 
 @Composable
 private fun ReadOnlySettingValue(settingId: String, value: String) {
+    ReadOnlySettingText(translateSettingId(settingId), value)
+}
+
+@Composable
+private fun ReadOnlySettingText(name: String, value: String) {
     Row(GlanceModifier.fillMaxWidth()) {
         Text(
             modifier = GlanceModifier.defaultWeight(),
-            text = translateSettingId(settingId),
+            text = name,
             style = defaultTextStyle(),
         )
         Spacer(GlanceModifier.width(4.dp))

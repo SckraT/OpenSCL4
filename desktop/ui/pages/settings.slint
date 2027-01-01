@@ -1,5 +1,6 @@
 // The app's own settings: how it looks and speaks, the home screen, and help with problems.
 import { Select } from "../components/select.slint";
+import { GridRules } from "../layout_rules.slint";
 import { Theme, PaletteChoice } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { AppState, Actions, Page, Connection } from "../types.slint";
@@ -378,14 +379,14 @@ export component SettingsPage inherits VerticalLayout {
             col: 0;
             alignment: start;
             spacing: 16px;
-            width: root.wide ? parent.width - parent.spacing - aside.width : parent.width;
+            width: root.wide ? GridRules.main-width(parent.width, parent.spacing, aside.width) : parent.width;
             AppearancePanel { }
             TrayPanel { }
         }
         aside := AsideColumn {
             row: root.wide ? 0 : 1;
             col: root.wide ? 1 : 0;
-            width: root.wide ? max(280px, min(380px, parent.width * 0.34)) : parent.width;
+            width: root.wide ? GridRules.aside-width(parent.width, 280px, 380px, 0.34) : parent.width;
         }
     }
 }

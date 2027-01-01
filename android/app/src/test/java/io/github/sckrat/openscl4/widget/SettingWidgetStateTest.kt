@@ -74,6 +74,7 @@ class SettingWidgetStateTest {
         )
         var renders = 0
         publishModularWidgetState(
+            localeTags = "en",
             edit = { change -> change(preferences) },
             render = { renders++ },
             replacement = { Json.encodeToString<SettingWidgetState>(SettingWidgetState.Disconnected()) },
@@ -153,6 +154,56 @@ class SettingWidgetStateTest {
     }
 
     @Test
+    fun changingLanguagesRefreshesTheSameWidgetSnapshotOnlyOncePerChange() = runTest {
+        val preferences = mutablePreferencesOf()
+        val snapshot = Json.encodeToString<SettingWidgetState>(
+            SettingWidgetState.Modular(
+                deviceName = "A3954",
+                sequence = 7,
+                snapshotRevision = 4,
+                rows = listOf(
+                    WidgetSetting.Information("windNoiseDetected", Setting.InformationSetting("false", "No")),
+                ),
+            ),
+        )
+        val renders = mutableListOf<String>()
+        for (locale in listOf("en", "en", "ru", "ru", "en")) {
+            publishModularWidgetState(
+                localeTags = locale,
+                edit = { change -> change(preferences) },
+                render = { renders.add(locale) },
+                replacement = { snapshot },
+            )
+        }
+
+        assertEquals(listOf("en", "ru", "en"), renders)
+        assertEquals(snapshot, preferences[SettingWidget.STATE_KEY])
+    }
+
+    @Test
+    fun aFailedLanguageRefreshIsRetriedWithoutAnotherDeviceRevision() = runTest {
+        val preferences = mutablePreferencesOf()
+        val snapshot = fixture("stable-modular")
+        val failure = IllegalStateException("the launcher update failed")
+        val attempts = mutableListOf<String>()
+        suspend fun publish(locale: String) = publishModularWidgetState(
+            localeTags = locale,
+            edit = { change -> change(preferences) },
+            render = {
+                attempts.add(locale)
+                if (attempts.size == 2) throw failure
+            },
+            replacement = { snapshot },
+        )
+
+        assertTrue(publish("en"))
+        assertSame(failure, runCatching { publish("ru") }.exceptionOrNull())
+        assertTrue(publish("ru"))
+        assertTrue(publish("ru"))
+        assertEquals(listOf("en", "ru", "ru"), attempts)
+    }
+
+    @Test
     fun retryRendersAnAlreadyPersistedReadyWidget() = runTest {
         val ready = SettingWidgetState.Modular(deviceName = "A3954", connection = MODULAR_CONNECTION_READY)
         assertWidgetRenderRetried(initial = null, expected = ready) { ready }
@@ -180,6 +231,7 @@ class SettingWidgetStateTest {
 
         initial?.let { preferences[SettingWidget.STATE_KEY] = Json.encodeToString<SettingWidgetState>(it) }
         suspend fun publish() = publishModularWidgetState(
+            localeTags = "en",
             edit = { change -> change(preferences) },
             render = {
                 if (attempts++ == 0) throw failure
