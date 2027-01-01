@@ -790,7 +790,7 @@ def print_report(report: dict, max_gaps: int) -> None:
     print(f"  data:      {DATA_PATH.relative_to(ROOT)}")
     print(f"  matrix:    {MATRIX_RELATIVE} ({report['models']} models)")
     print(f"  surfaces:  {', '.join(report['surfaces'])}")
-    print("  android:   excluded (see docs/dedup-parity-gate.md)")
+    print("  android:   excluded (see docs/architecture/parity.md)")
     print()
     print(
         f"Rows: {total} ({report['capabilities']} capabilities: "
@@ -827,7 +827,7 @@ def print_report(report: dict, max_gaps: int) -> None:
     if total and acceptable < total:
         print()
         print("The gate is intentionally red until parity work fills the matrix:")
-        print("see docs/dedup-parity-gate.md and docs/model-parity-exceptions.md.")
+        print("see docs/architecture/parity.md and docs/model-parity-exceptions.md.")
 
 
 def main(argv: list[str] | None = None) -> int:

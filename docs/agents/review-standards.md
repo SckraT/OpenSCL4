@@ -5,7 +5,7 @@ Sources for the **Standards** axis of `code-review`. Read the cited file before 
 ## Read before judging
 
 - `AGENTS.md` (imported by `CLAUDE.md`) — current project boundaries and which client is the release target.
-- `docs/development.md`, `docs/build-release.md`, `docs/device-development.md`, `docs/android-interface.md`.
+- [Development](../development.md), [release](../build-release.md), [protocol](../device-development.md) and [Android interface](../android-interface.md) guides for current procedures. Use [archived reports](../history/archive.md) only to verify the recorded revision.
 - [Architecture](../architecture/overview.md), [testing standards](testing-standards.md) and [agent workflow](agent-workflow.md) for the applicable route, evidence and handoff.
 - `docs/adr/` — accepted decisions; cite the ADR number when a change contradicts one.
 - `GLOSSARY.md` — domain vocabulary (Russian); use its terms in findings.
@@ -15,7 +15,7 @@ Sources for the **Standards** axis of `code-review`. Read the cited file before 
 
 - `cargo fmt --check`; ktlint with `.editorconfig` (`android_studio` style, 120 columns, trailing commas); Prettier for Markdown; `shellcheck`.
 - `cargo clippy --all-targets -- -D warnings` (tests included) with the workspace lint set (`use_self`, `cloned_instead_of_copied`, `map_unwrap_or`, `try_err`, `get_unwrap`, `assertions_on_result_states`, and the rest of `[workspace.lints.clippy]`).
-- `python3 -m unittest discover -s scripts/tests` for README/release-script consistency, for the release workflow's Linux artifacts and their checks (the AppImage and its report in their own artifact, built in a step whose failure leaves the Linux packages and the bundle, started on both Ubuntu releases, its logs kept on failure, no job waiting for it), and for workflow concurrency: push, pull request and manual runs of one branch fall into different concurrency groups.
+- `python3 -m unittest discover -s scripts/tests` for README, release scripts, workflow checks, matrix references and provenance.
 - `cargo test -p openscl4-desktop`: every `@tr` string is translated (static window text to every language, model catalog strings to Russian), with the same placeholders and the same named systems (Windows, Linux), and `ms-settings:` stays out of `desktop/ui`.
 - The Rust type checker and the generated UniFFI headers.
 
@@ -49,15 +49,17 @@ A finding must name something the tools cannot decide. Run the gate first; "form
 
 **Evidence boundaries.** Verify body length independently of framing. Distinguish reconstruction, capture replay and physical acceptance. Require an actual generated Kotlin call through the bridge for an end-to-end Android claim. A scripted success proves only the caller's handling of that result. Keep negative cases and parity denominators, cite the decision for each exception and test failure injection independently of the happy path. [Testing standards](testing-standards.md)
 
+**Diagnostics.** Verify explicit consent, capture ownership and the connection generation against [ADR-0005](../adr/0005-diagnostics-probes.md). Check [export policy](../architecture/diagnostics-export.md) separately from state decoding. Review the decoded archive for leaked identifiers and raw bytes from layouts without export approval.
+
 **Native boundary.** Update typed UniFFI records and Kotlin mappings together. Verify the JSON payload for `ModularSessionService::write_setting` and regenerate bindings for exported API changes. For virtual writes, exercise `SessionHandle` through the mock transport. Check the transmitted frame against an independent reference and verify the result from the responder's reply. [Testing standards](testing-standards.md)
 
 **Data and text.** `lib/src/storage/` owns persisted data; Room changes keep the checked-in `android/app/schemas` JSON and migration tests for old data. User-visible text comes from i18n resources (`lib/i18n/*/openscl4-lib.ftl`, Android resources), not hardcoded English.
 
 **Desktop platforms.** The Slint client ships on Windows and Linux. Text that names the system, its settings or where a device is paired gives each platform its own wording through `AppState.linux`, and system settings pages open through `desktop/src/system_settings.rs` (`docs/development.md`). Windows-only wording or behaviour reachable on Linux, or the reverse, is a violation.
 
-**Identity and release.** The application id is `io.github.sckrat.openscl4`; OpenSCL4 stays a separate installation from OpenSCQ30 (ADR-0003). Do not rename inherited module identities without a stated reason. One product version and one tag per stable release; a platform hotfix bumps the common patch version and rebuilds every platform (ADR-0002). Keys, passwords and signing archives stay out of commits and review output (`docs/build-release.md`).
+**Identity and release.** Preserve `io.github.sckrat.openscl4`, signing identity, existing data and side-by-side installation with the original application. Use OpenSCL4 for active packages and names by role for internal operations. Follow [ADR-0003](../adr/0003-separate-application-identity.md) and the [operation glossary](../../GLOSSARY.md#состояние-и-операции). A stable release has one revision, product version and tag. A platform hotfix increments the patch version and rebuilds all platforms under [ADR-0002](../adr/0002-one-version-one-revision.md). Keep keys, passwords and signing archives out of commits and review output.
 
-**Documentation.** `README.md` is generated from `README.md.in`: change the template first (`docs/development.md`).
+**Documentation.** Compare commands, package names, operation names and paths to the reviewed SHA. Verify links and section anchors, both [README templates and generated outputs](../development.md#documentation-and-model-catalog), and the [parity evidence](../architecture/parity.md) behind any replaced guide. Cite archived artifacts by original commit, source path and section. Preserve the independent baseline when changing a validator.
 
 **Vendored skills.** On addition or update, verify the applicable upstream license at the copied revision. Record the source and revision, full license text and required copyright notices in the license registry. [Third-party licenses](../../.agents/THIRD_PARTY_LICENSES.txt)
 

@@ -1,683 +1,163 @@
 # Developing OpenSCL4
 
-Start with the [README](../README.md) for product scope and platform status. Build setup is in [Windows](build-windows.md), [Android](build-android.md), [Linux](build-linux.md) and [the common release guide](build-release.md). Current development uses Android Compose and `desktop/` Slint. See [upstream history](history/upstream.md) for the retired libcosmic client.
+Choose the client in the [architecture overview](architecture/overview.md). Each route follows startup to a device session and its first check.
+
+- [Desktop](architecture/overview.md#desktop) · [Windows setup](build-windows.md) · [Linux setup](build-linux.md)
+- [Android](architecture/overview.md#android) · [Android setup](build-android.md) · [Android validation](android-interface.md#validation)
+- [CLI](architecture/overview.md#cli) · [Virtual device examples](#device-control) · [Settings contract](#cli-settings-contract)
+
+See the [README](../README.md) for product scope and the [release guide](build-release.md) for packaging and acceptance.
 
 ## Boundaries and device state
 
-- `core/crates/` provides the protocols, models and session. See [historical evidence](architecture/overview.md#historical-evidence) for the archived drivers and fixture provenance. `lib/src/storage/` owns persisted data.
-- `lib/src/client/` contains shared availability/grouping rules, battery interpretation, sound-mode scales, equalizer input validation, quick toggles, preset matching, and the mapping from each model to its device art and kind (`lib/src/client/device_art.rs`). Both clients consume it; the illustration files, Bluetooth transports, permissions and UI lifecycle remain platform-specific.
-- `android/src/` is the UniFFI adapter; `android/app/` contains Kotlin wrappers, Compose UI, services, notifications and widgets. Setting values still cross the binding as JSON inside the native API records.
-- `desktop/src/bindings/` connects the standard Slint window in `desktop/ui/` and the shared tray in `desktop/src/app/` to one modular session. The desktop client ships on Windows and Linux: text that names the system, its settings or where a device is paired has each platform's wording through `AppState.linux`, and the system's own settings pages open through `desktop/src/system_settings.rs`.
+The device is the source of truth. Use the confirmed state from `SessionHandle` to display a setting or match a saved preset. A successful activation belongs to the current connection. The saved preset persists. Changing a setting can change the match without changing the last successful activation.
 
-The device is the source of truth. Android, Desktop and CLI observe the confirmed state through `SessionHandle` and submit typed commands. A successful preset activation and a preset matching current settings are different concepts. The successful-activation mark lasts for the current connection. Saved presets persist. [Glossary](../GLOSSARY.md) · [Shared behavior decision](adr/0001-compose-slint-shared-behavior.md)
+- Put model and protocol changes in `core/crates/`. Keep the independent examples and their provenance when changing a decoder or command. Follow the [protocol guide](device-development.md) and [session command rules](architecture/session-commands.md).
+- Put shared availability, grouping, battery interpretation, sound-mode scales, equalizer validation, quick toggles, preset matching and device art selection in [the client library](../lib/src/client/). Keep persistence in [storage](../lib/src/storage/).
+- Keep illustrations, platform Bluetooth access, permissions and UI lifecycle in the clients. When changing a UniFFI record, update the Kotlin wrapper and regenerate the bindings through Gradle. Check [the shared behavior fixtures](../lib/tests/fixtures/client_rules.json) on both sides of the Android boundary.
+- For a change to diagnostics, check [ADR-0005](adr/0005-diagnostics-probes.md) and the [export rules](architecture/diagnostics-export.md) before touching capture, preview or ZIP output.
 
-Keep native types and Kotlin wrappers synchronized. Regenerate bindings through Gradle when the exported API changes. Shared examples in `lib/tests/fixtures/client_rules.json` check behavior on both sides of the Android boundary.
+See the [glossary](../GLOSSARY.md) and the [shared behavior decision](adr/0001-compose-slint-shared-behavior.md) for the meaning of client operations.
 
 ## Device control
 
-Trace the issue to its client entry point before editing, and verify the result through that path.
-
-- **Release clients.** Desktop and Android use the modular session. Android ignores the old `modularSession` preference regardless of its stored value.
-- **Modular session scenario.** `openscl4 scenario` starts a `SessionHandle` through `SessionRunner` from the modular core. Follow that path for CLI scenario and session changes.
-- **Desktop.** Run `openscl4` without arguments to open `AppWindow` (`desktop/ui/app.slint`). Any arguments go to the CLI, including unknown options (exit code 2). The layout editor and the overview use the same confirmed Comfort and Power pages. Users can import compatible EQ profiles from `config.toml` into the versioned library without modifying the source or sending a command to the device.
-
-    The window presents one catalog — the virtual Liberty 4 Pro the contract tests reproduce, then every saved record of the release client whose model the modular core implements (all forty registered codes, matched through the shared registry; a record without a driver is a card that names its reason instead of disappearing) — through the window's own device cards. A card's Connect (or Open) opens that entry through one serialized `Lifecycle` worker, which closes the previous session and waits for its transport release before opening the next one: one `SessionRunner`, one `SessionHandle` and one snapshot subscription own the active session, a device switch never leaves the previous transport behind, and the debug-only `OPENSCL4_TEST_OPENER=virtual` seam requires `OPENSCL4_CONFIG_DIR` to point to a dedicated existing directory under the system temporary directory, separate from the regular OpenSCL4 configuration. After profile import and catalog loading succeed, the seam inserts the three fixture records at unused addresses, keeps them across launches and answers each entry with the virtual responder of its own model (the Liberty 4 Pro, the Space One Pro, the P20i/P25i/R50i and the two P31i/R60i family codes), so the saved-record path runs without Bluetooth; a registered model without a virtual responder is refused with its typed cause instead of another model answering for it (a release build ignores it). The session, not the saved record, confirms the model: a snapshot is attributed to the record only when the session identified that record's public code, a session that answers as another model leaves the record blocked with the expected and detected public codes on its card while the worker that opened it closes it and waits for its transport release, and only a later attempt for the record clears the block; a snapshot of an attempt the window already replaced stays with its own epoch and cannot change the shown record's state. The virtual regression scenario drives the ordinary AppWindow route through the saved A3954, A3062 and A3949 records: one session at a time, the previous transport released before the next open, a late snapshot ignored, and no address, serial or Bluetooth name on a card.
-
-    The first start imports the OpenSCL4 1.x profiles and quick presets through the shared atomic migration before the catalog opens the same database (`#273`, `#180`): the source stays read-only, the versioned store is published atomically before the completion marker, an interrupted import repeats its idempotent merge from the retained snapshot, and a failed import activates no store and leaves the library read-only with its stable code. The saved window presentation — theme, accent, content scale and the user's card order — is resolved once in `desktop/src/presentation.rs` and applied to this window (`presentation::resolve`/`apply`/`apply_title_bar`), and the overview's blocks follow the saved order, so an update from 1.x opens the window the user configured rather than the defaults (`#139`, `#273`). The app's own Settings page is part of this window too (`desktop/src/bindings/app_preferences.rs`): its language, theme, accent, content scale, device colour, one-earbud badge, home-screen card order and notification-area values come from the same `openscl4-config.toml` through the release client's own `Config`/`Presentation`/`TrayBinding`. A change is saved at once and applied without opening another session: the theme, accent, content scale, device colour, badge, card order, tray icon and `closeToTray` are redrawn, and the app language selects the bundled translation at once (Slint re-evaluates its `@tr` bindings) while the words this window materialized from the library are filled again in it. Toggle, CheckRow, Segmented and Swatch always participate in keyboard navigation (#346). Settings shows the tray composition switches on Windows only.
-
-    The Add action opens the `pages/add_device.slint` dialog over the modular catalog path (`desktop/src/bindings/app_catalog.rs`): the platform's paired-device discovery is `openscl4_lib::Discovery` over the platform `DiscoverySource` (`desktop/src/bindings/catalog_source.rs`: WinRT Bluetooth Classic on Windows, BlueZ over D-Bus on Linux, `Unavailable` on the other systems), and the saved-record write and removal are the shared `openscl4_lib::storage::SavedDevicesStore` over the app's database, so the record the window adds is the record the release client would add and its card opens through the same platform transport (a debug build substitutes that discovery with one synthetic paired device of the chosen model through the debug-only `OPENSCL4_TEST_DISCOVERY` seam, so the UI Automation scenario writes the same record without Bluetooth); the catalog classifies its own refusals as `CatalogFailure` and the dialog shows the release dialog's existing message keys (`connect.not-found`, `add.failed`, the Bluetooth-off banner), while a stored model the modular core has no driver for stays a card that names the reason instead of a claimed connection, and the dialog's demo mode is not offered because the modular window has no transport for a saved demonstration record (the virtual entry is its demo device, `#298`), so that control is hidden rather than writing a record the window could never open. Forget releases the record's session and transport through the one `Lifecycle` worker before the catalog write removes the saved record, and the records and saved data of the other devices stay. That catalog write is `SavedDevicesStore::remove` over the same database: it removes the paired-device row only, while profiles and quick presets are keyed by model and are not part of that row, so the saved data of the forgotten device stays as well,; the shared Forget dialog's "together with its profiles and presets in the app" wording overpromises in both windows, which the original acceptance recorded (`#301`). Cancel, Disconnect and a repeated Connect are requests of that same worker: Cancel drops a discovery that is still running or closes and releases the session that already exists, the epoch moves on so the result of a cancelled opening cannot reach the connected stage, and a repeated Connect starts only after the previous transport was released. The remembered multipoint sources' Forget stays the session's peer command, outside this catalog. The saved-record tests run that flow with an isolated 1.x database and the virtual test transport: `bindings::window::tests::a_device_added_through_the_modular_catalog_path_is_stored_and_connects_from_the_window` goes from the dialog's model choice through the catalog write to the connected session, and its neighbours cover the cancelled discovery, the superseded search whose stale row writes no record, the one session owner of Cancel/Disconnect/Connect and the Forget release order.
-
-    The window's existing `AppState`/`Actions` show the confirmed model, firmware, batteries and sound-mode scale; a requested scale position is a typed `SessionCommand`, and the scale and the card change only when a fresh confirmed snapshot reports them. The same confirmed snapshot drives the existing Equalizer page: its bands, chart, decibel range and availability come from the confirmed curve and the core's model rule and gain constants, a band move is the session's live equalizer value bound to the shown connection generation, and a typed admission refusal is the page's own localized result (the A3949 custom-curve refusal is the measured case). A queued live value is only pending: while it awaits a confirmed snapshot the page shows it separately, and a value the confirmed state cannot carry is reported as unconfirmed after the bounded settle window, with the last confirmed curve still shown; queueing a value and the settle deadline are not confirmations. The existing device pages are filled from the confirmed state and its capabilities: Controls (the model's reported button gestures, the earbud side choice and the acknowledged button reset), Connections (the multipoint flag and the remembered sources, addressed by an opaque peer identity through a session-local ordinal that survives a reorder), Case (the four charging-case features, the prompt language written with `SetCaseLanguage` and the case's read-back status), Sound and effects (LDAC, with the shared `ldac_availability` reason and wording when one earbud makes it read-only, and the spatial-audio, gaming-mode and prompt flags the model reports) and About the device (the confirmed firmware, the per-earbud charging flags the core decodes, the TWS status and the host device the model's legacy registration reports). The remaining device pages are filled from the shared settings catalog (`openscl4_lib::client::catalog`, the mapping `openscl4 device` prints) with the shared groups rule, so a setting lands on the same page and keeps the same legacy id and translated name as in the catalog: Comfort (the high-volume limiter, wearing detection, Easy Chat and sound leak compensation), Power (auto power off, the low-battery, voice and D1301 prompt flags and the acknowledged power-off action), Sleep (the D1301 listening modes, auto-switch-once-asleep and the targeted auto-stop timer), Lights (the A3876 colorful lights), Alarms (the D1301 alarm list read with `ReadAlarms` and written with `SetAlarm`/`DeleteAlarm`) and Other (the press sensitivity and ambient-sound prompt of the families that report them); the matrix's exceptions are explicit in the catalog and in the window instead of only in a pull request: the A3955 `immersiveExperience` is acknowledgement-only with no readable state, the A3031/A3951 side tone is read-only with no legacy write body, and the overview's Comfort and Power cards are not materialized although their pages are wired from the catalog. An acknowledgement-only action is an action row that reports its typed result and never echoes a value the state does not report; a targeted report keeps its own fresh read-back; a page appears only while its confirmed state reports a setting for it. A value the state reports but cannot change stays visible read-only with the shared reason; a lost or unconfirmed link keeps the confirmed rows on screen and only disables their inputs, and a fresh synchronization enables them again.
-
-    The window's own diagnostics page (`desktop/ui/pages/diagnostics.slint`, `desktop/src/bindings/app_diagnostics.rs`, `#320`) runs the modular core's three read-only probes (`01 01`, `01 03`, `01 04`) through `SessionHandle::run_diagnostics_in_generation` as a device → capture → review → done flow: Start capture enables the session's opt-in frame capture, the page shows `N of 3 probes` from the session's own `CommandCompleted` events and the probe rows as they settle, and Cancel drops a run in flight without a result. A completed run is a value carrying the typed probe results and the sanitized `WireTap` capture; the review lists each probe's typed end (an unanswered probe is `No answer`, never invented data), warns the user not to write a serial number, Bluetooth address or personal data into the optional note, and shows what the archive will carry. The note is user text that reaches only the local manifest through `DiagnosticSession::with_note`; the archive is written by `SessionHandle::export_diagnostics_report` through a path the platform save dialog chooses on a blocking thread (a debug build lets the UI Automation scenario name it with `OPENSCL4_TEST_EXPORT_PATH`, and it records the prefilled issue URL with `OPENSCL4_TEST_OPEN_URI_PATH` instead of opening a browser). `DiagnosticRunError::Unidentified` keeps the page's honest "diagnostics unavailable" state and offers only the capture export (`export_diagnostics`, a manifest with no probes), and a run whose connection was lost or replaced keeps no partial result. The prefilled issue URL comes from `DiagnosticSession::issue_url` and is opened only by its own button; no result or archive leaves the machine automatically, and no device, case or peer address or serial number reaches the page, the logs or the archive. A save that finishes after a device switch is dropped by the selection token it was submitted under. The sidebar entry and **Open diagnostics** in Settings both open this page.
-
-    The existing Quick presets page and the Equalizer page's saved-profile panel are filled from the same versioned store: a saved entry is applied through the same `ApplyQuickPreset` command as the rest of the window, a created preset captures the confirmed sound mode and curve, and the applied mark (the preset applied last on this connection, while the confirmed settings still carry its values) is kept apart from the matching mark (the shared preset rule): a preset created from the current values matches without being applied, and a value changed after an application clears the applied mark. The Equalizer page's import/export panels move profiles in the `openscl4-equalizer-profiles.json` format (`[{name, volumeAdjustments: dB}]`): a file is previewed with the shared client rule before the versioned store is written, one unusable profile blocks the whole file, a file that is not a profiles file, is too large or cannot be read is a typed note, and the stored records stay as they were. The export writes the measured visible bands of the selected records, so it re-imports to the same profiles, and the library survives a restart; a debug build lets the UI Automation scenario name the import and export files with `OPENSCL4_TEST_PROFILE_IMPORT_PATH` and `OPENSCL4_TEST_PROFILE_EXPORT_PATH`. The Quick presets page's editor lists every stored field with its enabled flag, saves a toggle immediately and reloads a preset's values from the confirmed state while keeping that choice; applying writes only the supported enabled fields, so the fields the model cannot write and a partially confirmed application are named on the page instead of silently narrowing the preset.
-
-    The Sound mode page is chosen from the confirmed snapshot and the model's capabilities: the A3954 defaults to the 1–11 scale and honors the saved `soundModeView` choice. Its optional tiles and the tray share the positioned command and remembered strengths. A model without a position scale is drawn as tiles of the ambient modes its legacy registration offers (the A3062 and the rest of the ambient family) whose click sends `SetAmbientSoundMode`, and the shared four-byte ambient family adds rows for its noise-canceling and transparency sub-modes (`SetAmbientNoiseCancelingMode`, `SetTransparencyMode`) in the model's own registration order; a requested mode never replaces a confirmed one, and a lost link keeps the last confirmed mode and rows on the page. Known limits are named in the module and covered by a fixture test per differing contract: the A3951's sub-modes are echoed but not selectable in the core. The other families publish the confirmed sub-mode rows the shared catalog carries: the packed A3035/A3040/A3062 blocks and the D1202 family's seven-byte block contribute select, range and toggle rows (their writes are the model's own `06 81` control frame), and the extended A3947/A3955, dual six-byte and A3959 blocks contribute the same catalog rows. The D1301's boolean noise-canceling flag is a named limit too: the core reports and writes it (`SetNoiseCanceling`), but the model confirms no sound mode, so the page draws no control for it instead of a new row shape. The device's own factory preset chips come from the modular core's tables, for every model whose legacy registration names one: the twenty-two-preset tables (and the type-2 variant) are shown as their first eight chips plus the "All profiles (22)" link that expands the rest, the smaller tables (the C30i's one, the D1101's six and the Motion+'s six) as their chips, and the A3909's identifiers carry the shared legacy names; the confirmed preset id selects the chip, a click sends the typed `ApplyQuickPreset` preset command — the same path the saved presets and the CLI's `presetEqualizerProfile` setting use, so the session's order with a live equalizer value and its read-back confirmation are the core's — and a preset write the device did not confirm is reported by the existing banner. The A3949 has no custom preset (`custom_preset_id: None`), so its curve is shown read-only with the page's own words and one earbud disables preset changes before sending a command. The Motion+'s whole-decibel nine-band curve has no visible layout on this page, so it keeps its chips without an editable band view; the A3909's captured pair reports the earbuds as disconnected to each other, so the one-earbud rule keeps its equalizer page closed while its factory chips and names are already in the catalog and the CLI.
-
-    [WindowSession](../desktop/src/bindings/window_session.rs) owns the selected record, open attempt, connection generation and accepted revision. The lifecycle worker subscribes once. When a command finishes before its snapshot reaches the UI, `SessionHandle::latest_view` reads the same stream without subscribing again. The UI checks the command identity before settling its wait and keeps the newest confirmed state even when intermediate revisions were skipped. A device switch or a new connection generation retires pending work from the previous connection.
-
-    [Preferences](../desktop/src/bindings/app_preferences.rs) applies changes to appearance and notification settings. [TrayWindows](../desktop/src/bindings/window_tray.rs) presents the panel and handles window visibility and host loss. The window, panel and native menu send mode and preset requests to the same bindings. A menu item retains the mode key or saved record revision it displayed. A mode retry behind a pending preset is visible in the banner and panel until the confirmed state allows one retry or makes it obsolete.
-
-    The window's one error banner belongs to one typed command identity: a result of another command or of a connection generation the window no longer shows cannot replace the banner or make Retry repeat a different request, a mode result does not touch the settings or equalizer banner and vice versa, and Retry repeats exactly the failed command while its generation is still shown. The banner also distinguishes a request refused before any frame ("the device kept its previous value") from a write that may have reached the device but was not confirmed ("its current value is unknown", the last confirmed snapshot stays visible). The notification area keeps the app while a host shows its icon and `closeToTray` is on (the default): closing the window hides it and keeps the one session, Open and Connect show or reopen it without a second connection, a second start of the app asks the hidden window to show and ends without a session of its own, Quit ends the session after the event loop returns and waits for its transport release, and losing the tray host brings back only a window the user closed into the tray (a visible, background or hand-minimized window keeps its state and focus). Without a hosted icon or with `closeToTray = false`, closing the window ends the app.
-
-    `scripts/desktop-app-check.ps1` drives this window through UI Automation in English and Russian: the saved-record catalog and its Connect, Add and Forget actions, the overview's confirmed values and keyboard scale, a saved Space One Pro record's ambient-mode tiles with their confirmed change, the P20i/P25i/R50i record's factory preset chips and read-only curve with a confirmed preset selection, the equalizer page and a band write confirmed after the settle window, each wired device page (including the Comfort and Power pages the shared catalog fills), the diagnostics page with its three read-only probes, review, local archive and prefilled issue, and (with the notification area on) closing to the tray and restoring by a second start; its committed evidence is `docs/evidence/integration-1.3-<language>-{checks,uia}.txt` with the `docs/images/integration-1.3-*.png` screenshots, and the app's own session log proves one session opened at a time and the last one closed before the process left. The virtual-device end-to-end coverage of the migration and the saved preset is the Rust test `bindings::window::tests::a_migrated_preset_is_applied_on_the_virtual_a3954_through_the_appwindow`, beside the tray, settings, diagnostics and presentation tests in the same module. The [shared preset conversions](../lib/src/client/saved_presets.rs) preserve 1.x field names and map stored profiles to measured values.
-
-- **CLI device settings.** `openscl4 device` selects a saved device and reads or writes its settings through the same `SessionHandle`. A saved demonstration device is served by that model's virtual responder, so the flow runs without Bluetooth; a real saved device opens through the Windows RFCOMM or Linux BlueZ transport. [CLI settings contract](#cli-settings-contract)
-- **Android.** `DeviceService` routes saved targets to `AutoConnectCoordinator`. The process uses one modular session with external recovery. Compose, the foreground notification, widget and LDAC tile share its confirmed state. Only an explicit demo selection can open a virtual device. See the [Android interface](android-interface.md) and [connection policy](android-connection-spec.md#modular-android-policy-510). Run `cargo test --locked -p openscl4-android` and, from `android/`, `./gradlew testX86_64DebugUnitTest :app:compileX86_64DebugAndroidTestKotlin`.
-
-The confirmed snapshot publishes the shared settings catalog in `ModularSnapshot.catalog`. Each entry carries the existing camelCase `SettingId`, category, `ModularSettingKind` (control, information or action), typed `Setting` with its bounds, options and localized labels, and availability from `availability::setting_availability` over the same `SettingMap`. The JSON custom type distinguishes missing rows, absent optional selections, `false` and `0`.
-
-`ModularDeviceService.writeSetting(settingId, value, snapshotRevision, sessionToken)` passes the typed Kotlin `Value` and the displayed selection to the [Android bridge](android-interface.md). `ModularSessionService::write_setting(session_token, snapshot_revision, setting_id, value_json)` checks the native session token and confirmed revision. It resolves the shared catalog row and validates the decoded type, range, step, options, band count and gain bounds with `catalog::value_is_valid`. The catalog translates a device value into a typed `SessionCommand`. Mode strengths are learned from confirmed snapshots, including the state used to build the command. A3949's read-only equalizer preserves `ReadOnly { ModelWithoutWrite }`. Actions accept both the CLI's `true` trigger and Kotlin's `false` read placeholder.
-
-See the [session command routes](architecture/session-commands.md) for admission, confirmation and interrupted writes. D1301 `autoSwitchOnceAsleep` uses the same two-step `catalog::write_sleep_audio` operation as the CLI. Its partial and mismatch outcomes remain distinct. The timer and alarm `Readout` belongs to the displayed revision. A fresh report advances it even if the link drops after the response. A new session starts with an empty readout. A full five-alarm list omits `createAlarm`, and an unknown timer enable byte hides both timer rows. The recorder tests live in `android/src/modular/catalog_tests.rs`, the shared value checks in `lib/tests/catalog_value_validation.rs` and the generated API checks in `ModularCatalogTest.kt`.
-
-The standard device screen (#424) observes the shared service-owned session state. `DeviceServiceConnection` mirrors `DeviceService.sessionState` and the in-process `modularTargetAddress` into `AppRootViewModel`; the view model attributes a shared state to the saved target only when the coordinator's opaque `targetKey` and the publication sequence are newer than the values captured for the selection, so a live old session that publishes after the service handover already shows the new address keeps its old key and is rejected. It adopts a matching session after Activity recreation, configuration rotation or re-entry without opening another one. `ModularDeviceSettingsScreen` reuses the existing `SoundOverview`, `SoundSettingEditor` and group pages, takes every row, type, value and availability from `ModularSnapshot.catalog`, shows the snapshot firmware and the catalog battery rows, and exposes A3062's sub-modes and A3949's read-only equalizer without inventing model rows. Writes go through `ModularDeviceService.writeSetting` with the displayed session token and revision from `ModularSettingsWriter`; pending markers are bound to the display, results are the session's typed `SessionWriteOutcome`, `Accepted` is not shown as a confirmed value, and a result from a replaced session or selection is dropped. A batch keeps pending markers and refuses another submission until its last step has finished, including the wait for the fresh revision between its two writes. A reconnecting or lost snapshot stays visible read-only, shows its typed cause and Retry, and returns to writable only on fresh `Ready`; the positioned scale's second write waits for the fresh revision. The #425 equalizer page uses the shared preset chips, band scale and live-equalizer channel; #426 wires the local equalizer profiles and quick presets, and #430 wires the notification-settings page (two featured-setting slots and two quick-preset slots, also with empty Room tables; a slot change refreshes the shared surface presenter). The closed-mode notification, widget and LDAC tile consume the same confirmed catalog and revision.
-
-The standard-screen JVM suites are `ModularDeviceSettingsContentTest`, `ModularSettingsWriterTest`, `AppRootViewModelTest` and `DeviceServiceConnectionsTest`; the Rust `catalog_tests` add the A3062 sub-mode and mode write and the A3949 exact catalog checks. On the emulator, `ModularDeviceSettingsScreenUiTest` covers hand-built A3954/A3062/A3949 snapshots, sub-mode visibility, read-only equalizer, typed pending/applied/unconfirmed/accepted results, recovery/lost/retry, permission denial, light/dark, 2x font scale, Russian resources and semantics. Those A3062/A3949 snapshots are shaped after the rows and mode options confirmed by the virtual Rust `open_with` tests, not a production open for those models; exhaustive row, value and availability claims remain at the Rust boundary. `ModularDeviceScreenLifecycleTest` runs the standard flow on the real service with the virtual A3954 and verifies NoiseCanceling → Normal → NoiseCanceling, landscape/portrait rotation, Activity recreation, stop/start, a confirmed mode update published while the Activity is stopped and returning to the list keep one session token and one service listener registration (`subscriptionCount`) and advance only confirmed revisions.
-
-The standard screen connects extended sound and connection modes through the same standard path. The shared catalog already supplies the extended sub-modes, wind, manual/adaptive controls, spatial profile and LDAC rows. `ModularSnapshot.peers` adds opaque service-local source tokens, active flags and, since #508, an optional sanitized bounded display label for remembered multipoint sources, never addresses or positions (`docs/adr/0006-multipoint-source-labels.md`). The label is redacted from `Debug`, errors, logs and diagnostics and never addresses a peer. `ModularSessionService::write_peer(session_token, snapshot_revision, peer_id, action)` resolves a token to the session's stable `PeerId` and returns the same typed `ModularWriteResult`. A reordered list keeps the original target, and a stale revision, unknown token or replaced identity is refused before a wrong source can be addressed. The service caches the last confirmed projection, so a lost link keeps those sources visible read-only in the retained snapshot, while the private `PeerId` table shrinks with the confirmed list and is cleared on close/reopen. The standard Connections page renders `ModularPeerSources`, `ModularSettingsWriter.submitPeerAction` binds the action to the displayed revision and token, and `ModularDeviceSettingsContent` keeps the shared availability/control rules for spatial, LDAC and the other mode rows. A connected source matching the phone's adapter name is labelled and confirmed before disconnecting, with the recovering screen naming the interrupted control and offering Reconnect (#509). A3954's spatial profile change while spatial is disabled remains the session's enable/fresh-read/disable sequence, confirmed with the profile retained. LDAC distinguishes confirmed value, link loss and fresh synchronization without replaying the interrupted command. The evidence and commands are in `docs/evidence/428-android-modes.md`.
-
-To exercise the Desktop bindings without Bluetooth, use a debug build. On Windows the UI Automation scripts create isolated configuration directories, select a virtual responder and start the executable without arguments. Pass `-ExePath` when the executable is outside `target/debug/`. Repeat the scenarios with `-Language en` and `-Language ru`.
+Start with a virtual device. Run these commands from the repository root. `openscl4-cli` uses the same subcommands as the public `openscl4` executable and builds without Slint. Starting `openscl4` without arguments opens the desktop window.
 
 ```sh
-cargo build --locked -p openscl4-desktop --bin openscl4
-pwsh scripts/desktop-app-check.ps1 -Language en -SettingsOnly
-pwsh scripts/desktop-app-check.ps1 -Language ru -WindowLayout
-pwsh scripts/desktop-app-check.ps1 -Language en
-cargo test --locked -p openscl4-desktop --lib
+cargo run --locked -p openscl4-cli --bin openscl4-cli -- scenario --help
+cargo run --locked -p openscl4-cli --bin openscl4-cli -- scenario --mock-model A3954
+cargo run --locked -p openscl4-cli --bin openscl4-cli -- scenario --mock-model A3954 --cycle-mode
+cargo run --locked -p openscl4-cli --bin openscl4-cli -- scenario --mock-model A3954 --cycle-settings
+cargo run --locked -p openscl4-cli --bin openscl4-cli -- scenario --mock-model A3062 --cycle-peers --peer-index 1
+cargo run --locked -p openscl4-cli --bin openscl4-cli -- scenario --mock-scenario one-connected-peer --cycle-peers --peer-index 2
 ```
 
-The sidebar groups the available pages under SOUND and DEVICE (`desktop/src/view.rs`, `sound_section` and `device_section`). Overview shortcuts open the same pages. The Windows scenario checks the sidebar order and the LDAC row on Sound and effects. The headless tests cover the migrated library's **All presets** link and rejection of an LDAC write with one earbud (`desktop/src/bindings/tests/acceptance/settings.rs`).
+`scenario` uses a fresh session without adding a device to the CLI database. Use `--mock-scenario unknown-identity` or `--mock-scenario incompatible-state` in place of `--mock-model A3954` to check the read-only response. Find model-specific cases and expected frames in [the CLI tests](../cli/tests/) and [protocol data](../core/data/README.md).
 
-Use the epic decisions to identify the intended migration stage and required evidence. [Migration roadmap](https://github.com/SckraT/OpenSCL4/issues/134) · [Session contract](https://github.com/SckraT/OpenSCL4/issues/137#issuecomment-7133425212) · [Model parity criteria](https://github.com/SckraT/OpenSCL4/issues/141#issuecomment-7134509776)
+For a read on Windows or Linux, replace the mock selection with `--bluetooth "soundcore Liberty 4 Pro"` using the connected device's exact name. Omit all cycle and reset options for discovery. Before a hardware write, follow the [review standards](agents/review-standards.md), record the starting state and check the model's prerequisites. Keep both earbuds connected for stereo operations.
 
-The command line stores saved devices, equalizer profiles and quick presets in `<config>/openscl4/cli/database.sqlite`, separate from the desktop window and the upstream installation. Set `OPENSCL4_DATABASE_PATH` to an explicit destination (including an isolated test database). Use the same variable in scripts. The former database override is ignored. An existing legacy database is never selected or imported automatically. The device-selection and settings commands no longer read settings through the former protocol layer: a saved model is mapped to its modular driver, and the session reports an unrecognized identity or state as a read-only error instead of falling back. The desktop client keeps its own data directory.
-
-To move data deliberately, choose the source SQLite file and run:
-
-```sh
-openscl4-cli import-database /path/to/old/database.sqlite
-```
-
-The command copies a consistent SQLite snapshot, including committed WAL changes, then validates the schema and records before publishing a new database. The source and Desktop database stay untouched; the destination must not already exist. Repeating the command after success refuses to overwrite the database, including later edits. A failed or interrupted import before publication does not activate a partially filled database. There is no implicit fallback to an old path.
-
-The public `openscl4` command runs this command line for every argument list: without arguments it opens the desktop window, and a subcommand such as `openscl4 scenario` or `openscl4 device` runs the same code as the headless `openscl4-cli` binary, which names itself `openscl4-cli` in its help and version. The `cargo run --locked -p openscl4-cli -- ...` commands below build and run that headless binary, so CI exercises the command line without a graphics dependency.
-
-Run the read-only CLI scenario to start a virtual Liberty 4 Pro through the new core.
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario
-```
-
-The command prints the confirmed model, firmware, battery levels and sound mode as JSON after closing the link.
-For the Liberty 4 Pro it also reports the case firmware, TWS status, equalizer, auto power off, case features, spatial audio, sound leak compensation, Easy Chat and its wait time, atmospheric pressure, case language, dual-connections flag, ambient sound mode cycle, high-volume limiter and refresh rate, low battery prompt, wearing detection, LDAC and the masked peer list decoded from the measured state.
-Pass `--cycle-mode` after `scenario` to switch between normal and noise canceling modes, then restore the original mode and position.
-The JSON includes the separately confirmed `changed` and `restored` results. A failed change still triggers an attempt to restore the initial mode and the report records both outcomes.
-
-Pass `--cycle-settings` after `scenario` with both Liberty 4 Pro earbuds connected and a confirmed EQ curve. Keep both earbuds connected throughout the cycle. It writes and restores 16 settings, including the case toggle, spatial audio and tracking, a button action, multipoint, sound leak compensation, auto power off, case language, Easy Chat and its wait time, ambient sound mode cycle, both parts of the high-volume limiter, low battery prompt, wearing detection and LDAC.
-Each step uses read-back. The JSON includes the last confirmed state and the `settingsCycle` results. The gesture step targets the original TWS half. If a fresh read finds a different or unknown TWS state, the session refuses that gesture write. After an unconfirmed change the scenario attempts restoration and stops at that setting. A nonzero exit and `restoreError` mean restoration needs manual inspection before another write. The reserved upper bits of the legacy ambient-cycle byte are outside the transferred setting and are not restored by this cycle. Run each write cycle in a separate invocation.
-
-To read the virtual Space One Pro, run:
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3062
-```
-
-The A3062 scenario reports one device battery and firmware. The session can identify
-it from the state response if the separate identity probe is unavailable. Add
-`--cycle-mode` to change the mode and restore the original. Each result comes
-from a fresh state response. The JSON reports the mode without a scale position.
-A state that reports multipoint enabled is followed by the captured `0B 01` peer
-read before the session becomes writable; the snapshot publishes only each
-peer's connection state in device order. Names are dropped while decoding and
-the six address bytes stay internal for the peer commands. Diagnostics keep only
-the frame metadata of that response, never its payload, and mask the address of
-an outbound `0B 81`/`0B 82`/`0B 83` body. A forget is reported only after a fresh
-`0B 01` read confirms the remaining peer identities; an acknowledgement is not
-confirmation. Connect and disconnect use an opaque peer identity, decide no-ops
-and the two-connected limit from a fresh list, and confirm the same identity from
-another complete list within one four-second budget that includes transport
-sends. A new poll follows a complete response. An incomplete list that times
-out leaves peer reads unavailable until the link is reopened because list
-pages carry no request ID.
-
-For the reversible peer cycle, first read the `dualConnectionsPeers` flags, then
-pass the zero-based position of a disconnected test source explicitly:
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3062 --cycle-peers --peer-index 1
-```
-
-The scenario attempts the restore even if connect cannot be confirmed and prints
-the JSON report before returning a close or restore error. Success requires
-both action frames and their read-backs. `restored: true` needs a confirmed
-restore disconnect frame: if the restore pre-read already finds the source
-disconnected, no frame is sent, so the JSON reports `restored: false` with a
-`restoreError` and the command exits nonzero. If the source connected
-independently before the first frame, the scenario leaves it connected and reports
-`restored: null`. A failed pre-read keeps the last confirmed peer list, so its
-flags and identities stay published. A confirmed `0B 84` toggle drops the peer
-list, and enabling refreshes it when list reads are available.
-
-The Liberty 4 Pro accepts the same explicit peer cycle. For hardware acceptance,
-prepare exactly two remembered sources: the connected controller and the
-disconnected test source. Run a read-only scenario and continue only if
-`dualConnectionsPeers` is `[true, false]`. Use `--peer-index 1`. Do not connect that source
-manually during the cycle: the scenario itself must change and restore its flag. The
-virtual scenario starts with one connected peer and a disconnected peer at index 2:
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario --mock-scenario one-connected-peer --cycle-peers --peer-index 2
-```
-
-A successful A3954 cycle reports the selected peer as false → true → false and
-`restored: true`. As with the A3062, an unconfirmed change still triggers a
-disconnect-back attempt and the JSON is printed before a nonzero exit. Do not run
-another write cycle after a restore error until the original state is checked by
-a read-only scenario run or the Soundcore app.
-
-The A3028 and A3029 scenarios use the same driver and are discovered from their
-state response because no identity response is recorded for the family. Both
-report firmware 02.30, one device battery and normal mode from the reference
-state in [`core/data`](../core/data/README.md#a3028-and-a3029-state-reference).
-Add `--cycle-mode` to write the reference Normal → ANC Transport → Normal
-sequence, each confirmed by a new state response.
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3028
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3029
-```
-
-The C30i, AeroClip, V20i and C50i scenarios read the paired reference states in
-[`core/data`](../core/data/README.md#a3330-a3388-a3876-and-d1101-paired-state-references).
-They report both earbud batteries, the case battery where the model has one,
-the two firmware versions, the TWS side, the decoded equalizer and the
-model-specific flags: touch tone and low battery prompt for the C30i and
-AeroClip; lights, volume balance, voice prompt, auto power off and gaming mode
-for the V20i; LDAC, button controls and auto power off for the C50i. When the
-measured state enables multipoint, the session reads the conditional `0B 01`
-pages and the scenario reports the derived masked list as `dualConnectionsPeers`;
-a disabled flag starts no read. The session (exercised by the family parity
-tests) also writes the C30i call-button table (`04 87`), the touch-tone (`01
-83`), low battery prompt (`10 82`) and V20i voice prompt (`01 90`) flags, and
-the multipoint flag and peer actions, each confirmed by a fresh state response
-or a fresh complete peer list. Add
-`--cycle-mode` on the V20i to switch gaming mode and restore it, each result
-confirmed by a fresh state response. The other three have no writable mode in
-the scenario and report the state only. The virtual C30i also reports
-`tws.connected` as `null` when the measured TWS byte is outside the values the
-state parser accepts, so an unmeasured byte is not shown as a confirmed
-disconnection.
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3330
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3388
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3876 --cycle-mode
-cargo run --locked -p openscl4-cli -- scenario --mock-model D1101
-cargo run --locked -p openscl4-cli -- scenario --mock-scenario unknown-tws
-```
-
-The separate-identity TWS family (A3909, A3926, A3930, A3951) reads its state
-with `01 01` and its two firmware versions and serial with a separate `01 05`
-identity response. The state body has no serial, so the session selects the model
-from the identity response and keeps the firmware versions from it. The A3930 and
-A3951 also read the LDAC flag with `01 7F` before the state read; the confirmed
-snapshot reports the flag and the scenario prints it. The A3951 writes that flag
-with `01 FF`: the dedicated `01 7F` reply and a fresh `01 01` snapshot must both
-confirm it, and the write is read-only while the state reports one earbud. The
-A3951 also writes its touch-tone (`01 83`) and wearing-detection (`01 81`) flags
-and reports the side tone at body offset 81 read-only; enabling a disabled button
-sends the legacy `04 81` + `04 83` two-frame sequence as one command. The
-fixtures and their masking are recorded in
-[`core/data`](../core/data/README.md#separate-identity-tws-reference).
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3909
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3926
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3930
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3951
-```
-
-Add `--cycle-mode` for the A3930 (normal ↔ transparency) and the A3951 (normal ↔
-noise canceling); each result comes from a fresh state response. Add
-`--cycle-settings` for the A3951 to change and restore its touch tone, wearing
-detection, LDAC flag and one button action; each
-write is confirmed by a fresh state response and LDAC also by the targeted
-`01 7F` read. The acknowledgement-only `04 82` reset is never part of the cycle
-and needs the explicit `--reset-buttons` invocation. The A3909 and A3926 drivers
-do not register sound modes, so their
-scenarios are read-only. The family
-equalizer writes use the basic hear-id variant for the A3926 and the custom
-hear-id variant for the A3930 and A3951; both are gated on the TWS status, as in
-the legacy `*_tws` modules, and confirmed only when both state channels match.
-The A3909 session confirms a factory EQ preset by ID from a fresh state
-response. A custom eight-band curve queued as a quick preset uses the legacy
-`02 81 FE FE` body and returns `Accepted` on an attributable ACK. The known
-state format reports only the preset ID. The session tests cover both writes
-through virtual transport. [A3909 references](../core/data/README.md#separate-identity-tws-reference)
-
-The Space One and Space Q45 scenarios are also discovered from their state
-response because no identity response is recorded for the single-peer family.
-The A3035 reports firmware 06.87 and one 100% device battery, the A3040 reports
-firmware 02.34 and one 60% device battery, both from the reference state in
-[`core/data`](../core/data/README.md#a3035-and-a3040-state-reference). Both
-report noise canceling as the current mode. The A3040 reference enables
-multipoint, so its scenario also reads the fixed `0B 01` pages and reports the
-published connection flags as `dualConnectionsPeers`. Add `--cycle-mode` to
-write Normal and restore NoiseCanceling, each confirmed by a fresh state
-response.
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3035
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3040
-```
-
-The Q20i (A3004), Q11i (A3005) and Life 2 Neo (A3033) scenarios read the reference
-states in [`core/data`](../core/data/README.md#a3004-a3005-and-a3033-state-references).
-The Q20i reports firmware 00.26, one device battery at 80% and noise canceling;
-add `--cycle-mode` to switch it to normal and back. The Q11i reports firmware
-01.21, 80% and the dual-connections flag. The Life 2 Neo reports firmware 01.21,
-80% and the wearing-detection flag. Every write is confirmed by a fresh state
-response.
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3004
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3005
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3033
-```
-
-The A3936, A3952 and A3968 scenarios read the recorded legacy layouts from
-[`core/data`](../core/data/README.md#a3936-a3952-and-a3968-state-references):
-both earbud batteries, the charging case, both firmware versions, the ambient
-sound mode, TWS status, the ambient sound mode cycle, both equalizer curves, the
-auto power off value and, for A3936, gaming mode. It is discovered from the
-state response because no identity response is recorded for the family. Add
-`--cycle-mode` to change and restore a mode confirmed by a fresh state response:
-A3936 toggles gaming mode, A3952 and A3968 cycle the ambient sound mode.
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3936
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3952
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3968
-```
-
-The A3931 and A3935 scenarios use the shared Life Dot 2 NC driver and are selected
-by the separate `01 05` identity response, then read the shared `01 01` state.
-The identity response selects the public code by its serial and supplies the two
-firmware versions; the state itself carries neither. Both report the two earbud
-batteries and the ambient sound mode from the reference state in
-[`core/data`](../core/data/README.md#a3931-and-a3935-state-reference). Add
-`--cycle-mode` to write the reference Noise Canceling → Normal → Noise Canceling
-sequence, each confirmed by a new state response. The state's TWS flag gates the
-equalizer write, and both `02 83` channels must report the requested curve before
-the write is confirmed. The session also writes one button action (`04 81`, the
-changed TWS half confirmed by a read-back), the `01 83` touch-tone flag and the
-acknowledgement-only `04 82` reset, of which the reset is available only through
-the explicit `--reset-buttons` invocation. Enabling a button the state reports
-disabled sends the legacy two-frame sequence — `04 81` with the action, then
-`04 83` with the enabled flag — as one command, and a fresh read-back must
-report both. The reference state reports every button disabled; the legacy
-registration has no reversible one-command disable, so `--cycle-settings`
-reports that button as unavailable and leaves it unchanged.
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3931
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3935
-```
-
-Add `--cycle-settings` to change and restore the touch tone and one button
-action; each write is confirmed by a fresh state response, and the reference
-state's disabled buttons leave the button step reported as unavailable.
-
-The A3933 and A3939 scenarios use the shared Life Note 3 driver and are discovered
-from the serial in their `01 01` state. Both report the two earbud batteries, the
-case level, firmware and gaming mode from the reference state in
-[`core/data`](../core/data/README.md#a3933-and-a3939-state-reference). Add
-`--cycle-mode` to switch gaming mode and restore the original value; each result
-requires a fresh state response. The state's TWS flag gates the equalizer write,
-and both `02 81` channels must report the requested curve before the write is
-confirmed. The session also writes one button action (`04 81`), enabling a
-disabled button with the legacy `04 81` + `04 83` two-frame sequence as one
-command, the `01 83` touch-tone and `01 81` wearing-detection flags from the
-optional extra fields, and the `06 82` ambient sound mode cycle. The
-acknowledgement-only `04 82` reset remains available through the explicit
-`--reset-buttons` invocation, never the settings cycle. The 122-byte state
-without the extra fields refuses the flag writes before the frame but keeps the
-cycle writable.
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3933
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3939
-```
-
-Add `--cycle-settings` to change and restore the touch tone and one button
-action, each confirmed by a fresh state response.
-
-The A3027 (Life Q35) and A3030 (Life Tune Pro) scenarios share one driver and are
-also discovered from their state response because no identity response is
-recorded for the pair. Both report firmware 01.20, one device battery, normal
-mode and the wearing-detection flag from the synthetic reference state in
-[`core/data`](../core/data/README.md#a3027-and-a3030-state-reference). Add
-`--cycle-mode` to write the Normal → Noise Canceling → Normal sequence, each
-confirmed by a new state response.
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3027
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3030
-```
-
-The A3031 (Vortex) scenario reads its firmware versions and serial with the separate
-`01 05` identity command and then reads `01 01` for the TWS status, both earbud
-batteries, equalizer, sound modes, the leading earbud, the touch tone and auto
-power off. The equalizer stays unavailable while TWS reports a disconnected
-earbud. Add `--cycle-mode` to write and restore the ambient mode; each result
-comes from a fresh state response. Add `--cycle-settings` to write and restore
-the touch tone; the reference driver registered no button setting, so the scenario does
-not offer button actions or the reset. The identity comes from
-[`core/data`](../core/data/README.md#a3031-identity-and-state).
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3031
-```
-
-The Sleep A30 scenario reads a captured D1301 sleep state: both earbud batteries,
-both firmware versions, the listening mode, the noise canceling flag and the
-post-sleep audio action in
-[`core/data`](../core/data/README.md#d1301-sleep-states). Add `--cycle-mode` to
-switch the post-sleep audio action and restore it; each result comes from a fresh
-state response.
-
-The modular session also reads the auto-stop timer (`15 03`) and the alarm list
-(`14 01`) as separate typed operations, writes the timer with the timer body of
-`15 85`, and rewrites alarms with `14 81`/`14 82`, confirming each write with a
-fresh targeted read. An alarm list beyond the five-record limit or with ids that
-are not sequential is rejected with a typed error instead of being published or
-rewritten. See
-[`d1301_sleep.rs`](../core/crates/session/tests/d1301_sleep.rs).
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario --mock-model D1301
-```
-
-The P31i and R60i NC share the D1202 family codec. Both state serials
-carry the same four-digit model number `1202`. On every connection the session
-combines a fresh probe with the [service UUID reported by the open link](architecture/overview.md#identifying-d1202-and-d1202c).
-Only the two recorded UUIDs distinguish these models. An absent or unknown UUID
-leaves the family ambiguous and the session read-only.
-Both fixtures report two earbud batteries, the charging case, both firmware
-versions, the noise-canceling mode, spatial audio and auto power off. The
-equalizer is available only while the state confirms that both earbuds are
-connected (`Some(true)`); a disconnected or unrecognized TWS status keeps it
-unavailable, and a write is confirmed only when a fresh state reports the
-requested curve on both channel blocks. Disabling spatial audio follows the
-legacy equalizer reset and preserves the reported HearID fields, while a disable
-that also changes the mode is rejected as a typed error because the legacy path
-needs two separate writes. Add `--cycle-mode` to write the Normal → ANC →
-Normal sequence, each confirmed by a fresh state response. The scenario JSON also
-reports the multipoint flag, the masked peer list, LDAC, touch tone, the low
-battery prompt and the high-volume limiter. The peer list carries only each
-peer's connection state in device order; a position is the opaque identifier,
-and addresses and names are never published. LDAC is confirmed by the dedicated
-`01 7f` read and the `01 01` snapshot must agree; the limiter is written as two
-separate session commands (`20 82` then `20 81`), each confirmed by a fresh state
-read. The settings cycle restores only the ten reversible settings; it never resets buttons. To request an irreversible reset, use the separate `--reset-buttons` flag.
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario --mock-model D1202
-cargo run --locked -p openscl4-cli -- scenario --mock-model D1202C
-```
-
-The P20i scenario reports both earbud batteries, firmware versions, gaming mode and
-the settings that the acceptance run compares across sessions: `twsStatus`
-(`connected` and `host`), `equalizer` (`presetId` and `bands`), `touchTone` and
-both TWS halves of every button entry in `buttonActions`. Add `--cycle-mode` to
-switch gaming mode and restore its original value. Each result requires a fresh
-state response.
-Add `--cycle-settings` to switch and restore the equalizer preset when TWS
-permits it, the host earbud's single-press action and the touch tone. The scenario
-checks that it can write back the reported preset and curve before changing
-settings. With one earbud it skips the EQ step and targets the host's independent
-action in the disconnected TWS half. An unknown host leaves the gesture step
-unavailable, and the session refuses a one-earbud gesture whose fresh state
-reports a different host.
-The gesture change and restore both require the original TWS state in the
-fresh read. If a change fails, the scenario attempts restoration, prints both
-outcomes and stops before the next setting.
-Use `--reset-buttons` in a separate invocation after explicitly agreeing to reset
-gestures to device defaults. The flag is available for every model that registers
-the reset action. `--cycle-settings` never performs the irreversible reset.
-The JSON reports `resetButtons.result` as `Accepted` after the device ACK.
-If the reset may have reached the device without confirmation, the report
-shows `Unconfirmed` and the cause in `resetButtons.error`. The process exits
-with code 1 without repeating the reset. Both outcomes remain available even
-if closing the link fails.
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3949
-```
-
-The A3944, A3945, A3948 and A3959 scenarios are discovered from their state
-responses because no identity response is recorded for the family. The A3944,
-A3945 and A3948 states report both earbud batteries, the two firmware versions
-and the equalizer curve; A3945 also reports its case battery and two separate
-equalizer channels, of which the scenario exposes the first while both confirm a
-write. The A3959 state reports the two batteries on a ten-step scale, the sound
-mode, auto power off, the equalizer curve and the gaming-mode flag. The flag
-exists only when both firmware versions are at least 01.60, so `--cycle-mode`
-switches gaming mode for A3959 above the boundary and falls back to the
-ambient-mode cycle below it. A3945 cycles its gaming mode, and A3944 and A3948
-reject `--cycle-mode` because their layouts carry no sound or gaming mode. The
-session keeps the button actions, the ACK-confirmed button reset and the touch
-tone of A3945, A3948 and A3959 available in its API; the A3945 button
-registration is the enabled-flag variant, so enabling a disabled button sends
-`04 81` and then `04 83` as one command confirmed by a fresh read-back, while a
-one-command disable is refused because the legacy registration disables only
-through the paired side. Its wearing-detection flag is written with `01 81` and
-confirmed by a state read.
-The A3944 and A3948 button registrations set `ignore_enabled_flag`, so their
-writes are admitted and confirmed by the action nibble alone; a button whose
-changed half reports the `0xF` disabled action is refused before the frame.
-The session also writes the five single-command sound-mode sub-fields of A3959
-and refuses a change that needs the ordered legacy migration with a typed error
-naming the missing step.
-The virtual states and the golden write frames are described in
-[`core/data`](../core/data/README.md#a3944-a3945-a3948-and-a3959-state-reference).
-
-The Liberty 4 (A3953) and Liberty 5 (A3957) scenarios use masked legacy captures.
-`--cycle-settings` changes and restores twelve model-specific settings per model,
-including the common flags, LDAC, gestures and multipoint; A3953 also cycles
-spatial audio and press sensitivity, while A3957 cycles touch tone, sound-leak
-compensation and both volume-limit fields. `--mock-scenario multipoint
---cycle-peers --peer-index 2` connects and disconnects one explicitly selected
-synthetic peer and verifies its restoration from fresh complete lists. The reset
-operation is `Accepted` only after its acknowledgement, not `Applied`, and is
-performed only by the explicit `--reset-buttons` invocation, never by
-`--cycle-settings`. The A3957 session also supports ordered seven-byte `06 81`
-submode writes. Each write step requires an ACK, and the final writable controls
-must match a fresh read-back. If the requested controls already match, the
-pre-read confirms them without a write. The wind detector can change
-independently, while a control byte outside its documented range refuses the
-migration before any frame instead of being replaced by a default.
-
-The gesture cycle uses the TWS half selected by the initial state for both
-writes. If TWS changes before restoration, the scenario reports `restoreError`
-and leaves the other half untouched. Only the `multipoint` mock scenario
-accepts an explicit `--mock-model`.
-
-`--cycle-mode` switches and restores the A3953 ambient mode or A3957 gaming mode.
-Both models preserve the existing EQ/HearID behavior: an equalizer write requires
-both stereo channels in the read-back and is unavailable while the earbuds are
-not paired. A3953 spatial-audio and press-sensitivity writes retain their fresh
-state confirmation. These are virtual-transport and independent replay checks;
-neither model has passed physical hardware acceptance.
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3944
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3945
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3948
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3953
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3957
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3959
-```
-
-An unrecognized identity or a registered model with an incompatible state
-switch the scenario to a read-only result. An identity naming no registered model
-sends only the verified identity read; a registered model with an incompatible
-state uses the verified identity and state reads. Settings writes and
-`--cycle-mode` are rejected before reaching the transport, and the JSON reports
-safe metadata without raw identifiers.
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario --mock-scenario unknown-identity
-cargo run --locked -p openscl4-cli -- scenario --mock-scenario incompatible-state
-```
-
-The Motion+ scenario reads the A3116 state from frames without a trailing checksum.
-The session first tries the checksummed framing and retries the same connection
-without a checksum when the measured state does not arrive. The JSON reports the
-charging flag, device battery, firmware 38.39, volume, nine-band equalizer,
-auto power off and the targeted voice prompt flag from the reference in
-[`core/data`](../core/data/README.md#a3116-state-and-voice-prompt-reference).
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3116
-```
-
-On Windows and Linux, select a connected Liberty 4 Pro by its name in Bluetooth settings to run the same scenario over RFCOMM. Linux uses BlueZ on the system D-Bus.
-
-```sh
-cargo run --locked -p openscl4-cli -- scenario --bluetooth "soundcore Liberty 4 Pro"
-```
-
-Start with the read-only run. Add `--cycle-mode` to test the writes once the read-only run succeeds.
-Add `--cycle-settings` to exercise the transferred Liberty 4 Pro settings and restore them; it writes each setting and confirms the result from a fresh state response.
-A hardware run uses a separate connection to the device. Close any other app that holds a Soundcore control connection before starting it.
-
-The Linux CI job also uploads `openscl4-cli-a3954-scenario-linux-x86_64`, built on Ubuntu 24.04. Extract its archive and run `./openscl4-cli scenario --bluetooth "soundcore Liberty 4 Pro"`. Add `--cycle-mode` for the write check.
+- `--cycle-mode` and `--cycle-settings` try to restore the starting values. Check the fresh read after each command, including restoration. A lost connection can leave the setting changed. Reconnect and read the state before deciding what to do next. Never replay an interrupted write automatically.
+- `--cycle-peers` needs the zero-based `--peer-index` of a disconnected entry from `dualConnectionsPeers`. Look up the index on the actual device. A virtual example's index applies only to its fixture. Confirm connectivity from a fresh list at each step. `peerCycle.restored` is `true` only after a confirmed disconnect. A failed or skipped restore is `false`, even if the peer has disconnected itself. A peer that connected itself before the connect frame leaves the result `null`. Inspect `connectError`, `restoreError` and the exit code.
+- `--reset-buttons` is an explicit, irreversible reset to device defaults. Only an acknowledgement is available. Exclude it from a routine cycle.
 
 ### CLI settings contract
 
-`openscl4 device` reads and writes one saved device through the modular session. The saved sqlite record provides the model, the address and whether the device is a demonstration device; the connection, the confirmed state and every write come from `SessionHandle`, the same session the scenario command uses. A demonstration device is served by that model's virtual responder, so the whole flow runs headless on Windows and Linux.
+`device` opens a saved record. To exercise registration and ordered operations without Bluetooth, point `OPENSCL4_DATABASE_PATH` at a new temporary file before running the following example. The device record uses the catalog model name while `scenario` takes a short model code.
 
 ```sh
-cargo run --locked -p openscl4-cli -- paired-devices add --mac-address 00:00:00:00:00:00 --model SoundcoreA3954 --demo
-cargo run --locked -p openscl4-cli -- device --mac-address 00:00:00:00:00:00 list-settings --json
-cargo run --locked -p openscl4-cli -- device --mac-address 00:00:00:00:00:00 setting \
+cargo run --locked -p openscl4-cli --bin openscl4-cli -- paired-devices add --mac-address 00:00:00:00:00:00 --model SoundcoreA3954 --demo
+cargo run --locked -p openscl4-cli --bin openscl4-cli -- device --mac-address 00:00:00:00:00:00 list-settings --json
+cargo run --locked -p openscl4-cli --bin openscl4-cli -- device --mac-address 00:00:00:00:00:00 setting \
   --set wearingDetection=true --get wearingDetection \
   --set wearingDetection=false --get wearingDetection
 ```
 
-- `list-settings --json` keeps the category and setting envelope: a `categoryId` and, per setting, a `settingId` with its `type` and `setting` parameters. `--no-categories` and `--no-extended-info` keep their shapes. A setting is listed only while the confirmed state reports it and the session exposes a command for it, so the list follows the measured device instead of a cached client copy. A TWS state that does not permit a write (for example an equalizer with one earbud disconnected) removes that setting.
-- `setting --json` keeps the array of `{settingId, value: {type, value}}` entries. Write results go to stderr, so stdout remains valid JSON. Text mode keeps the outcome lines followed by the value table.
-- `ambientSoundMode` on the A3954 keeps the legacy remembered strength: a mode change restores the strength the confirmed state reported for the target mode (noise canceling at slider position 7-11, transparency at 1-5, normal at 6), so selecting the reported mode again keeps its position and a noise-canceling -> normal -> noise-canceling cycle returns to the original position. The strengths are remembered for one invocation from confirmed snapshots only, so an unconfirmed write never replaces them, and a mode the run has not seen yet starts at the legacy minimum (noise canceling position 7, transparency position 5). The same strength is what `manualNoiseCanceling` and `manualTransparency` expose: each is listed only while its mode is the confirmed one, uses the legacy 1-5 range (`position - 6` for noise canceling, `6 - position` for transparency) and is written as the matching slider position of the current mode. The fresh pre-read must still report that mode, or the session refuses the write before sending the slider command. The run takes the session's last confirmed snapshot after each write, including a mismatching read-back or a fresh pre-read before link loss.
-- Exit code 0 means every requested write applied and every read succeeded; a failed operation exits 1. An unsupported setting is refused before any frame and reported as unsupported, and the refusal stops the following operations so no later write is sent, like the former command layer. The CLI reports a refusal at admission or fresh pre-read as rejected before transmission. On A3909, a timed-out acknowledgement for a custom EQ curve leaves that write unconfirmed. The CLI reports a subsequent custom EQ write blocked by acknowledgement ambiguity as rejected before transmission. A write the device did not confirm carries the session's typed error, including `Unconfirmed` after a link is lost between the write and its read-back. A write that only the device acknowledgement confirms (an A3909 custom curve, a button reset) is reported as `accepted (acknowledged)` and never echoes a value the state does not report; `Applied` always means a fresh read-back matched the request.
-- Against the former contract examples the envelope, option codes, value types, table columns and exit codes are unchanged. The content now comes from the confirmed session state. Factory equalizer presets of every model whose legacy registration names a table (the shared twenty-two-entry table and its type-2 variant, the per-model tables, the Motion+ six-entry table with its `0x0f` custom marker and whole-decibel `-6` to `6` curve, and the A3949/A3909 tables), per-button actions for the layouts the session exposes, the D1301 alarm and auto-stop timer entries, and local equalizer profiles with their import/export keep their legacy setting ids. The restored surface also includes the A3035/A3040/A3062 `doublePress` action, the A3330 call-button ids (`leftDoublePressDuringCall`, `rightDoublePressDuringCall`, `leftLongPressDuringCall`, `rightLongPressDuringCall`), the A3936/A3952/A3968 per-button ids, the A3876 colorful-light ids (`lightsEnabled`, `lightsBrightness`, `autoLightsOffMinutes`, `lightsColor`, `lightsMode`), the A3959 sound-mode automation (`noiseCancelingMode` with the legacy `Manual`/`Adaptive`/`MultiScene` names, `multiSceneNoiseCanceling` with `Transport`/`Outdoor`/`Indoor`) and its ANC fields (`manualNoiseCanceling` from 1 to 5, `windNoiseSuppression`, the read-only `windNoiseDetected`, the read-only `adaptiveNoiseCanceling` information `{n}/5` and `adaptiveNoiseCancelingSensitivityLevel` from 0 to 10). This revision adds the A3954 manual strengths (`manualNoiseCanceling` and `manualTransparency`), the D1301 sleep prompts (`autoPowerOffPrompt`, `listeningModePrompt`, `noiseCancelingPrompt`, `incomingCallsDuringBluetoothMode`) and the decoded extended sound-mode sub-modes of the A3947 and A3955 (`noiseCancelingMode`, `transparencyMode`, the A3947 `transportationMode` and `environmentDetection`, the A3955 `multiSceneNoiseCanceling`, and their read-only `adaptiveNoiseCanceling` - the A3947 keeps the `{n}/5` form and the A3955 reports the legacy `Weak`/`Moderate`/`Strong` names).
-- D1301 exposes `autoSwitchOnceAsleep` as one setting with `KeepAudio`, `PauseAudio` and `PlayLocalAudio`. The two enabled choices confirm the enable flag before changing the post-sleep action. `KeepAudio` disables the feature and retains the action. Selecting the current value still requires a fresh read on a live session. If the confirmed flag changed and the action fails, the CLI reports partial application, the last confirmed choice and the failure of the action. A confirmed alarm list with five records no longer offers `createAlarm` (the shared catalog returns no row and the CLI refuses the write before a frame); an unrecognized timer enable byte exposes neither `autoStopTimer` nor `autoStopTimerDuration`.
-- The D1301 alarm repeat days are a multi-select in the shared catalog. `openscl4 device --set alarm1Repeat=Sunday,Monday` writes them through `SetAlarm`. Desktop shows the confirmed days as an information row because its settings model has no multi-select control. See `desktop/src/bindings/app_settings.rs` and `lib/src/client/catalog.rs`.
-- A3957 and A3936/A3952/A3968 expose the confirmed ANC mode, manual strength, transparency sub-mode and wind suppression. The A3957 keeps a 1-5 strength range and the `Plane`/`Car` transportation choices. If the device reports `Adaptive`, the catalog shows it as the current ANC mode with `Manual` and `Transportation` available for writes. The dual-battery models use the `Weak`/`Moderate`/`Strong` selector and report the adaptive level as `LowNoise`/`MediumNoise`/`HighNoise`. Wind detection is read-only where the legacy driver exposes it.
-- The remaining unexposed ids are refused as unsupported, and each has a concrete limitation. No session command or readable field exists for `customNoiseCanceling` (the A3951 separate-identity block is kept raw), and the protocol-debug `stateUpdatePacket`/`sendPacket` (raw-frame actions, unexposed by decision). The A3954 `airplaneMode`/`windNoiseSuppression` controls and the A3954/D1202/D1202C read-only `windNoiseDetected` row are published from the confirmed state: `SetAirplaneMode` and the extended sub-mode path confirm the writes, and the D1202/A3954 detection bits are decoded rather than assumed. Read-only information whose field a model does not report: the `adaptiveNoiseCanceling` level on the A3040 (its legacy registration decodes the byte but publishes no information entry; the A3035/A3062 and the D1202 family report it), `hostDevice`/`twsStatus` on a model whose state or legacy registration does not carry them, `isCharging` on a pair that reports the per-earbud flags (`isChargingLeft`/`isChargingRight`) instead of one battery flag, and the shared information ids whose measured or reference state reports no confirmed value (the battery levels where a side is absent, the A3931/A3935 per-button ids and the A3035/A3040/A3062/A3330/A3388/D1101 flag ids whose reference state reports no confirmed value; the D1301 flags are reported and writable). The custom-curve write stays unavailable where the legacy registration has no custom marker (the A3949; its curve stays readable and local profile import/export keeps working). The A3951 sub-mode selects stay unexposed: its separate-identity block echoes the values but its legacy registration has no selection command, so the catalog cannot confirm a write. The managed sound-mode blocks of the A3035/A3040/A3062 (packed controls) and the D1202/D1202C family (seven-byte block) are decoded as writable settings: the manual and adaptive noise-canceling levels, the transparency strength, the noise-canceling and transparency sub-modes, the multi-scene choice, wind suppression, the D1202 real-time adaptive flag and its spatial-audio mode are published by the shared catalog and written with the state's own `06 81` control frame. Reserved identifiers stay unexposed by decision: `serialNumber`, `caseSerialNumber`, the per-earbud `batteryLevel`/`isCharging` of the split-battery models, and `dualConnectionsDevices`, because the peer list publishes Bluetooth addresses.
-- Saved equalizer profiles are keyed by the confirmed model mapped to its legacy storage code, not by the saved record: a discovered D1202C service UUID over a saved D1202 record reads and writes the D1202C profiles and cannot see the D1202 ones. Only the commands that show or change profiles open the storage, so an unreadable profile row cannot break an unrelated command such as `--get ambientSoundMode`; a profile command reports the typed load error, and the session is still closed. Old saved curves of six or ten bands are normalized the way the legacy handler did it, truncated to the visible bands or padded with zeros, so both apply and match back to their profile name.
-- The session and its transport are closed on every path, including read-only, failed and profile-storage failures. A new invocation opens a new connection and starts from a fresh confirmed read; a write interrupted by a disconnect is never replayed.
-- Only the model and firmware are published. Serial numbers and Bluetooth addresses have no catalog entry, so they are refused like any other unsupported setting.
-- `cargo test --locked -p openscl4-cli --test device` covers the virtual A3954 write and restore, the factory-preset and acknowledgement results, every model whose legacy registration names a factory table (the table list, the applied preset and its read-back, and the typed unconfirmed result where the responder does not apply the curve), the Motion+ preset and whole-decibel custom curve, the A3959 ANC sub-fields and sound-mode automation (including the read-only `adaptiveNoiseCanceling` refusal before any frame), the A3954 manual mode strengths, the D1301 prompt flags, the A3955 read-only adaptive information, the A3116 interval table, the D1301 alarm and timer commands, the saved-profile and import/export contract, the legacy six- and ten-band profile normalization, the corrupt-profile-row isolation, the A3035 double-press and A3330 call-button actions, the A3876 colorful lights, the dual-battery button ids, the unavailable-setting stop, the family setting differences (including the alarm ids being listed only for the model whose session reads the alarm list), the contract envelopes and the typed write results (including a lost link through the executor tests). The executor tests record the outbound frames and the received acknowledgements, so a refused setting cannot silently send the following write and a read-only refusal is distinguishable from a missing acknowledgement. They cover the A3954 same-mode re-selection, the remembered strengths across a full mode cycle (the legacy minima on a first transition), and the corrected unconfirmed-write regression on one connection: the device acknowledges the write, its fresh read-back reports a different mode and position, the run keeps that published snapshot, and the following real mode change restores the remembered strength from it (confirmed 10 -> failed write reporting 8 -> next selection uses 8). The executor also checks A3954 mode changes before a strength write, link loss after a fresh pre-read, the D1301 sleep-audio choices and partial failure, and the A3957 and dual-battery sub-mode values through the virtual transport. The catalog tests assert the legacy values of the extended A3947/A3955 sub-modes and the manual and prompt settings. The handler tests assert that an unrelated command never reads the profile storage and that a profile failure still closes the session.
+- `list-settings --json` groups settings by `categoryId`. Each entry has a `settingId` and `type`, plus `setting` parameters when applicable. Preserve the `--no-categories` and `--no-extended-info` forms. A newly connected device can report different settings.
+- `setting --json` returns an array of `{settingId, value: {type, value}}` entries. Write results go to stderr. Keep stdout machine-readable. Exit code 0 means every requested operation succeeded. A failed operation exits 1. Reject unsupported settings before transmission and stop subsequent writes.
+- On A3954, `ambientSoundMode` restores the last confirmed strength of the selected mode. Transparency occupies positions 1–5, normal 6 and noise cancellation 7–11. A write that fails confirmation can still publish a new measured position. Use that position on the next change.
+- On D1301, `autoSwitchOnceAsleep` confirms the enable flag before changing the post-sleep action. Report a partial change if the second step fails. `KeepAudio` disables the feature and retains the action. The CLI accepts `--set alarm1Repeat=Sunday,Monday` in `device … setting`. Desktop displays the confirmed days as information.
+- Key saved equalizer profiles by the confirmed model, including a D1202C discovered through a saved D1202 record. Load profiles only for profile operations. A damaged profile must leave unrelated settings usable. Close the session and transport on all exits.
+
+Run `cargo test --locked -p openscl4-cli --test device` for the [model, JSON and failure cases](../cli/tests/device.rs).
+
+#### Catalog exceptions
+
+The [parity matrices](architecture/parity.md) use the following decisions as evidence. Keep the matching matrix entries up to date if a decision changes.
+
+- CLI identification fields are restricted. Only the model and firmware are published. Raw serial numbers and Bluetooth addresses have no settings entry.
+- Keep `dualConnectionsDevices` out of the public settings catalog because the peer list publishes Bluetooth addresses. Use the dedicated peer operations for connection management.
+- Desktop device cards follow the same privacy policy, with no address, serial or Bluetooth name on a card.
+- A3955 `immersiveExperience` is acknowledgement-only with no readable state. Present it as an action. A3031 and A3951 side tone is read-only.
+- The A3951 sub-mode selects stay unexposed. The separate identity block echoes values but supplies no selection command. Raw protocol frames are not decoded as user settings.
+
+#### Local data
+
+The CLI stores saved devices, equalizer profiles and quick presets in `<config>/openscl4/cli/database.sqlite`. Desktop has its own data directory. The CLI does not auto-import an earlier installation. To migrate deliberately, select an unused destination with `OPENSCL4_DATABASE_PATH` and pass the source file to the public command.
+
+```sh
+openscl4 import-database /path/to/old/database.sqlite
+```
+
+The import takes a SQLite snapshot including committed WAL changes, then validates the schema and records before publishing the database. It leaves the source untouched and refuses to replace an existing destination. An interrupted import before publication cannot activate a partial database.
 
 ## Desktop translations
 
-The window's translatable text is the `@tr("…")` sources under `desktop/ui/`; the gettext documents in `desktop/translations/<language>/LC_MESSAGES/openscl4-desktop.po` translate them, and `cargo test -p openscl4-desktop --test translations` checks the result. Which languages a string needs is decided by the file it came from:
+Translate `@tr("…")` sources in `desktop/ui/` through `desktop/translations/<language>/LC_MESSAGES/openscl4-desktop.po`. Static text needs a non-empty translation in every language. For model terms from `messages.slint` and `components/localized.slint`, Russian is required and other languages can fall back to English. A string also used by a static component follows the stricter rule.
 
-- static window text (pages, components, `strings.slint`, the tray) needs a non-empty translation in every language directory;
-- the message catalog `desktop/ui/messages.slint` and the localization global `desktop/ui/components/localized.slint`, which carry the phrases and setting names the device model supplies (#317, #318), need only the Russian translation until both catalogs reach parity; the other languages fall back to the English source. A string that static text uses as well keeps the stricter rule.
-
-Every entry present in a `.po` document is also checked for the source's placeholders and line breaks, the operating systems it names, its number of non-empty plural forms against the document's `Plural-Forms` header, and whether the window still uses it. A model-sourced catalog file is added to `CATALOG_FILES` in the test so its strings follow the Russian-only rule.
+Run `cargo test --locked -p openscl4-desktop --test translations`. [The test](../desktop/tests/translations.rs) checks placeholders, line breaks, operating system names, plural forms and obsolete entries. Register a new model-sourced file in `CATALOG_FILES`.
 
 ## Library translations
 
-The library's messages are the `fl!` identifiers and the `#[translate]` variants, translated in `lib/i18n/<language>/openscl4-lib.ftl`. Fluent falls back to the `en` message when a language lacks one, so an incomplete catalog is invisible at runtime; `cargo test -p openscl4-lib --test i18n` makes the state of the catalogs explicit.
+Translate `fl!` identifiers and `#[translate]` variants in `lib/i18n/<language>/openscl4-lib.ftl`. Fluent falls back to English. Run `cargo test --locked -p openscl4-lib --test i18n` to detect gaps that fallback can hide.
 
-- **Completeness.** Every language defines no message `en` does not, and misses exactly the recorded number of messages in the test's `KNOWN_MISSING` table. The dedup plan's Ф5 names the largest gaps (`pl` translates 2 of the 303 `en` messages, `bn` 8, `fr` 33); the table pins the measured number for every language, so a new message without translations, a dropped translation or an extra identifier fails, and a closed gap fails until the number is lowered in the same change — the table never keeps room for a future gap. On `682dde797` the gaps are `pl` 301, `bn` 295, `fr` 270, `arz` 227, `ja` 180, `de` 167, `it` 136, `he` 124, `uk` 104, `ko` 69, `id` 68, `tr` 62, `pt-BR` 45, `es` 23 and `ru` 4 missing of 303. The Russian catalog currently misses 2 of 310 messages.
-- **Russian dictionary parity.** The library's `ru` dictionary and the window's `ru` gettext catalog both translate the model-supplied setting names. Every concept whose English text the two catalogs share (an `en` Fluent value that is also a `.po` `msgid`) must read the same in Russian; the five recorded divergences (`Podcast`, `Charging`, `Fixed`, `Breathing`, `Flash`) are listed in `KNOWN_DIFFERENT_WORDING`, and an exception whose divergence disappeared is reported as stale. On `682dde797` the catalogs shared 151 concepts; wave 1 added the two per-earbud charging labels (`Is Charging (Left)`/`Is Charging (Right)`) to both, so the test pinned 153. #427 added the three limiter refresh-rate labels (`Every reading`, `Every 10 seconds`, `Every minute`) to both dictionaries, so the test pinned 156. #542 added the three case-language option labels, bringing the count to 159. The plan set a floor of 103, and losing or adding a shared concept updates the number. The rule compares plain sentences: a shared concept with a placeholder or a plural gettext source is reported instead of compared, while the window catalog's own placeholders and plural forms stay covered by the desktop translations test above.
+- Keep [the measured gaps](../lib/tests/i18n.rs) in `KNOWN_MISSING` in sync when closing them. Each identifier needs an English source.
+- Match the Russian wording for shared English concepts in Fluent and gettext. Update the shared concept count when adding a term and remove resolved exceptions from `KNOWN_DIFFERENT_WORDING`. Check placeholders and plurals separately.
 
 ## Desktop UI kit
 
-`desktop/ui/UI_KIT.md` is the normative contract for the Slint window: the theme tokens, the shared components, the
-state each control declares to assistive technology, the responsive and content-scale rules, the three localization
-sources, and the pages and dialogs the release window has. `desktop/ui/GUIDE.md` is the implementation procedure,
-`desktop/ui/SOURCE.md` records what was adapted from the SoundcoreNext donor and what did not cross, and
-`.agents/skills/use-openscl4-ui-kit/SKILL.md` is the agent workflow for a UI change. [UI kit contract](../desktop/ui/UI_KIT.md) · [Implementation guide](../desktop/ui/GUIDE.md) · [Source record](../desktop/ui/SOURCE.md) · [Agent skill](../.agents/skills/use-openscl4-ui-kit/SKILL.md)
+Use the [UI kit contract](../desktop/ui/UI_KIT.md) to choose theme tokens, responsive layout, accessibility state and shared controls. Follow the [implementation guide](../desktop/ui/GUIDE.md) and [agent workflow](../.agents/skills/use-openscl4-ui-kit/SKILL.md). Preserve [the source record](../desktop/ui/SOURCE.md) for inherited components.
+
+Select Windows or Linux wording for system settings and pairing through `AppState.linux`. Open the corresponding pages through [the platform settings handler](../desktop/src/system_settings.rs). Check both paths when changing system actions.
+
+For a debug build on Windows, run `./scripts/desktop-app-check.ps1 -Language en -WindowLayout` from PowerShell and repeat in Russian with `-Language ru`. Use `-SettingsOnly` to focus on Settings and the sidebar. Run `-FocusOnly` or `-TrayOnly` separately. Keep the pointer guard enabled. If it interrupts automation, report which checks remain pending.
 
 ## Checks
 
 ### Client isolation
 
-Run `bash scripts/check-modular-clients.sh` from the repository root on Linux. The `test-modular-clients` job uses the same command. It exports the complete **HEAD** into a temporary directory and fails if retired driver paths have returned. Commit changes before testing them. The original checkout stays intact. The script needs Git, Bash, tar, Python 3.11 or newer and the Desktop build prerequisites and D-Bus in [test.yml](../.github/workflows/test.yml).
+Run `bash scripts/check-modular-clients.sh` from the repository root on Linux. It exports the committed **HEAD** into a temporary directory, so commit the changes being checked first. It needs Git, Bash, tar, Python 3.11 or newer, Desktop build dependencies and D-Bus. See [the test workflow](../.github/workflows/test.yml).
 
-The check inspects the library, CLI, Desktop and Android dependency graphs separately. A temporary CLI crate uses the pinned Rust toolchain. It must pass without dependencies, then reject three aliased dependencies by their real names. The probe covers a retired helper, the former library package and a graphical backend. A Cargo error fails the check. It runs the boundary scanner, strict Android parity, surface checks and the script suite including provenance. It then tests Desktop in a private D-Bus session, the library and standalone CLI including virtual settings JSON, and compares `list-models --json` with the README. No Bluetooth device or emulator is required.
+The check verifies client boundaries, parity, fixture provenance and the source archive. It runs Desktop tests on a private D-Bus session, checks CLI settings on a virtual device and compares the model catalog with the README. It needs no hardware or emulator.
 
-The [accepted pre-removal revision](https://github.com/SckraT/OpenSCL4/issues/278#issuecomment-8169048203) preserves the old protocol sources and their last comparison with the Android demo catalog. The shared catalog, settings, preset rules, discovery, translations, 1.x migration and storage remain in `openscl4-lib`.
-
-Cargo unifies features across selected packages. Check the library, CLI and Desktop separately from Android, even with `--no-default-features`:
+Cargo unifies features across selected packages. Inspect the library, CLI, Desktop and Android graphs separately when changing a dependency. The boundary check includes a negative probe for disallowed dependencies under aliases.
 
 ```sh
 cargo test --locked -p openscl4-lib --no-default-features
-cargo test --locked -p openscl4-cli
-cargo tree --locked -p openscl4-cli -e features -i openscl4-lib
-cargo tree --locked -p openscl4-desktop -e features -i openscl4-lib
-cargo tree --locked -p openscl4-android -e features -i openscl4-lib
-cargo test --locked -p openscl4-lib --all-features
+cargo check --locked -p openscl4-lib --all-targets --all-features
+python3 scripts/check_cargo_boundaries.py
+python3 scripts/legacy_boundary_check.py --check
 ```
-
-Run `python -B scripts/check_cargo_boundaries.py` for the Cargo graphs and negative probe. Run `python -B scripts/legacy_boundary_check.py --check` to scan sources and manifests, including any reintroduced `legacy-protocol` feature. Historical paths in fixture provenance remain valid evidence. Run the full Linux check on the committed revision to verify the source archive, tests and CLI output together.
 
 ### Release clients
 
-With the relevant host prerequisites installed, the current Rust-client suite is:
+With the relevant host dependencies installed, run the following from the repository root. On Windows, use `python` for `python3`. On Linux, run Desktop tests under `dbus-run-session` to exercise single-instance behavior.
 
 ```sh
 cargo test --locked -p openscl4-lib -p openscl4-desktop -p openscl4-android
+cargo test --locked -p openscl4-cli
 cargo clippy --locked -p openscl4-lib -p openscl4-desktop -p openscl4-android --all-targets -- -D warnings
 cargo fmt --all --check
 python3 -m unittest discover -s scripts/tests -v
-python3 scripts/model_parity_surfaces.py --report
-python3 scripts/model_parity_android.py --report
+python3 scripts/model_parity_surfaces.py --check
+python3 scripts/model_parity_android.py --check --strict
 ```
 
-The model parity surface gate prints the current gaps and readiness with `--report`; `--check` is the gate policy command and exits 1 until the matrix is green. [Parity surface gate](dedup-parity-gate.md)
-
-The Android inventory is a separate matrix and gate. `python3 scripts/model_parity_android.py --report` prints the 40 models, 160 model rows, 34 application rows, 1131 covered capabilities, 87 shared-surface capability gaps (87 open at A0) and the strict blocking count; `--check` is the A0 completeness gate where tracked gaps with a declared ticket are allowed, and `--check --strict` is the A6 gate from #431 that blocks every gap and every open `capabilityGap` and accepts only `verified` or owner-approved `exception` rows and `resolved` capability gaps with evidence. The Desktop/CLI matrix and its 3403-row denominator are unchanged. [Android parity inventory](model-parity-android.md)
-
-For modular core, transport, protocol fixture and CLI scenario changes, follow the core checks on Windows and Linux. For device writes and vendored skills, use the repository review rules. [Core and scenario checks](../.agents/skills/openscl4-checks/SKILL.md#2-full-core-and-scenario-gate) · [Review standards](agents/review-standards.md)
-
-The lint workflow runs the Python checks for documentation, protocol fixtures, workflow rules and release tooling. The release workflow also runs them before packaging. The Linux test workflow runs the Rust, CLI scenario and CLI settings-command suites.
-
-Install the pre-commit hook once per clone with `bash scripts/git-hooks/install.sh` (or `just install-hooks`); it serves every worktree of the clone and leaves other hooks in place. Before each commit it checks only the staged files: rustfmt for Rust, ktlint for Kotlin, Prettier for the Markdown that `just format-check` covers, shellcheck for shell scripts, and the Python suite when its inputs change. A tool that is not installed is reported and skipped, and CI still runs the full gate. Skip the hook once with `git commit --no-verify`.
-
-On Windows use `python`; the release workflow runs the Rust library/desktop tests there and the library/desktop/Android host checks on Linux. The desktop single-instance test needs a D-Bus session bus on Linux: CI runs the tests under `dbus-run-session` and fails the test without one, while a local run without a bus skips it. Android JVM tests use `./gradlew testX86_64DebugUnitTest` from `android/` (or `gradlew.bat`); tests for the Gradle helpers in `android/buildSrc` use `./gradlew :buildSrc:test`. CI does not currently run Android instrumentation; those checks are manual. See [Android validation](android-interface.md#validation).
-
-To check Linux-only desktop code from Windows before CI, `just desktop::check-linux` (or `bash scripts/check-desktop-linux.sh`) runs the desktop clippy and tests on Ubuntu 24.04 in Docker, the tests under `dbus-run-session` as in CI. The toolchain, crates and build stay in the `openscl4-desktop-linux` Docker volume, so only the first run builds everything; `docker volume rm openscl4-desktop-linux` clears it.
-
-CI runs for pull requests and pushes to `master`. A concurrency group covers one workflow, event and branch. A newer run cancels older runs in the same group. Push, pull request and manual runs use separate groups. Rust, Windows and Android workflows use path filters. If a required workflow has no run for your commit, use the manual check steps. [CI dispatch](../.agents/skills/openscl4-checks/SKILL.md#6-ci-dispatch-when-local-checks-are-not-enough)
-
-`cargo test --workspace` and `just test` also include legacy CLI/GUI targets. They are broader than the current release-client checks and may need legacy GUI dependencies. Most `just` recipes require bash; the current release entry point is Python and does not require `just`.
+- Use `--report` on either matrix script to diagnose gaps. The [surface gate](architecture/parity.md) and the [Android inventory](model-parity-android.md) have distinct scopes. The non-strict Android check allows tracked gaps and cannot establish release readiness.
+- For modular core, transport, fixture and CLI scenario work, follow the [core checks](../.agents/skills/openscl4-checks/SKILL.md#2-full-core-and-scenario-gate) on Windows and Linux. For device writes or vendored skills, use the [review standards](agents/review-standards.md).
+- In `android/` run `./gradlew :buildSrc:test testX86_64DebugUnitTest` or use `gradlew.bat` on Windows. Record [instrumentation and device checks](android-interface.md#validation) separately from host checks.
+- From Windows, `bash scripts/check-desktop-linux.sh` runs Linux Desktop Clippy and tests under Docker. The `openscl4-desktop-linux` volume holds the build cache. Packaging and physical hardware need the separate [release checks](build-release.md).
+- Install the optional staged-file checks once per clone with `bash scripts/git-hooks/install.sh`. The hook skips unavailable tools. CI runs its own checks and uses path filters. If a required check has no run for the commit, follow [the dispatch guide](../.agents/skills/openscl4-checks/SKILL.md#6-ci-dispatch-when-local-checks-are-not-enough).
 
 ### Windows notification area
 
-If `Shell_NotifyIconW(NIM_ADD)` fails or Explorer cannot confirm the OpenSCL4 icon, check the integrity levels of OpenSCL4 and Explorer. Explorer at Medium integrity can reject registration from an executable built in a directory that assigns Low integrity to new files. Set `CARGO_TARGET_DIR` to a normal Medium-integrity build directory, rebuild the executable and pass it with `-ExePath`. [Windows tray checks](../.agents/skills/openscl4-checks/SKILL.md#windows-tray)
+If `Shell_NotifyIconW(NIM_ADD)` fails or Explorer cannot confirm the OpenSCL4 icon, check the integrity levels of OpenSCL4 and Explorer. Explorer at Medium integrity can reject registration from an executable built in a directory that assigns Low integrity to new files. Set `CARGO_TARGET_DIR` to a normal Medium-integrity build directory, rebuild the executable and pass it with `-ExePath`. See [Windows tray checks](../.agents/skills/openscl4-checks/SKILL.md#windows-tray).
 
 ## Documentation and model catalog
 
-Use the [architecture evolution plan](architecture-evolution.md) when planning shared device settings, transport metadata, client scenarios or changes to the internals of the modular core.
-
-`README.md.in` and `README.ru.md.in` are the sources of the prose in `README.md` and `README.ru.md`. Change the templates first. From the repository root, regenerate both catalogs and READMEs with:
+Edit `README.md.in` and `README.ru.md.in` together. The generator runs the headless CLI's `list-models --json`, filters out the development model, fills `@SUPPORTED_DEVICES_TABLE@` in each language and formats both READMEs. It needs Bash, Cargo, `jq`, `sd` and Prettier. From the repository root, run the generator and tests, then repeat generation to verify that the outputs stay identical.
 
 ```sh
 bash scripts/generate-readme
+python3 -m unittest discover -s scripts/tests -p test_readme.py
+python3 -m unittest discover -s scripts/tests -p test_public_command.py
 ```
 
-This existing generator requires bash, Rust/Cargo, `jq`, `sd` and Prettier. It runs the headless `openscl4-cli` build of the command line (`cargo run -q --locked -p openscl4-cli --bin openscl4-cli -- list-models --json`), so it needs no Slint dependencies, removes the development-only model, substitutes `@SUPPORTED_DEVICES_TABLE@` in each template (with English or Russian column headers) and formats Markdown. Its input is this checkout's templates, not an upstream README download. On Windows use an environment with those tools, or update the four files and run the documentation consistency checks; the device table must still match the current enum and English model names.
+The [README images](images/) pair Windows and Android debug builds from [the same revision](https://github.com/SckraT/OpenSCL4/commit/d119ca47baa39282f0fd26562d7573db4a7021c5) with a virtual Liberty 4 Pro (A3954). [Issue #588](https://github.com/SckraT/OpenSCL4/issues/588) records capture sources and Glance widget previews. When refreshing the images, update the version and revision in both templates. Store new UI Automation runs in the ignored results directory and follow the [retention and publication procedure](evidence/screenshots.md#new-runs).
 
-The lightweight Python suite checks that each checked-in README matches its template and that both catalogs match the core model declarations. It also checks release scripts, how the release workflow hands the Linux packages to their checks, and that push, pull request and manual runs of one branch fall into different concurrency groups (see the CI rules above). Documentation CI runs it without rebuilding the apps.
-
-The six images in `docs/images/` pair Windows and Android debug builds from [the same revision](https://github.com/SckraT/OpenSCL4/commit/d119ca47baa39282f0fd26562d7573db4a7021c5) with a virtual Liberty 4 Pro (A3954). [Issue #588](https://github.com/SckraT/OpenSCL4/issues/588) records the source of each capture and the Glance widget previews. When the interface or version changes, refresh both languages together and update the version and revision in the README templates.
-
-The [UIA archive](evidence/screenshots.md) resolves historical screenshot paths throughout this guide, including the `integration-1.3-*.png` set above. See the [original capture notes](https://github.com/SckraT/OpenSCL4/blob/c21232befddb64b595785837c6a867d760cdddca/docs/development.md#L624) for the full series. Store new runs in the ignored results directory and follow the [retention and publication procedure](evidence/screenshots.md#new-runs).
-
-Device implementation work is described in [the protocol development guide](device-development.md). Feature/bug reports belong in [OpenSCL4 Issues](https://github.com/SckraT/OpenSCL4/issues); translation updates arrive as pull requests here. Upstream's translation host is not automatically connected to this fork.
+Send feature requests and bug reports to [OpenSCL4 Issues](https://github.com/SckraT/OpenSCL4/issues). Submit translation updates by pull request here.
 
 ## Historical material
 
-[Project history](history/upstream.md) records the origin of OpenSCL4, its dependencies and the UI components adapted from SoundcoreNext. Preserve copyright and license notices when editing inherited code. Keep release keys and local data out of Git.
-
-The Liberty 4 NC scenario reports both earbud and case batteries, both firmware
-versions, the extended sound mode and gaming mode from the reference state in
-[core/data](../core/data/README.md#a3947-and-a3955-state-reference). Add
---cycle-mode to switch gaming mode and restore its original value. The P40i
-scenario reports both earbud and case batteries, both firmware versions and the
-extended sound mode from its own reference state. Add --cycle-mode to switch
-the ambient mode and restore it. No identity response is recorded for either
-model, so both are discovered from the state response. Each result requires a
-fresh state response.
-`sh
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3947
-cargo run --locked -p openscl4-cli -- scenario --mock-model A3955
-`
+- [Archived plans and acceptance reports](history/archive.md) and the [earlier walkthroughs](https://github.com/SckraT/OpenSCL4/blob/b8a90ab56cd0900a3b418b2d6a4684bc34c6e35a/docs/development.md#L15-L562) describe the revisions they tested. Reproduce earlier work on the recorded commit.
+- [Historical evidence](architecture/overview.md#historical-evidence) and the [pre-removal comparison](https://github.com/SckraT/OpenSCL4/issues/278#issuecomment-8169048203) preserve protocol baselines. [Screenshot evidence](evidence/screenshots.md) resolves the paths in the [original capture notes](https://github.com/SckraT/OpenSCL4/blob/c21232befddb64b595785837c6a867d760cdddca/docs/development.md#L624).
+- [Project history](history/upstream.md) records the origin of OpenSCL4 and components adapted from SoundcoreNext. Preserve copyright and license notices when editing inherited code. Keep release keys and local data out of Git.

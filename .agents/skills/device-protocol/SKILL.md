@@ -7,7 +7,7 @@ description: "Add or verify Soundcore models, packet formats, capabilities, devi
 
 ## Choose the entry point
 
-Trace the caller through the [modular path](../../../docs/architecture/overview.md#modular-path). Use recorded packets and [archived sources](../../../docs/architecture/overview.md#historical-evidence) as independent references. If shared settings change, check every affected consumer.
+Trace the caller through the [affected client route](../../../docs/architecture/overview.md). Use recorded packets and [archived sources](../../../docs/architecture/overview.md#historical-evidence) as independent references. If shared settings change, check every affected consumer.
 
 ## Establish evidence
 
@@ -40,14 +40,7 @@ cargo test --locked -p openscl4-lib
 cargo clippy --locked -p openscl4-lib -p openscl4-desktop --all-targets -- -D warnings
 ```
 
-For CLI changes, set `TEMP_DB` to a fresh temporary database path in your shell and exercise a supported demo device with that isolated database. Run the same scenario through the public command.
-
-```sh
-cargo run --locked -p openscl4-cli --bin openscl4-cli -- list-models
-OPENSCL4_DATABASE_PATH="$TEMP_DB" cargo run --locked -p openscl4-cli --bin openscl4-cli -- paired-devices list
-```
-
-The CLI's default database is `<config>/openscl4/cli/database.sqlite`; historical databases require an explicit import, never automatic selection; set `OPENSCL4_DATABASE_PATH` whenever you test so current desktop data is untouched. Also verify the requested client against the [testing standards](../../../docs/agents/testing-standards.md).
+For CLI changes, set `OPENSCL4_DATABASE_PATH` to an unused temporary file and exercise the [saved virtual device](../../../docs/development.md#cli-settings-contract) through both the headless and public commands. Check each client against the [testing standards](../../../docs/agents/testing-standards.md). For discovery and read-back without a saved device, use the [session examples](../../../docs/development.md#device-control).
 
 ## Invariants
 

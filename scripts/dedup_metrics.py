@@ -1,8 +1,8 @@
 """Count the product lines and files the dedup baseline records.
 
-The dedup plan measures progress with three numbers: product lines, file count and the largest product
-file. This script measures eight areas by default. It is the source of the
-numbers in `docs/dedup-baseline.md`; use --classic on the original revision to reproduce them.
+This script measures product lines, file count and the largest product file in eight areas.
+To reproduce the historical baseline, follow the pinned report in
+`docs/history/archive.md#deduplication` and use --classic on its source revision.
 
 A product line is a physical line of a product source file, so blank lines and comments inside product
 code count as well. Test code is counted separately and never appears in the product totals:

@@ -15,25 +15,25 @@
     "owner": "#555",
     "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
     "review": "Recheck the credit and link whenever the text or location changes.",
-    "sha256": "4a4a628e06dc0fa09366adb9c6f08abdf8d5e835d56b910f33c9d73c1df505e0"
+    "sha256": "cd9f238770ac6a852f1b9742ee6305621fbe03898b5b98bdfbe9d1e3d461062b"
   },
   "README.md.in": {
     "owner": "#555",
     "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
     "review": "Recheck the credit and link whenever the text or location changes.",
-    "sha256": "4a4a628e06dc0fa09366adb9c6f08abdf8d5e835d56b910f33c9d73c1df505e0"
+    "sha256": "cd9f238770ac6a852f1b9742ee6305621fbe03898b5b98bdfbe9d1e3d461062b"
   },
   "README.ru.md": {
     "owner": "#555",
     "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
     "review": "Recheck the credit and link whenever the text or location changes.",
-    "sha256": "016fd9cf9001dbf6c150c2621ccfbc844ae5f0f933330d60620a1e393254017c"
+    "sha256": "db7d7d3943523ba81963a5ff39754e4afc12ff9a75ba35c489dccdadaf967eaf"
   },
   "README.ru.md.in": {
     "owner": "#555",
     "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
     "review": "Recheck the credit and link whenever the text or location changes.",
-    "sha256": "016fd9cf9001dbf6c150c2621ccfbc844ae5f0f933330d60620a1e393254017c"
+    "sha256": "db7d7d3943523ba81963a5ff39754e4afc12ff9a75ba35c489dccdadaf967eaf"
   },
   "android/app/src/androidTest/java/io/github/sckrat/openscl4/SavedDatabaseRecoveryUiTest.kt": {
     "owner": "#571",
@@ -203,18 +203,6 @@
     "review": "Recheck the credit and link whenever the text or location changes.",
     "sha256": "015efe9c4697f1ed79997d7043b8a5402502bdf324bec347c7b1f8326e75a6ca"
   },
-  "docs/build-release.md": {
-    "owner": "#570",
-    "reason": "The transition instructions identify the removed database override and distinguish the original-client path from the new CLI path.",
-    "review": "Retain the release migration notice and recheck other active commands in #592.",
-    "sha256": "2950c2ed04c8c34a34ddfc1aab6b215f49b9cb4ce11e6799797132cc03945447"
-  },
-  "docs/dedup-baseline.md": {
-    "owner": "#592",
-    "reason": "The original structural split names and line counts describe the archived modules. Three links refer to their introducing commits.",
-    "review": "Keep the archived evidence pinned to its source revisions when reviewing provenance in #592.",
-    "sha256": "cc6b2209d93157db9170a411d6e8401560012614e7314065eabfd240a109e9c4"
-  },
   "docs/evidence/431-android-a6-acceptance.md": {
     "owner": "#557",
     "reason": "The historical acceptance report names upstream OpenSCQ30 in fixture provenance; current source links use the new package.",
@@ -243,7 +231,7 @@
     "owner": "#592",
     "reason": "Preserve upstream attribution and identifiers of retired code in the provenance record.",
     "review": "Recheck archived references and authorship in #592.",
-    "sha256": "56bf92a25105166abaf3d3217a294f9160d8bf32ee36400ae0a7cc806031334c"
+    "sha256": "926e35da1e1a67fed644372f7d2af7843db5fdcb644c076d5ceb152dfa3feec4"
   },
   "docs/model-parity-1.2-acceptance.md": {
     "owner": "#592",
@@ -251,29 +239,17 @@
     "review": "Keep historical evidence pinned; review active references again in #592.",
     "sha256": "3a254270b1cf52afdde413fc5350642380c1d13939674ddf45b192f47beb78f8"
   },
-  "docs/model-parity-1.2.json": {
-    "owner": "#592",
-    "reason": "The historical capture references stay on their original revisions while current scenario command and test links are corrected.",
-    "review": "Keep historical evidence pinned; review active references again in #592.",
-    "sha256": "7163043f75b458d1315a2fc333ca5eb3b339a66a164793f37463ed638c252519"
-  },
   "docs/model-parity-android.json": {
     "owner": "#591",
     "reason": "Active Android test links must follow the renamed Kotlin files under the current package.",
     "review": "Update the package references with the Android namespace migration in #591.",
     "sha256": "9185ace3fe6b22b902d110faf6a58a9efd077676a4b5684210ec15c28615f3d9"
   },
-  "docs/model-parity-android.md": {
-    "owner": "#571",
-    "reason": "The Android SQLite path remains unchanged while its native storage type reference is updated.",
-    "review": "Update the Android database path in #571; preserve the schema evidence.",
-    "sha256": "0b2bbf14c0ea2e09d30694d4fb2fbfbea806655875fded39bd9785c1e4f39c6f"
-  },
   "docs/model-parity-provenance.json": {
     "owner": "#580",
     "reason": "Pinned historical Desktop identities and the independent source registry.",
     "review": "Review on changes to source attestations and remove obsolete current links.",
-    "sha256": "183d9ca0383666be3bf100a2b6944d08e1defaabbb7ddb4ebef0b53fc758ce7f"
+    "sha256": "4f8eace3392f439cc21271b5c0b75febe2cb50cb8884c19b392e98671178d17e"
   },
   "lib/src/storage/android_database.rs": {
     "owner": "#571",

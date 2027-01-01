@@ -17,7 +17,7 @@ OpenSCL4 brings the Soundcore settings you use every day into one app.
 - **Sound modes.** Noise cancelling, transparency and normal mode, plus mode strength and wind-noise suppression on supported models.
 - **Equalizer.** A multi-band equalizer (eight bands on Liberty 4 Pro), Soundcore profiles, your own curves, saved profiles and import/export.
 - **Quick presets.** Save a set of device settings and apply it with one click, choosing which settings the preset changes.
-- **Device state.** Battery, charging, firmware and serial number when the model reports them.
+- **Device state.** Battery levels, charging status and firmware when reported by the model.
 - **Everyday settings.** Button controls, wearing detection, a second connection (multipoint), LDAC, auto power off and case features.
 - **Desktop.** Tray menu, light and dark themes, interface scaling and a layout you can rearrange.
 - **Android.** Background connection, notification controls, a home-screen widget, an LDAC quick-settings tile and auto-connect.
@@ -44,7 +44,7 @@ The interface is available in 16 languages, including Russian. Available feature
 
 Download the package for your platform from the [OpenSCL4 1.0.0 release](https://github.com/SckraT/OpenSCL4/releases/tag/v1.0.0). `SHA256SUMS` lists the hashes of every attached file.
 
-OpenSCL4 installs alongside OpenSCQ30 and does not import its data.
+OpenSCL4 has its own installation and data. It can coexist with the [original application](#license-and-credits).
 
 ### Windows
 
@@ -98,7 +98,7 @@ An RPM package for Red Hat-like distributions is planned.
 
 ## Command line
 
-The `openscl4` executable is also the command line for the device settings. Started without arguments it opens the window; with a subcommand it prints the result in the terminal:
+Run `openscl4` without arguments to open the desktop window. To try the command line without Bluetooth, add a virtual Liberty 4 Pro and list its settings.
 
 ```sh
 openscl4 list-models
@@ -106,7 +106,7 @@ openscl4 paired-devices add --mac-address AA:AA:AA:AA:AA:AA --model SoundcoreA39
 openscl4 device --mac-address AA:AA:AA:AA:AA:AA list-settings --json
 ```
 
-The commands use the shared device library and protocol implementation, but each run has its own device session: the command line keeps separate saved devices and profile storage, so a device saved in the window has to be added to the command line separately, and the same goes for its profiles. A command reports its exit code to the terminal, and the window start returns the terminal at once. Run `openscl4 --help` for every command; [the CLI settings contract](docs/development.md#cli-settings-contract) describes the `device` commands and their JSON output.
+The CLI stores devices and profiles separately from the desktop window. Add a device to each client you use. Each `device` command opens its own session. Run `openscl4 --help` for the available commands and see the [CLI settings contract](docs/development.md#cli-settings-contract) for JSON output.
 
 ## Supported devices
 
@@ -132,16 +132,17 @@ Uninstalling the Android app removes its local data. Export any equalizer profil
 
 ## Development
 
-The workspace shares device protocols, storage and client rules in Rust. The desktop client uses Slint; the Android client uses Jetpack Compose.
+The desktop client uses Slint and the Android app uses Jetpack Compose. Both share device protocols and client rules in Rust.
 
-For a desktop development build:
+To try the current code, run a virtual CLI session and build the desktop client from the repository root.
 
 ```sh
-cargo build --locked --bin openscl4
+cargo run --locked -p openscl4-cli --bin openscl4-cli -- scenario --mock-model A3954
+cargo build --locked -p openscl4-desktop --bin openscl4
 ./target/debug/openscl4
 ```
 
-See [development and checks](docs/development.md) for architecture, Android builds and tests. Release and packaging details are in [the build and release guide](docs/build-release.md).
+Start with the [Desktop, Android and CLI entry points](docs/architecture/overview.md). See the [development guide](docs/development.md) for setup and tests and the [release guide](docs/build-release.md) for packaging.
 
 ## Contributing
 

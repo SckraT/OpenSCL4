@@ -1,6 +1,6 @@
 # Evidence for OpenSCL4 changes
 
-Choose the smallest test that exposes the defect, then exercise the entry point named by the issue. [Commands and host checks](../../.agents/skills/openscl4-checks/SKILL.md) · [Review rules](review-standards.md)
+Choose the smallest test that exposes the defect. Then exercise the [client entry point](../architecture/overview.md) named by the issue. [Commands and host checks](../../.agents/skills/openscl4-checks/SKILL.md) · [Review rules](review-standards.md)
 
 ## What each test proves
 
@@ -52,14 +52,14 @@ When multiple controls share a session, drive the relevant handlers through thei
 
 ## Client boundaries
 
-- **Android** — Test the bridge in Rust, the generated Kotlin API on the JVM and the visible action in Compose as distinct claims. On branches with real-link injection, open via `ModularSessionService.openReal` using a virtual connector. Take the setting and identity from the returned catalog and call `writeSetting` with its session token and revision. Verify success, refusal and interruption back across UniFFI. Check re-entry, handover, background recovery and surface actions when affected. Report JVM, Robolectric, emulator ABI/API and phone results separately.
+- **Android** — Test the bridge in Rust, the generated Kotlin API on the JVM and the visible action in Compose as distinct claims. Use `ModularSessionService.openReal` with a virtual connector as in [the gesture test](../../android/app/src/test/java/io/github/sckrat/openscl4/features/modular/A3931A3935GesturesEndToEndTest.kt). Take the setting and identity from the returned catalog and call `writeSetting` with its session token and revision. Verify success, refusal and interruption back across UniFFI. Check re-entry, handover, background recovery and surface actions when affected. Report JVM, Robolectric, emulator ABI/API and phone results separately.
 - **Desktop** — Verify the requested launch path and shared UI. Where applicable check hidden-window actions, focus, pending state, retry and shutdown on the existing connection. Label headless geometry, actual Windows shell input and Linux shell behavior separately.
-- **CLI** — Use an isolated database and virtual device for saved-device flows. Assert JSON shape, exit status, typed failure and transport closure. Check other consumers of changed shared catalog entries.
+- **CLI** — Use an [isolated database and virtual device](../development.md#cli-settings-contract) for saved-device flows. Assert JSON shape, exit status, typed failure and transport closure. Exercise both public and headless help when changing arguments. Check other consumers of changed shared catalog entries.
 
 ## Provenance and acceptance
 
 - Identify each oracle by source path, revision or capture reference, model, firmware when known, variant and masking method. Specify full frame length separately from body length, including checksum conventions. Validate the declared length against decoded fixture bytes. Record reconstructions and changed offsets explicitly.
-- Keep MAC addresses, serials (including case serials), raw peer names and personal paths out of reports, UI dumps, logs and archives. Test with synthetic markers and check decoded archive contents and hex representations. Follow [ADR-0005](../adr/0005-diagnostics-probes.md).
-- Link each parity claim to an executable test or the approved evidence for that matrix. Keep denominators and negative cases. Test validator failures on altered copies. Only the owner can approve a scoped exception. `verified` describes the recorded method. A green matrix alone cannot establish hardware results or every failure path.
+- Keep MAC addresses, serials (including case serials), raw peer names and personal paths out of reports, UI dumps, logs and archives. Test with synthetic markers and check decoded archive contents and hex representations. Follow [ADR-0005](../adr/0005-diagnostics-probes.md) and the [diagnostic export rules](../architecture/diagnostics-export.md).
+- Link each [parity claim](../architecture/parity.md) to an executable test or the approved evidence for that matrix. Before retiring a document, check references in ADRs, tests and matrix data, including literal text used as evidence. Verify [archived references](../history/archive.md) against their full source SHA. Keep denominators and negative cases. Test validator failures on altered copies. Only the owner can approve a scoped exception. `verified` describes the recorded method. A green matrix alone cannot establish hardware results or every failure path.
 - The owner's available hardware is A3062, A3954 and A3949. P20i can cover the shared A3949 code for P25i/R50i. Record the actual unit and firmware tested. Preserve variant-specific fixtures. For other models use independent legacy references, sanitized captures and virtual tests unless a task explicitly requires hardware. Do not assume a connected device or permission for destructive writes.
 - On hardware, record the initial state, restore reversible changes and check again after reconnect when required. Obtain explicit consent for destructive resets and report them separately. Mark unavailable checks as pending with the reason and the exact scenario still needed.

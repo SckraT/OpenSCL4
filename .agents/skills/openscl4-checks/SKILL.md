@@ -5,7 +5,7 @@ description: "Run OpenSCL4 checks for clients, core, transports, protocol fixtur
 
 # OpenSCL4 checks
 
-Run the applicable checks from the repository root. The development guide describes the client checks and workflow triggers. [Development guide](../../../docs/development.md#checks)
+Select the [client route](../../../docs/architecture/overview.md) first. Run the applicable checks from the repository root unless a step names a different directory. See the [development guide](../../../docs/development.md#checks) for setup and workflow triggers.
 
 ## 1. Narrow loop while editing
 
@@ -25,7 +25,7 @@ Run from the root for shared settings, parity data, client adapters or protocol 
 python -B scripts/model_parity_surfaces.py --check
 ```
 
-On branches containing the Android inventory, also run the following. Inspect [Android CI](../../../.github/workflows/test-android.yml) on the checked revision. A0 checks structure. For A6 acceptance the strict check must pass, even if a partial branch previously reported known gaps. If the task requires A6 and the script is missing, verify the target branch and report the missing prerequisite.
+Check both the structural and strict [Android inventory](../../../docs/model-parity-android.md) gates as in [Android CI](../../../.github/workflows/test-android.yml). Use the [parity policy](../../../docs/architecture/parity.md) to review evidence and exceptions.
 
 ```sh
 python -B scripts/model_parity_android.py --check
@@ -91,17 +91,17 @@ For changes to model discovery or session write admission, use the same package 
 - Through `SessionHandle` and the virtual transport, assert the typed rejection and record the outbound commands. Each read-only scenario sends only the verified reads used to identify or synchronize the device. Keep the measured known-model path working.
 - For a model with its own framing, assert the checksummed probe fallback, the exact checksum-less frame bytes and the targeted read-back. The A3116 test covers the firmware 38.39 voice-prompt boundary and the power-off acceptance and link termination. [A3116 session test](../../../core/crates/session/tests/a3116.rs)
 - In `SessionMachine` with virtual time, deliver a state frame received before the request and assert that it cannot complete synchronization. During a write, assert that an unrelated frame preserves confirmed state and the existing deadline. Deliver the matching reply and assert completion for the original command ID. Include events from a prior connection generation when changing generation handling.
-- For diagnostic capture changes, check each unrecognized inbound record in `frames.jsonl` for `metadata_only` and the absence of `frame_hex`. Check the archive and the exposed state or events for raw MAC addresses and serial numbers, including their hexadecimal representations.
+- For diagnostic capture changes, follow [ADR-0005](../../../docs/adr/0005-diagnostics-probes.md) and [the export rules](../../../docs/architecture/diagnostics-export.md). Run `cargo test --locked -p openscl4-diagnostics --test export_policy`. In `frames.jsonl`, check `metadata_only` and the absence of `frame_hex` for decoded layouts without export approval. Inspect the archive and exposed events for identifiers, including hexadecimal representations.
 
 ## 2. Full core and scenario gate
 
 For changes to the core, transports, their fixtures or CLI scenarios, run `cargo test --locked` with the `openscl4-*` package flags from each platform's Rust test step. Include `openscl4-transport-windows` on Windows and `openscl4-transport-bluez` on Linux. On Linux also run the core and CLI Clippy commands from the lint workflow with `--all-targets` or the explicit CLI targets shown there and `-D warnings`. [Windows tests](../../../.github/workflows/test-windows.yml) · [Linux tests](../../../.github/workflows/test.yml) · [Lint](../../../.github/workflows/lint.yml)
 
-Run the virtual CLI scenarios on both hosts.
+Run the entire CLI package on both hosts. This includes the public command name, saved devices, settings and all [virtual scenario targets](../../../cli/tests/). For a [manual scenario](../../../docs/development.md#device-control), use the same headless executable as CI.
 
 ```sh
-cargo test --locked -p openscl4-cli --test device
-cargo test --locked -p openscl4-cli --test scenario_a3954 --test scenario_a3062 --test scenario_a3949 --test scenario_a3028 --test scenario_a3947_a3955 --test scenario_a3953 --test scenario_a3957 --test scenario_a3027 --test scenario_a3116 --test scenario_separate_identity --test scenario_a3035 --test scenario_a3004_a3005_a3033 --test scenario_dual_battery --test scenario_a3944_family --test scenario_dual_with_peers --test scenario_a3931 --test scenario_a3933 --test scenario_d1301 --test scenario_d1202
+cargo test --locked -p openscl4-cli
+cargo run --locked -p openscl4-cli --bin openscl4-cli -- scenario --mock-model A3954 --cycle-mode
 ```
 
 Use CI for any host unavailable locally. Done when the tests on both hosts and the applicable lint checks pass on the submitted commit.
@@ -139,10 +139,10 @@ Done when every command exits 0.
 
 ## 5. Docs and generated artifacts
 
-- Changed `README.md.in` or a `DeviceModel` variant: edit the template first, then regenerate with `bash scripts/generate-readme` (needs bash, `jq`, `sd` and Prettier). On Windows use Git Bash with the same tools. Check the generated diff and run the Python suite.
+- For changes to either README or the model catalog, follow [the generator steps](../../../docs/development.md#documentation-and-model-catalog). Edit both language templates, run `bash scripts/generate-readme` and compare the results of two runs. Use Git Bash on Windows with the same tools.
 - Changed `scripts/release.py` or its tests: the Python suite is the gate.
 - Changed the exported UniFFI API: regenerate Kotlin bindings through the Android Gradle build (`generate-uniffi-bindings-*` tasks) and rebuild the app; native types and Kotlin wrappers must agree.
-- For Markdown changes under `docs/agents/` or `.agents/skills/`, pass the changed files directly to the pinned Prettier and verify their relative links.
+- Run the pinned Prettier on the changed Markdown, including `docs/agents/` and `.agents/skills/`. Verify relative links and anchors. For retired documents, check ADRs, tests and matrix references against the [archived source revision](../../../docs/history/archive.md).
 - For vendored skill additions or updates, use `skills-lock.json` and the copied source revision to verify the applicable license text and notices against the registry. [Third-party licenses](../../THIRD_PARTY_LICENSES.txt)
 
 Done when `python -m unittest discover -s scripts/tests -v` is green and `git status` shows no regenerated-but-uncommitted artifact you did not intend.
@@ -176,7 +176,7 @@ pwsh scripts/ui.ps1 -Action key -Key PAGE_DOWN
 
 It makes the process DPI aware before reading any coordinate. Without that a 125% display reports every window rectangle 1.25 times too small, so clicks land beside their target and appear to do nothing at all. It also focuses the window through `AttachThreadInput`, because `SetForegroundWindow` alone is refused while another process owns the foreground.
 
-Capture cropped: the window is 1600×1072 on a typical display, and a full capture costs an agent far more to read than the region it needs.
+Crop captures to the area under review and keep unrelated windows out of the evidence. Use the [layout and focus scenarios](../../../docs/development.md#desktop-ui-kit) for resizing or keyboard changes.
 
 Done when the capture shows the state you meant to reach, not merely that a command exited 0.
 
@@ -184,7 +184,7 @@ Done when the capture shows the state you meant to reach, not merely that a comm
 
 For commands shared by the tray and main window, use `cargo test --locked -p openscl4-desktop --lib` for a narrow check. A full Desktop package run on the same SHA with the same features already covers these tests. Verify [actions across surfaces](../../../docs/agents/testing-standards.md#actions-across-surfaces) through the requested backend. Check the actual retry and outbound frames, including a refusal or a no-op.
 
-For Windows shell acceptance, check whether the assigned checkout includes `scripts/tray-panel-check.ps1`. Inspect its parameters and use a build from the reviewed SHA. Run only the requested paths. Use a debug build and an isolated evidence directory for virtual devices.
+For Windows shell acceptance, inspect [the tray script](../../../scripts/tray-panel-check.ps1) and use a build from the reviewed SHA. Run only the requested paths. Use a debug build and an isolated evidence directory for virtual devices. Keep the pointer guard enabled and record any interrupted steps.
 
 ```powershell
 pwsh scripts/tray-panel-check.ps1 -Device A3954 -EndWith menu -Language ru -Theme dark -ExePath $exe -OutDir $evidence
