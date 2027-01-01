@@ -302,7 +302,7 @@ service's in-process target address (`DeviceService.modularTargetAddress`) ident
 record the service selected. The coordinator publishes an opaque saved-target identity
 with each revision, including during discovery and for saved demos. Its only operation
 is comparing a candidate address. Logs and rendered state omit that address.
-`OpenSCQ30RootViewModel` waits for the service target, selected record and published
+`AppRootViewModel` waits for the service target, selected record and published
 identity to agree. A new selection also requires a newer `targetKey` and sequence.
 The address and the snapshot may arrive in either order. For A → B → A, the second A
 supersedes a pending start for B even if the service still reports A. A late Ready or
@@ -443,7 +443,7 @@ Factory equalizer presets stay with #425 and keep their existing stable legacy i
 
 The standard-screen JVM tests cover catalog grouping and availability mapping, the write token,
 revision, pending marker, typed results, old-session result dropping and fresh-revision batches;
-`OpenSCQ30RootViewModelTest` covers target attribution, stale-snapshot filtering, a single open and
+`AppRootViewModelTest` covers target attribution, stale-snapshot filtering, a single open and
 the coordinator retry, and forgetting the active target that a recreated screen adopted without a
 local selection. `ModularDeviceSettingsContentTest` checks that local profile actions are absent from
 both the grouped and flat settings lists; the Rust `catalog_tests` cover the exact A3062 mode options,
