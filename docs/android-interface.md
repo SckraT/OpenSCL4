@@ -483,11 +483,11 @@ Build one architecture with `assembleArm64-v8aDebug` for an arm64 phone or
 arm64 phone. Emulator demo checks do not establish physical Bluetooth behavior or
 Pixel gesture-animation behavior; those require a phone and headphones.
 
-A connected test task fails when a device ran no tests or no results were
-written, including a test filter that matches nothing. AGP reports an
-instrumentation that crashes before its first test as a passing run with zero
-tests, so the build checks the result files itself; read the crash with
-`adb logcat -b crash -d` on that device.
+Follow the [instrumentation guide](android-instrumentation.md) to run the A3954
+lifecycle method and the regression suites on API 35 and 36. Save each run's XML
+and logcat before starting the next one. The connected task checks for fresh
+results and rejects skipped, failed or unexpected cases and listing-only runs.
+Check the full suite counts separately.
 
 Software emulators can pass `-e uiTimeoutMillis 60000` to the instrumentation
 runner to extend asynchronous waits. The default timeouts and state assertions

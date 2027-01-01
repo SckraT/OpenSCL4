@@ -134,7 +134,7 @@ python3 scripts/model_parity_android.py --check --strict
 
 - Use `--report` on either matrix script to diagnose gaps. The [surface gate](architecture/parity.md) and the [Android inventory](model-parity-android.md) have distinct scopes. The non-strict Android check allows tracked gaps and cannot establish release readiness.
 - For modular core, transport, fixture and CLI scenario work, follow the [core checks](../.agents/skills/openscl4-checks/SKILL.md#2-full-core-and-scenario-gate) on Windows and Linux. For device writes or vendored skills, use the [review standards](agents/review-standards.md).
-- In `android/` run `./gradlew :buildSrc:test testX86_64DebugUnitTest` or use `gradlew.bat` on Windows. Record [instrumentation and device checks](android-interface.md#validation) separately from host checks.
+- In `android/` run `./gradlew :buildSrc:test testX86_64DebugUnitTest` or use `gradlew.bat` on Windows. Record [instrumentation](android-instrumentation.md) and [device checks](android-interface.md#validation) separately from host checks.
 - From Windows, `bash scripts/check-desktop-linux.sh` runs Linux Desktop Clippy and tests under Docker. The `openscl4-desktop-linux` volume holds the build cache. Packaging and physical hardware need the separate [release checks](build-release.md).
 - Install the optional staged-file checks once per clone with `bash scripts/git-hooks/install.sh`. The hook skips unavailable tools. CI runs its own checks and uses path filters. If a required check has no run for the commit, follow [the dispatch guide](../.agents/skills/openscl4-checks/SKILL.md#6-ci-dispatch-when-local-checks-are-not-enough).
 
