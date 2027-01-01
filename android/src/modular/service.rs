@@ -2385,6 +2385,7 @@ mod tests {
         let readout = old_readout();
         let ready = SessionView {
             revision: 2,
+            sound_mode_revision: 2,
             generation: 1,
             connection: ConnectionState::Ready(state),
             last_confirmed: Some(state),
@@ -2429,6 +2430,7 @@ mod tests {
         };
         let raw = SessionView {
             revision: 3,
+            sound_mode_revision: 2,
             generation: 1,
             connection: ConnectionState::Reconnecting {
                 last_confirmed: state,
@@ -2481,6 +2483,7 @@ mod tests {
         };
         let raw = SessionView {
             revision: 3,
+            sound_mode_revision: 0,
             generation: 1,
             connection: ConnectionState::Failed(SessionError::Closed),
             // Exercise the fallback: the link report arrived before the session

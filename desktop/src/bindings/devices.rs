@@ -672,6 +672,7 @@ mod tests {
         };
         let view = |connection| SessionView {
             revision: 1,
+            sound_mode_revision: 1,
             generation: 1,
             connection,
             last_confirmed: None,

@@ -215,9 +215,8 @@ pub(super) struct ModesState {
     /// The revision of the last snapshot whose values are in `confirmed` (or of the newer outcome applied in
     /// its place). A later snapshot replaces it; an older outcome never overwrites it.
     snapshot_revision: u64,
-    /// Last snapshot showing a different selection on this connection.
-    /// A preset can switch away and back before a failed write arrives.
-    previous_selection_revision: u64,
+    /// Last confirmed change, including a position the watcher skipped.
+    sound_mode_revision: u64,
     /// Whether the last applied snapshot's connection was Ready.
     ready: bool,
     confirmed: Option<DeviceState>,
@@ -410,7 +409,8 @@ impl ModesState {
             if snapshot_revision > self.snapshot_revision
                 && let Some(confirmed) = confirmed_outcome_state(result).copied()
             {
-                self.record_selection(Some(confirmed), snapshot_revision);
+                self.snapshot_revision = snapshot_revision;
+                self.confirmed = Some(confirmed);
                 if self.ready {
                     self.strengths.remember_state(&confirmed);
                 }
@@ -424,17 +424,6 @@ impl ModesState {
         TrayCompletion::Failed
     }
 
-    fn record_selection(&mut self, confirmed: Option<DeviceState>, revision: u64) -> bool {
-        let previous = self.confirmed.as_ref().and_then(Self::selection);
-        let changed = previous != confirmed.as_ref().and_then(Self::selection);
-        if changed && previous.is_some() {
-            self.previous_selection_revision = self.snapshot_revision;
-        }
-        self.snapshot_revision = revision;
-        self.confirmed = confirmed;
-        changed
-    }
-
     /// Takes the confirmed values of a new session snapshot. A lost link keeps the last confirmed ones on the page.
     fn apply_view(&mut self, view: &SessionView) -> bool {
         if (view.generation, view.revision) < (self.generation, self.snapshot_revision) {
@@ -442,12 +431,14 @@ impl ModesState {
             // queued before delivering the newer outcome) never replaces newer values.
             return false;
         }
-        let changed = self.record_selection(view.last_confirmed, view.revision);
+        let changed = view.sound_mode_revision > self.sound_mode_revision;
+        self.snapshot_revision = view.revision;
+        self.sound_mode_revision = view.sound_mode_revision;
+        self.confirmed = view.last_confirmed;
         let new_generation = view.generation != self.generation;
         self.generation = view.generation;
         self.ready = matches!(view.connection, ConnectionState::Ready(_));
         if new_generation {
-            self.previous_selection_revision = 0;
             // A new connection generation confirms its own strengths: the previous generation's memory cannot
             // be carried into a different link.
             self.strengths = RememberedStrengths::default();
@@ -492,25 +483,6 @@ impl ModesState {
             ..Self::default()
         };
         self.set_tray_notice(TrayPanelNotice::None);
-    }
-
-    /// A positioned device can confirm two different strengths under the
-    /// same mode key. Both the key and the position belong to the selection.
-    fn selection(state: &DeviceState) -> Option<ModeRequest> {
-        match state.sound_mode_setting() {
-            Some(setting) => Some(ModeRequest::SoundMode(setting)),
-            None => state.sound_mode.map(ModeRequest::Ambient),
-        }
-    }
-
-    /// A newer setting can have the same selection as the completion.
-    /// Only a confirmed difference, now or in between, retires the retry.
-    fn selection_changed_since(&self, then: &SessionView) -> bool {
-        then.generation == self.generation
-            && then.revision < self.snapshot_revision
-            && (then.revision < self.previous_selection_revision
-                || then.last_confirmed.as_ref().and_then(Self::selection)
-                    != self.confirmed.as_ref().and_then(Self::selection))
     }
 
     /// The stable key of the confirmed mode of the confirmed snapshot, through the shared catalog setting.
@@ -837,12 +809,13 @@ impl ModesBinding {
         &mut self,
         window: &AppWindow,
         token: &CommandToken,
-        completion: Option<&SessionView>,
+        snapshot_revision: u64,
         tone: Option<FailureTone>,
         tray: Option<(&TrayPendingMode, &CommandResult)>,
     ) -> bool {
         let displaced = tone.is_some()
-            && completion.is_some_and(|then| self.state.selection_changed_since(then));
+            && snapshot_revision != 0
+            && snapshot_revision < self.state.sound_mode_revision;
         if displaced {
             self.banner.retire_mode_through(window, token);
         }
@@ -855,8 +828,9 @@ impl ModesBinding {
             self.state.tray_pending.take_if(|own| own == pending);
             return false;
         }
-        let revision = completion.map_or(0, |view| view.revision);
-        self.state.finish_tray_command(pending, result, revision) != TrayCompletion::Ignored
+        self.state
+            .finish_tray_command(pending, result, snapshot_revision)
+            != TrayCompletion::Ignored
     }
 
     pub(super) fn set_scale(&mut self, window: &AppWindow, setting: SoundModeSetting) {
@@ -1354,19 +1328,20 @@ impl ModesBinding {
                 }
                 let dispatch = Arc::clone(&self.dispatch);
                 self.runtime.spawn(async move {
-                    let (result, completion) = pending.wait_with_admission_and_view().await;
+                    let (result, snapshot_revision) =
+                        pending.wait_with_admission_and_revision().await;
                     let event = match tray_submission {
                         Some(submitted) => Event::TrayModeFinished {
                             token,
                             pending: Box::new(submitted),
                             result: Box::new(result),
-                            completion,
+                            snapshot_revision,
                         },
                         None => Event::ModeFinished {
                             epoch: token.epoch(),
                             token,
                             tone: super::banner::tone_of_outcome(&result),
-                            completion,
+                            snapshot_revision,
                         },
                     };
                     dispatch(event);
@@ -1527,6 +1502,7 @@ mod tests {
     fn view(connection: ConnectionState, last_confirmed: Option<DeviceState>) -> SessionView {
         SessionView {
             revision: 1,
+            sound_mode_revision: 1,
             generation: 1,
             connection,
             last_confirmed,
@@ -3396,7 +3372,7 @@ mod tests {
             token,
             pending,
             result,
-            completion,
+            snapshot_revision,
         } = event
         else {
             panic!("expected the tray completion");
@@ -3404,7 +3380,7 @@ mod tests {
         assert!(modes.finish(
             &window,
             &token,
-            completion.as_deref(),
+            snapshot_revision,
             None,
             Some((&pending, &result))
         ));

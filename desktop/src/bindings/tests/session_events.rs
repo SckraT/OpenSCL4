@@ -410,8 +410,7 @@ fn check_delayed_mode_success(tray_success: Option<&str>, tray_failure: Option<&
         let wearing = setting_row(&window, Page::Comfort, "wearingDetection").unwrap();
         actions.invoke_set_toggle("wearingDetection".into(), !wearing.checked);
         let Event::ModeFinished {
-            completion: Some(completion),
-            ..
+            snapshot_revision, ..
         } = &failure
         else {
             unreachable!()
@@ -419,7 +418,7 @@ fn check_delayed_mode_success(tray_success: Option<&str>, tray_failure: Option<&
         loop {
             let event = events.recv_timeout(Duration::from_secs(20)).unwrap();
             let done = if let Event::SettingsFinished { report, .. } = &event {
-                assert!(report.snapshot_revision > completion.revision);
+                assert!(report.snapshot_revision > *snapshot_revision);
                 true
             } else {
                 false
@@ -574,6 +573,39 @@ fn check_direct_retry(order: RetryDelivery) {
         assert_eq!(writes[0], writes[2]);
         assert_eq!(writes[0], writes[3]);
     }
+    assert_eq!(1, opener.opens());
+    stop();
+}
+
+#[test]
+fn a_coalesced_round_trip_on_the_scale_retires_the_visible_tray_failure() {
+    let (_directory, window, events, opener, ledger) = recording_tray_window(test_library());
+    let actions = window.global::<Actions>();
+    let state = window.global::<AppState>();
+    fail_tray_mode(&window, &events, &ledger, "Normal");
+    assert!(tray_panel_view().can_retry);
+    assert_eq!(11, state.get_scale_position());
+
+    // Both selections complete before the UI processes the first result.
+    // The latest view is once again at 11, and the snapshot of 10 is stale.
+    let mut snapshots = Vec::new();
+    actions.invoke_set_scale(10);
+    let away = take_mode_result(&events, &mut snapshots);
+    actions.invoke_set_scale(11);
+    let back = take_mode_result(&events, &mut snapshots);
+    assert_eq!(3, ledger.mode_frames().len());
+    for event in [away, back] {
+        assert!(matches!(&event, Event::ModeFinished { tone: None, .. }));
+        dispatch(event);
+    }
+    for snapshot in snapshots {
+        dispatch(snapshot);
+    }
+    assert_eq!(11, state.get_scale_position());
+    assert!(state.get_error_message().key.is_empty());
+    assert_eq!(TrayPanelNotice::None, tray_panel_view().notice);
+    assert!(!retry_tray_mode());
+    assert_eq!(3, ledger.mode_frames().len());
     assert_eq!(1, opener.opens());
     stop();
 }

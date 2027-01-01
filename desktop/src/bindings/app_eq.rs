@@ -898,6 +898,7 @@ mod tests {
     fn view(connection: ConnectionState, last_confirmed: Option<DeviceState>) -> SessionView {
         SessionView {
             revision: 1,
+            sound_mode_revision: 1,
             generation: 1,
             connection,
             last_confirmed,

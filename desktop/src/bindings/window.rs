@@ -1584,6 +1584,7 @@ mod tests {
     fn view(connection: ConnectionState, last_confirmed: Option<DeviceState>) -> SessionView {
         SessionView {
             revision: 1,
+            sound_mode_revision: 1,
             generation: 1,
             connection,
             last_confirmed,
@@ -6760,6 +6761,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         let recovering = SessionView {
             revision: 5,
+            sound_mode_revision: 1,
             generation: generation + 1,
             connection: ConnectionState::Reconnecting {
                 last_confirmed: confirmed,
@@ -6784,6 +6786,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         let closed = SessionView {
             revision: 6,
+            sound_mode_revision: 1,
             generation: generation + 2,
             connection: ConnectionState::Closed,
             last_confirmed: Some(confirmed),
@@ -6809,6 +6812,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         let failed = SessionView {
             revision: 7,
+            sound_mode_revision: 1,
             generation: generation + 3,
             connection: ConnectionState::Failed(SessionError::Closed),
             last_confirmed: Some(confirmed),
@@ -6868,6 +6872,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let generation = tray_generation() + 1;
         let refreshed_view = SessionView {
             revision: 9,
+            sound_mode_revision: 9,
             generation,
             connection: ConnectionState::Ready(refreshed),
             last_confirmed: Some(refreshed),
@@ -6953,6 +6958,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 epoch: previous_epoch,
                 view: Arc::new(SessionView {
                     revision: 99,
+                    sound_mode_revision: 99,
                     generation: 1,
                     connection: ConnectionState::Ready(late),
                     last_confirmed: Some(late),
@@ -6981,6 +6987,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 epoch,
                 view: Arc::new(SessionView {
                     revision: 5,
+                    sound_mode_revision: 5,
                     generation: generation + 1,
                     connection: ConnectionState::Ready(fresh),
                     last_confirmed: Some(fresh),
@@ -6998,6 +7005,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 epoch,
                 view: Arc::new(SessionView {
                     revision: 6,
+                    sound_mode_revision: 6,
                     generation,
                     connection: ConnectionState::Ready(old),
                     last_confirmed: Some(old),
@@ -7058,6 +7066,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let epoch = current_epoch();
         let recovering = SessionView {
             revision: 9,
+            sound_mode_revision: 1,
             generation: generation + 1,
             connection: ConnectionState::Reconnecting {
                 last_confirmed: confirmed,
@@ -7093,6 +7102,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         let ready_again = SessionView {
             revision: 10,
+            sound_mode_revision: 10,
             generation: generation + 2,
             connection: ConnectionState::Ready(confirmed),
             last_confirmed: Some(confirmed),
@@ -7174,6 +7184,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let epoch = current_epoch();
         let connecting = SessionView {
             revision: 11,
+            sound_mode_revision: 1,
             generation: generation + 1,
             connection: ConnectionState::Connecting,
             last_confirmed: Some(confirmed),
@@ -8048,6 +8059,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 epoch,
                 view: Arc::new(SessionView {
                     revision: 99,
+                    sound_mode_revision: 99,
                     generation: generation + 1,
                     connection: ConnectionState::Ready(confirmed),
                     last_confirmed: Some(confirmed),
@@ -9305,6 +9317,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let generation = tray_generation();
         let after = SessionView {
             revision: 31,
+            sound_mode_revision: 31,
             generation: generation + 1,
             connection: ConnectionState::Ready(confirmed),
             last_confirmed: Some(confirmed),
@@ -9352,6 +9365,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let generation = tray_generation();
         let closed = SessionView {
             revision: 30,
+            sound_mode_revision: 1,
             generation: generation + 1,
             connection: ConnectionState::Closed,
             last_confirmed: Some(confirmed),
@@ -9384,6 +9398,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         // Even a Ready snapshot of the same ended connection (no new attempt) does not restore the old applied mark.
         let ready_again = SessionView {
             revision: 31,
+            sound_mode_revision: 31,
             generation: generation + 2,
             connection: ConnectionState::Ready(confirmed),
             last_confirmed: Some(confirmed),
@@ -9433,6 +9448,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         let recovering = SessionView {
             revision: 40,
+            sound_mode_revision: 1,
             generation: generation + 1,
             connection: ConnectionState::Reconnecting {
                 last_confirmed: confirmed,
@@ -9698,6 +9714,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let confirmed = a3954_state();
         let stale = SessionView {
             revision: 9,
+            sound_mode_revision: 9,
             generation: 99,
             connection: ConnectionState::Ready(confirmed),
             last_confirmed: Some(confirmed),
@@ -9964,6 +9981,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 epoch: rejected_epoch,
                 view: Arc::new(SessionView {
                     revision: 2,
+                    sound_mode_revision: 2,
                     generation: 1,
                     connection: ConnectionState::Ready(late),
                     last_confirmed: Some(late),
@@ -10221,6 +10239,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let late = a3954_state();
         let stale = SessionView {
             revision: 42,
+            sound_mode_revision: 42,
             generation: 1,
             connection: ConnectionState::Ready(late),
             last_confirmed: Some(late),
@@ -17284,7 +17303,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             epoch: current_epoch(),
             token: older,
             tone: Some(banner::FailureTone::Unconfirmed),
-            completion: None,
+            snapshot_revision: 0,
         });
         assert!(
             window

@@ -13,6 +13,49 @@ mod tests {
     use tokio::time::Instant;
 
     #[tokio::test(start_paused = true)]
+    async fn sound_mode_revision_tracks_skipped_positions_but_not_unrelated_settings() {
+        let handle = start(VirtualSoundcoreDevice);
+        let initial = handle.confirmed_view().await.unwrap();
+        let original = initial.last_confirmed.unwrap();
+        let start = original.sound_mode_setting().unwrap();
+        assert_eq!(11, start.position);
+        // Both writes finish before the reader takes its next snapshot.
+        let away = handle
+            .dispatch(SessionCommand::SetSoundMode(SoundModeSetting {
+                position: 10,
+                ..start
+            }))
+            .unwrap();
+        let back = handle
+            .dispatch(SessionCommand::SetSoundMode(start))
+            .unwrap();
+        let (away, first) = away.wait_with_revision().await;
+        let (back, second) = back.wait_with_revision().await;
+        away.unwrap();
+        back.unwrap();
+        let restored = handle.latest_view();
+        assert_eq!(
+            Some(start),
+            restored.last_confirmed.unwrap().sound_mode_setting()
+        );
+        assert!(first > initial.revision && second > first);
+        assert_eq!(second, restored.sound_mode_revision);
+
+        handle
+            .dispatch(SessionCommand::SetWearingDetection(
+                !original.wearing_detection.unwrap(),
+            ))
+            .unwrap()
+            .wait()
+            .await
+            .unwrap();
+        let other = handle.latest_view();
+        assert!(other.revision > restored.revision);
+        assert_eq!(restored.sound_mode_revision, other.sound_mode_revision);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn completes_queued_writes_in_order_with_separate_confirmations() {
         let handle = start(VirtualSoundcoreDevice);
         let original = mode(&handle).await;

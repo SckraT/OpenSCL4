@@ -32,9 +32,9 @@ use crate::{
 const COMMAND_CAPACITY: usize = 8;
 
 struct PendingReply {
-    /// Keep the exact published view until the submitter receives its result.
-    /// The session may have moved on by the time the waiter runs.
-    result: oneshot::Sender<(CommandResult, Arc<SessionView>)>,
+    /// The command result and the revision of the session view that confirmed it. Both are produced at the
+    /// same completion point, so a caller can tell whether its outcome is fresher than a view it already shows.
+    result: oneshot::Sender<(CommandResult, u64)>,
     _slot: OwnedSemaphorePermit,
     // A diagnostic probe belongs to the capture that enqueued it, even if a
     // different owner starts while it is waiting in the command queue.
@@ -596,7 +596,7 @@ impl DiagnosticCapture {
 /// An accepted command and its completion result.
 pub struct PendingCommand {
     id: CommandId,
-    outcome: oneshot::Receiver<(CommandResult, Arc<SessionView>)>,
+    outcome: oneshot::Receiver<(CommandResult, u64)>,
     _session: watch::Sender<bool>,
     _commands: mpsc::Sender<Dispatch>,
 }
@@ -633,17 +633,9 @@ impl PendingCommand {
 
     /// Waits for the command with the admission distinction and the completion revision.
     pub async fn wait_with_admission_and_revision(self) -> (CommandResult, u64) {
-        let (result, view) = self.wait_with_admission_and_view().await;
-        (result, view.map_or(0, |view| view.revision))
-    }
-
-    /// Returns the view published at completion, even if a later command
-    /// already changed the device. A dropped reply has no completion view.
-    pub async fn wait_with_admission_and_view(self) -> (CommandResult, Option<Arc<SessionView>>) {
-        match self.outcome.await {
-            Ok((result, view)) => (result, Some(view)),
-            Err(_) => (Err(SessionError::Closed.into()), None),
-        }
+        self.outcome
+            .await
+            .unwrap_or_else(|_| (Err(SessionError::Closed.into()), 0))
     }
 }
 
@@ -874,10 +866,13 @@ impl SessionRunner {
                             Input::Command(dispatch.command)
                         }
                         ReceivedInput::Dispatch(dispatch) => {
-                            self.complete(
+                            let revision = self.machine.view().revision;
+                            Self::complete(
+                                &self.events,
                                 dispatch.command.id,
                                 dispatch.reply,
                                 Err(CommandError::Disconnected),
+                                revision,
                             );
                             effect = Effect::Receive(deadline);
                             continue;
@@ -888,7 +883,8 @@ impl SessionRunner {
                 Effect::Complete(id, result) => {
                     self.publish();
                     if let Some(reply) = self.replies.remove(&id) {
-                        self.complete(id, reply, result);
+                        let revision = self.machine.view().revision;
+                        Self::complete(&self.events, id, reply, result, revision);
                     }
                     effect = self.machine.next_effect(started.elapsed());
                     continue;
@@ -910,8 +906,10 @@ impl SessionRunner {
         self.publish();
         self.commands.close();
         let generation = self.machine.view().generation;
+        let revision = self.machine.view().revision;
         while let Ok(dispatch) = self.commands.try_recv() {
-            self.complete(
+            Self::complete(
+                &self.events,
                 dispatch.command.id,
                 dispatch.reply,
                 Err(
@@ -921,10 +919,17 @@ impl SessionRunner {
                         CommandError::Disconnected
                     },
                 ),
+                revision,
             );
         }
         for (id, reply) in std::mem::take(&mut self.replies) {
-            self.complete(id, reply, Err(self.machine.terminal_command_error(id)));
+            Self::complete(
+                &self.events,
+                id,
+                reply,
+                Err(self.machine.terminal_command_error(id)),
+                revision,
+            );
         }
     }
 
@@ -946,34 +951,42 @@ impl SessionRunner {
         // and the A3955 Immersive Experience write) keep a typed terminal
         // error across an internal reconnect. Every other pending reply keeps
         // the original Disconnected result.
+        let revision = self.machine.view().revision;
         for (id, reply) in std::mem::take(&mut self.replies) {
             let error = interrupted_commands
                 .iter()
                 .find_map(|(interrupted, error)| (*interrupted == id).then(|| error.clone()))
                 .unwrap_or(CommandError::Disconnected);
-            self.complete(id, reply, Err(error));
+            Self::complete(&self.events, id, reply, Err(error), revision);
         }
         while let Ok(dispatch) = self.commands.try_recv() {
-            self.complete(
+            Self::complete(
+                &self.events,
                 dispatch.command.id,
                 dispatch.reply,
                 Err(CommandError::Disconnected),
+                revision,
             );
         }
     }
 
-    fn complete(&self, id: CommandId, reply: PendingReply, result: CommandResult) {
+    fn complete(
+        events: &broadcast::Sender<SessionEvent>,
+        id: CommandId,
+        reply: PendingReply,
+        result: CommandResult,
+        revision: u64,
+    ) {
         let PendingReply {
             result: sender,
             _slot: slot,
             probe_capture: _,
         } = reply;
         drop(slot);
-        // Each completion follows publish(). Clone just its Arc and drop the
-        // watch guard before waking a waiter or broadcasting the result.
-        let view = Arc::clone(&self.view.borrow());
-        let _ = sender.send((result.clone(), view));
-        let _ = self.events.send(SessionEvent::CommandCompleted {
+        // The submitter and the event subscribers each receive the outcome. The submitter also learns the
+        // revision of the view the outcome was completed on, captured at this same point.
+        let _ = sender.send((result.clone(), revision));
+        let _ = events.send(SessionEvent::CommandCompleted {
             id,
             result: result.map_err(CommandError::without_admission),
         });

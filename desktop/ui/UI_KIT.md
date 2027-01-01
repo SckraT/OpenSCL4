@@ -254,9 +254,9 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
   retry and remembered strengths. A late result from that connection has no effect on either surface.
   Once no pending selection exists, a newer confirmed snapshot whose confirmed mode changed clears an older
   failure notice and its retry key (the notice no longer describes the device state).
-- Mode failures carry the snapshot published at completion. A later confirmed change of mode or scale position
-  retires a stale failure, including a retry started from the panel. A newer unrelated setting leaves the retry
-  available even when the window skipped the original snapshot. A newer command's banner keeps its own target.
+- The session stamps each confirmed change of mode or scale position with its revision. A later change retires
+  a stale failure, even when two changes restore the original position between redraws. An unrelated setting
+  leaves the retry available. A newer command's banner keeps its own target.
 - The main window's Retry belongs to the banner token, not to whichever tray notice currently owns the tray
   notice slot. A newer successful preset of another area leaves the failed mode's banner active; pressing its
   Retry repeats the exact `ModeRequest` stored in the token through the same pending tray path, clears the old

@@ -31,6 +31,7 @@ impl SessionMachine {
         Self {
             view: SessionView {
                 revision: 0,
+                sound_mode_revision: 0,
                 generation: 0,
                 connection: ConnectionState::Connecting,
                 last_confirmed: None,
@@ -1425,6 +1426,15 @@ impl SessionMachine {
 
     pub(super) fn transition(&mut self, connection: ConnectionState) {
         self.reply_deadline = None;
+        // A positioned mode can change strength without changing its key.
+        // Link loss retains last_confirmed, so it leaves this stamp alone.
+        let selection = |state: &DeviceState| {
+            Some((
+                state.sound_mode?,
+                state.sound_mode_setting().map(|setting| setting.position),
+            ))
+        };
+        let previous = self.view.last_confirmed.as_ref().and_then(selection);
         if let ConnectionState::Ready(state) = connection {
             self.view.last_confirmed = Some(state);
             // A state that cannot have multipoint peers never keeps a list.
@@ -1449,5 +1459,8 @@ impl SessionMachine {
         }
         self.view.connection = connection;
         self.view.revision += 1;
+        if self.view.last_confirmed.as_ref().and_then(selection) != previous {
+            self.view.sound_mode_revision = self.view.revision;
+        }
     }
 }
