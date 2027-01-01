@@ -267,6 +267,7 @@ pub fn run() -> anyhow::Result<()> {
         match test_opener {
             TestOpenerKind::Virtual => Arc::new(lifecycle::VirtualOpener),
             TestOpenerKind::OneEarbud => Arc::new(lifecycle::VirtualOneEarbudOpener),
+            #[cfg(any(debug_assertions, test))]
             TestOpenerKind::Fault => Arc::new(lifecycle::VirtualFaultOpener::from_env()),
         }
     } else {
@@ -394,6 +395,7 @@ fn claim_and_import(
 enum TestOpenerKind {
     Virtual,
     OneEarbud,
+    #[cfg(any(debug_assertions, test))]
     Fault,
 }
 
@@ -408,6 +410,7 @@ fn test_opener_kind_for_value(value: Option<&std::ffi::OsStr>) -> Option<TestOpe
     let value = value?;
     Some(match value.to_str() {
         Some("virtual-one-earbud") => TestOpenerKind::OneEarbud,
+        #[cfg(any(debug_assertions, test))]
         Some("virtual-fault") => TestOpenerKind::Fault,
         _ => TestOpenerKind::Virtual,
     })

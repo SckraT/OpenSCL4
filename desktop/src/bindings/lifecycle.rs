@@ -18,15 +18,14 @@
 //! The opener is a seam: the window always talks to this worker, while tests substitute a virtual provider
 //! with injected disconnects instead of the platform transport.
 
+use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
+
+#[cfg(any(debug_assertions, test))]
+use openscl4_transport_mock::ControllableVirtualSoundcoreDevice;
+#[cfg(any(debug_assertions, test))]
 use std::{
-    future::Future,
     path::PathBuf,
-    pin::Pin,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Duration,
+    sync::atomic::{AtomicBool, Ordering},
 };
 
 use openscl4_models::{D1202_SERVICE_ID, D1202C_SERVICE_ID, ModelDriver};
@@ -35,9 +34,8 @@ use openscl4_session::{
 };
 use openscl4_transport::{ConnectTarget, RedactedMac, TransportError};
 use openscl4_transport_mock::{
-    ControllableVirtualSoundcoreDevice, VirtualA3062, VirtualA3116, VirtualA3330, VirtualA3876,
-    VirtualA3949, VirtualA3949OneEarbud, VirtualA3953, VirtualA3955, VirtualD1202, VirtualD1202C,
-    VirtualD1301, VirtualSoundcoreDevice,
+    VirtualA3062, VirtualA3116, VirtualA3330, VirtualA3876, VirtualA3949, VirtualA3949OneEarbud,
+    VirtualA3953, VirtualA3955, VirtualD1202, VirtualD1202C, VirtualD1301, VirtualSoundcoreDevice,
 };
 use tokio::{
     sync::{mpsc, oneshot},
@@ -142,6 +140,7 @@ pub(super) fn start_virtual_one_earbud_session(
     ))
 }
 
+#[cfg(any(debug_assertions, test))]
 /// The debug-only controllable fault opener for the UI Automation link-loss scenario.
 ///
 /// A3954 records open [`ControllableVirtualSoundcoreDevice`]; other models answer through the ordinary virtual
@@ -155,6 +154,7 @@ pub(super) struct VirtualFaultOpener {
     watcher_started: AtomicBool,
 }
 
+#[cfg(any(debug_assertions, test))]
 impl VirtualFaultOpener {
     pub(super) fn new(control: ControllableVirtualSoundcoreDevice, directory: PathBuf) -> Self {
         Self {
@@ -173,6 +173,7 @@ impl VirtualFaultOpener {
     }
 }
 
+#[cfg(any(debug_assertions, test))]
 impl SessionOpener for VirtualFaultOpener {
     fn open(&self, entry: &DeviceEntry) -> OpenFuture {
         let model = entry.model;
@@ -197,6 +198,7 @@ impl SessionOpener for VirtualFaultOpener {
     }
 }
 
+#[cfg(any(debug_assertions, test))]
 /// Watches the debug fault directory. `drop` is consumed once to disconnect the current link and fail connects;
 /// creating `recover` clears that failure so the session's own retry opens a new link. No release code selects
 /// this opener.
@@ -1031,13 +1033,10 @@ mod tests {
         use openscl4_models::SoundModeSetting;
         use openscl4_session::{DispatchError, SessionCommand};
 
+        let directory = tempfile::tempdir().expect("isolated fault directory");
         let runtime = crate::bindings::build_runtime().expect("the test runtime starts");
-        let directory =
-            std::env::temp_dir().join(format!("openscl4-test-fault-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        std::fs::create_dir_all(&directory).expect("the fault directory is created");
         let control = ControllableVirtualSoundcoreDevice::default();
-        let opener = VirtualFaultOpener::new(control.clone(), directory.clone());
+        let opener = VirtualFaultOpener::new(control.clone(), directory.path().to_owned());
         let handle = runtime.block_on(async {
             opener
                 .open(&saved_entry(ModelDriver::A3954))
@@ -1053,7 +1052,8 @@ mod tests {
         assert_eq!(1, control.connected_links());
 
         // The UIA script writes `drop`: the link ends and its session enters recovery, where writes are refused.
-        std::fs::write(directory.join("drop"), b"drop").expect("the drop trigger is written");
+        std::fs::write(directory.path().join("drop"), b"drop")
+            .expect("the drop trigger is written");
         wait_until("the dropped link to report recovery", || {
             let view = handle.subscribe();
             matches!(
@@ -1089,7 +1089,7 @@ mod tests {
         );
 
         // `recover` lets the next retry open a new link on the same session; no lost command is replayed.
-        std::fs::write(directory.join("recover"), b"recover")
+        std::fs::write(directory.path().join("recover"), b"recover")
             .expect("the recover trigger is written");
         wait_until("the recovered link to confirm Ready", || {
             let view = handle.subscribe();
@@ -1116,6 +1116,5 @@ mod tests {
         runtime
             .block_on(handle.close())
             .expect("the fault session closes");
-        let _ = std::fs::remove_dir_all(&directory);
     }
 }

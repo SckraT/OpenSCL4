@@ -279,8 +279,10 @@ REVIEW_ONLY_DEPENDENCIES = (
     },
 )
 
-IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-TOKEN = re.compile(r"::|[A-Za-z_][A-Za-z0-9_]*|[^\sA-Za-z0-9_]")
+# Rust accepts Unicode and raw identifiers (for example mod r#type;).
+# Preserve original offsets for attributes while indexing the canonical name.
+IDENTIFIER = re.compile(r"[^\W\d]\w*")
+TOKEN = re.compile(rf"::|(?:r#)?{IDENTIFIER.pattern}|[^\s\w]")
 
 LEGACY_USE_AFTER = {None, ";", "{", "}", "pub", ")", "]"}
 
@@ -525,7 +527,7 @@ def tokenize(cleaned: str) -> list[Token]:
     tokens: list[Token] = []
     line_index = 0
     for match in TOKEN.finditer(cleaned):
-        text = match.group(0)
+        text = match.group(0).removeprefix("r#")
         position = match.start()
         while line_index + 1 < len(line_starts) and line_starts[line_index + 1] <= position:
             line_index += 1
@@ -2490,8 +2492,8 @@ def _protected_manifests(root: Path) -> list[Path]:
 
 
 PATH_ATTRIBUTE = re.compile(
-    r"#\s*\[\s*path\s*=(?P<value>\s*)\]\s*"
-    r"(?:#\s*\[[^]]*\]\s*)*(?:pub(?:\s*\([^)]*\))?\s+)?(?=mod\b)"
+    r"#\s*\[\s*(?:r#)?path\s*=(?P<value>\s*)\]\s*"
+    r"(?:#\s*\[[^]]*\]\s*)*(?:pub\b(?:\s*\([^)]*\))?\s*)?"
 )
 
 
@@ -2515,7 +2517,9 @@ def _module_declarations(source: RustSource):
         if token.text == "mod" and index + 2 < len(tokens):
             name, kind = tokens[index + 1].text, tokens[index + 2].text
             if kind in {";", "{"} and _is_identifier(name):
-                yield contexts[index], name, kind, attributes.get(token.start)
+                yield contexts[index], name, kind, attributes.pop(token.start, None)
+    if attributes:
+        raise ConfigError(f"unresolved module path in {source.relative}: {next(iter(attributes.values()))}")
 
 
 def _desktop_modules(sources: list[RustSource]) -> None:

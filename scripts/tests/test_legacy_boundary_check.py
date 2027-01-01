@@ -1490,6 +1490,27 @@ class AreaCoverage(Fixture):
         violations = self.violations(relative, "use super::controller::Command;\n")
         self.assert_violation(violations, relative, 1, "controller::Command")
 
+    def test_explicit_module_spelling_cannot_hide_a_relative_controller_import(self):
+        relative = "desktop/src/bindings/nested/adapter.rs"
+        for declaration in (
+            '#[path = "bindings/nested/adapter.rs"] mod r#type;',
+            '#[path = "bindings/nested/adapter.rs"] mod λ;',
+            '#[path = "bindings/nested/adapter.rs"] pub(crate)mod sample;',
+            '#[r#path = "bindings/nested/adapter.rs"] mod x;',
+            '#[path = r"bindings/nested/adapter.rs"] mod x;',
+            '#[path = r#"bindings/nested/adapter.rs"#] mod x;',
+            '#[r#path = r##"bindings/nested/adapter.rs"##] mod r#type;',
+        ):
+            with self.subTest(declaration=declaration):
+                write(self.root, "desktop/src/lib.rs", declaration + "\n")
+                violations = self.violations(relative, "use super::controller::Command;\n")
+                self.assert_violation(violations, relative, 1, "controller::Command")
+
+    def test_unparsed_path_attribute_fails_closed(self):
+        write(self.root, "desktop/src/lib.rs", '#[path = "bindings/nested/adapter.rs"] mod ;\n')
+        with self.assertRaisesRegex(self.check.ConfigError, "unresolved.*adapter.rs"):
+            self.check.check(self.root)
+
     def test_explicit_file_loads_its_ordinary_child_from_the_same_directory(self):
         write(
             self.root, "desktop/src/lib.rs",
