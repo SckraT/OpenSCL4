@@ -2,7 +2,7 @@
 
 [Задача #594](https://github.com/SckraT/OpenSCL4/issues/594) фиксирует [ревизию `a4e4b583f93a8f4a3ede579564a57a76583e8c47`](https://github.com/SckraT/OpenSCL4/tree/a4e4b583f93a8f4a3ede579564a57a76583e8c47) для #595 и #596. Версия 2.14.0 сама по себе не определяет этот комплект. Используйте [единый манифест](594-manifest.json) и архив `openscl4-2.14.0-acceptance-a4e4b583f.zip` в закрытом хранилище рабочей станции `.local/accept594/`. Пакеты хранятся вне Git. Тег и выпуск не создавались.
 
-SHA-256 архива — `d599515684ce8138bfc11cb542ee92013af21b5c843b0977c7febdd538cfc5ee`. После распаковки сверьте вложенный `manifest.json` с файлом из репозитория. Пример проверки из каталога с распакованными файлами. Передайте путь к доверенному манифесту из PR первым аргументом.
+SHA-256 архива — `d599515684ce8138bfc11cb542ee92013af21b5c843b0977c7febdd538cfc5ee`. После распаковки сверьте вложенный `manifest.json` с файлом из репозитория. Пример проверки из каталога с распакованными файлами. Передайте путь к доверенному манифесту из PR первым аргументом. В текстах манифестов допускаются разные окончания строк при извлечении из Git. Для файлов поставки проверяются байты без преобразований.
 
 ```python
 import hashlib
@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 reference = Path(sys.argv[1])
-if reference.read_bytes() != Path("manifest.json").read_bytes():
+if reference.read_text(encoding="utf-8") != Path("manifest.json").read_text(encoding="utf-8"):
     raise SystemExit("Unexpected manifest")
 for row in json.loads(reference.read_text(encoding="utf-8"))["files"]:
     path = Path(row["file"])
@@ -31,7 +31,7 @@ for row in json.loads(reference.read_text(encoding="utf-8"))["files"]:
 | Linux x86_64   | [Сборка Ubuntu 24.04](https://github.com/SckraT/OpenSCL4/actions/runs/53194574105) создала DEB и архив, затем отдельной командой AppImage. На Ubuntu 24.04 и 26.04 прошли проверка пакета и запуск AppImage с извлечением без FUSE. [Автономный CLI](https://github.com/SckraT/OpenSCL4/actions/runs/53194423268/job/164726998875) собран в профиле debug с удалёнными символами. После загрузки в CI пройден виртуальный сценарий A3954. |
 | Android        | Локальная команда `build android --abi` отдельно для arm64-v8a, armeabi-v7a, x86 и x86_64. У всех APK проверены `aapt dump badging`, библиотека соответствующей ABI, ресурсы и подпись через `apksigner verify --print-certs`. SHA-256 общего сертификата указан в манифесте.                                                                                                                                                             |
 
-По сравнению с [начальной ревизией](https://github.com/SckraT/OpenSCL4/tree/c21232befddb64b595785837c6a867d760cdddca) сохранены `io.github.sckrat.openscl4` для Android и Windows, пакет Debian `openscl4` для amd64, команды, шаблоны имён поставки и четыре ABI. Изменились внутреннее пространство имён Kotlin, имя нативной библиотеки и имена пакетов Cargo. Android versionCode остался 2014000. Проверка обновления должна учитывать исходную версию и подпись установленного APK.
+По сравнению с [начальной ревизией](https://github.com/SckraT/OpenSCL4/tree/c21232befddb64b595785837c6a867d760cdddca) сохранены `io.github.sckrat.openscl4` для Android и Windows, пакет Debian `openscl4` для amd64, имена исполняемых файлов `openscl4` и `openscl4-cli`, шаблоны имён поставки и четыре ABI. Сценарии запускаются подкомандой `scenario` без прежнего псевдонима. Для открытия окна удалите прежний параметр из ярлыков. См. [заметки о переходе](../../CHANGELOG.md) и [ADR-0003](../adr/0003-separate-application-identity.md). Изменились внутреннее пространство имён Kotlin, имя нативной библиотеки и имена пакетов Cargo. Android versionCode остался 2014000. Проверка обновления должна учитывать исходную версию и подпись установленного APK.
 
 ## Проверки исходного дерева
 
