@@ -1,0 +1,127 @@
+{
+  "application": "OpenSCL4",
+  "version": "2.14.0",
+  "commit": "a4e4b583f93a8f4a3ede579564a57a76583e8c47",
+  "scope": "private-acceptance",
+  "release": false,
+  "applicationId": "io.github.sckrat.openscl4",
+  "android": {
+    "versionCode": 2014000,
+    "certificateSha256": "597f1984b9c99bec494195d71f9d24e131cace75c66b613698f05d6cdc32a14f",
+    "verifiedBy": "apksigner verify --print-certs"
+  },
+  "windowsAuthenticode": {
+    "openscl4-2.14.0-windows-x86_64-setup.exe": "NotSigned",
+    "openscl4-2.14.0-windows-x86_64.exe": "NotSigned",
+    "openscl4-cli.exe": "NotSigned"
+  },
+  "tools": {
+    "rustup": "1.29.1",
+    "rust": "1.99.1",
+    "jdk": "21",
+    "ndk": "29.0.14206865",
+    "cargo-ndk": "4.1.2",
+    "innosetup": "6.7.3",
+    "android-sdk": "37",
+    "android-platform": "37.0",
+    "android-build-tools": "37.0.0",
+    "appimagetool": "1.9.1",
+    "appimagetool-sha256": "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0",
+    "appimage-runtime": "20251108",
+    "appimage-runtime-sha256": "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
+  },
+  "files": [
+    {
+      "file": "openscl4-2.14.0-android-arm64-v8a.apk",
+      "kind": "apk",
+      "target": "aarch64-linux-android",
+      "profile": "release-android",
+      "bytes": 9998196,
+      "sha256": "e57ba0522e2ae2ca57f7d2d174e51efd07aa7805bdb3c31b2171669f3a783b73",
+      "abi": "arm64-v8a"
+    },
+    {
+      "file": "openscl4-2.14.0-android-armeabi-v7a.apk",
+      "kind": "apk",
+      "target": "armv7-linux-androideabi",
+      "profile": "release-android",
+      "bytes": 8913514,
+      "sha256": "a81ef03cbe5798f3f3f9ee4d0009d7f65407d85785f6a46cefc8ecc60a41de09",
+      "abi": "armeabi-v7a"
+    },
+    {
+      "file": "openscl4-2.14.0-android-x86.apk",
+      "kind": "apk",
+      "target": "i686-linux-android",
+      "profile": "release-android",
+      "bytes": 10278734,
+      "sha256": "fdb25c41a03701a7fe5348ecc84f2ca8937a334ddd1f25afc1cda3a5b37706ad",
+      "abi": "x86"
+    },
+    {
+      "file": "openscl4-2.14.0-android-x86_64.apk",
+      "kind": "apk",
+      "target": "x86_64-linux-android",
+      "profile": "release-android",
+      "bytes": 10270803,
+      "sha256": "b0687c3246508ae1ff5570ec501d30e70981ee45993966f4c9f23090640d35f2",
+      "abi": "x86_64"
+    },
+    {
+      "file": "openscl4-2.14.0-linux-x86_64.AppImage",
+      "kind": "AppImage",
+      "target": "x86_64-unknown-linux-gnu",
+      "profile": "release",
+      "bytes": 19220984,
+      "sha256": "6b1ff12538f0f8245ed9535a169a317ddc6cb230d05d13e51997bb906ae443f9"
+    },
+    {
+      "file": "openscl4-2.14.0-linux-x86_64.tar.gz",
+      "kind": "tar.gz",
+      "target": "x86_64-unknown-linux-gnu",
+      "profile": "release",
+      "bytes": 20149553,
+      "sha256": "cf880a85a739abe0d8d05c1ca22f236af37ce1397942fe1f06c08905fe2cdc88"
+    },
+    {
+      "file": "openscl4-2.14.0-windows-x86_64-setup.exe",
+      "kind": "installer",
+      "target": "x86_64-pc-windows-msvc",
+      "profile": "release",
+      "bytes": 13150488,
+      "sha256": "bb70df7cb1cdef2878dfacb948a4b13eb02501936dd54b3980b4bf712a3f13ea"
+    },
+    {
+      "file": "openscl4-2.14.0-windows-x86_64.exe",
+      "kind": "portable",
+      "target": "x86_64-pc-windows-msvc",
+      "profile": "release",
+      "bytes": 48556544,
+      "sha256": "22abc848a257dc41d382e557dfe0694c9ee25958460dca8a95e43904ee197593"
+    },
+    {
+      "file": "openscl4-cli-a3954-scenario-linux-x86_64.tar.gz",
+      "kind": "standalone-cli",
+      "target": "x86_64-unknown-linux-gnu",
+      "profile": "debug-stripped",
+      "bytes": 7027135,
+      "sha256": "8cdba0631682d40cdf519c7d5b63a408035fc8d647bc47ec8662e93f484bb0e1"
+    },
+    {
+      "file": "openscl4-cli.exe",
+      "kind": "standalone-cli",
+      "target": "x86_64-pc-windows-msvc",
+      "profile": "release",
+      "bytes": 10234368,
+      "sha256": "3cf89b9ecf16879b88779bca22fd8dce766c6f6219ad36bad312e4afed1b64b9"
+    },
+    {
+      "file": "openscl4_2.14.0_amd64.deb",
+      "kind": "deb",
+      "target": "x86_64-unknown-linux-gnu",
+      "profile": "release",
+      "bytes": 15180374,
+      "sha256": "ef7ab5e468821ced4e9cd7decdb10b609ae5b9f2bcc7bbd5434a61e1df328f32"
+    }
+  ]
+}
