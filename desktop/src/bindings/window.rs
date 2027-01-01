@@ -114,6 +114,9 @@ use crate::{
 
 #[path = "window_backend.rs"]
 mod backend;
+#[path = "window_session.rs"]
+mod session;
+use session::WindowSession;
 
 thread_local! {
     static BACKEND: std::cell::RefCell<Option<Backend>> = const { std::cell::RefCell::new(None) };
@@ -522,8 +525,7 @@ fn start(
     let devices = AppDevices::new(device_catalog);
     let backend = Backend {
         window: window.as_weak(),
-        devices,
-        session: session.clone(),
+        target: WindowSession::new(devices, session, lifecycle),
         eq: eq.clone(),
         modes,
         banner,
@@ -538,19 +540,13 @@ fn start(
         present,
         exiting: false,
         hidden_to_tray: false,
-        tray_connection: TrayPanelConnection::NoDevice,
-        generation: 0,
-        snapshot_revision: 0,
         tray_panel: None,
         tray_menu_modes: Vec::new(),
         #[cfg(test)]
         tray_menu_presets: Vec::new(),
-        epoch: 0,
-        attempt_rejected: false,
         pending_forget: None,
         dispatch,
         runtime,
-        lifecycle,
     };
     BACKEND.with(|cell| *cell.borrow_mut() = Some(backend));
     backend::install_actions(window, clipboard);
@@ -908,8 +904,7 @@ type TrayMenuPresetSnapshot = (String, bool, bool);
 /// Everything the release-window backend keeps between callbacks; it lives on the UI thread.
 struct Backend {
     window: slint::Weak<AppWindow>,
-    devices: AppDevices,
-    session: SessionRef,
+    target: WindowSession,
     eq: EqBinding,
     modes: ModesBinding,
     banner: BannerBinding,
@@ -934,9 +929,6 @@ struct Backend {
     exiting: bool,
     /// Whether the window is off screen because the user closed it while a notification-area host showed the icon.
     hidden_to_tray: bool,
-    /// The tray panel's connection stage of the active target; the confirmed data comes from
-    /// [`AppDevices::confirmed`] and the presets from the library.
-    tray_connection: TrayPanelConnection,
     /// The one tray panel window host, created from the first hosted Windows tray icon (before the first click, so
     /// its layout is settled) and reused for the lifetime of the backend. Tests inject a headless host.
     tray_panel: Option<TrayPanelHost>,
@@ -947,23 +939,12 @@ struct Backend {
     /// Test-only snapshot of the preset names, enabled flags and applied marks the native menu last published.
     #[cfg(test)]
     tray_menu_presets: Vec<TrayMenuPresetSnapshot>,
-    /// The connection generation of the shown snapshot; a result of another generation is stale.
-    generation: u64,
-    /// The revision of the newest session state this window accepted (from a displayed snapshot or
-    /// a typed completion). Older watcher snapshots are stale even when the generation is unchanged.
-    snapshot_revision: u64,
-    /// The open attempt the window currently shows; events of any other attempt are stale.
-    epoch: u64,
-    /// The attempt's session identified another model than the selected record, so the record is blocked and the
-    /// rest of this attempt's snapshots are ignored.
-    attempt_rejected: bool,
     /// The saved record whose session the worker is releasing before its catalog write; the record is removed from
     /// the catalog only when the worker confirms the release.
     pending_forget: Option<RedactedMac>,
     /// Delivers worker and binding completions to the backend on the event-loop thread.
     dispatch: Dispatch,
     runtime: tokio::runtime::Runtime,
-    lifecycle: Lifecycle,
 }
 
 /// Keeps the window's system title bar on the saved theme; `window_chrome` calls this after each round
@@ -1512,6 +1493,7 @@ fn overview_fingerprint(
 mod tests {
     mod acceptance;
     mod dialogs;
+    mod session_events;
     mod sidebar;
 
     use std::sync::Mutex;
@@ -2021,6 +2003,7 @@ mod tests {
             cell.borrow()
                 .as_ref()
                 .expect("the window backend runs")
+                .target
                 .epoch
         })
     }
@@ -2560,9 +2543,10 @@ mod tests {
             volume_adjustments: [30; openscl4_models::EQUALIZER_BANDS],
         };
         with_backend(|backend| {
-            let token = backend
-                .banner
-                .submit(backend.generation, RetryAction::FactoryPreset(preset));
+            let token = backend.banner.submit(
+                backend.target.generation,
+                RetryAction::FactoryPreset(preset),
+            );
             backend
                 .banner
                 .fail(&window, token, banner::FailureTone::Refused);
@@ -6725,6 +6709,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             cell.borrow()
                 .as_ref()
                 .expect("the window backend runs")
+                .target
                 .generation
         })
     }
@@ -7098,6 +7083,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             cell.borrow()
                 .as_ref()
                 .expect("the window backend runs")
+                .target
                 .devices
                 .confirmed
                 .expect("a confirmed state after the preset")
@@ -7213,6 +7199,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             cell.borrow()
                 .as_ref()
                 .expect("the window backend runs")
+                .target
                 .devices
                 .confirmed
                 .expect("a confirmed state before the reconnect")
@@ -8085,6 +8072,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             cell.borrow()
                 .as_ref()
                 .expect("the window backend runs")
+                .target
                 .devices
                 .confirmed
                 .expect("a confirmed state")
@@ -8125,7 +8113,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             .expect("the ready view admits the mode");
         // The view still offers the mode, but the active session handle is gone: the dispatch is refused before
         // any frame.
-        with_backend(|backend| backend.session.clear());
+        with_backend(|backend| backend.target.session.clear());
         assert!(!execute_tray_request(request));
         let refused = tray_panel_view();
         assert_eq!(None, refused.pending_mode);
@@ -8154,7 +8142,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         wait_for_connected(&window, &events);
         with_backend(|backend| {
             let token = backend.banner.submit(
-                backend.generation,
+                backend.target.generation,
                 RetryAction::Equalizer(EqualizerSetting {
                     preset_id: 0,
                     volume_adjustments: [0; 10],
@@ -9342,6 +9330,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             cell.borrow()
                 .as_ref()
                 .expect("the window backend runs")
+                .target
                 .devices
                 .confirmed
                 .expect("a confirmed state after the preset")
@@ -9388,6 +9377,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             cell.borrow()
                 .as_ref()
                 .expect("the window backend runs")
+                .target
                 .devices
                 .confirmed
                 .expect("a confirmed state after the preset")
@@ -9461,6 +9451,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             cell.borrow()
                 .as_ref()
                 .expect("the window backend runs")
+                .target
                 .devices
                 .confirmed
                 .expect("a confirmed state before the application")
@@ -12523,6 +12514,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             cell.borrow()
                 .as_ref()
                 .expect("the window backend runs")
+                .target
                 .devices
                 .active
                 == id
@@ -15885,7 +15877,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             let backend = backend.as_ref().expect("the window backend runs");
             let token = backend
                 .banner
-                .retry(backend.generation)
+                .retry(backend.target.generation)
                 .expect("the failed preset banner offers Retry");
             assert!(
                 matches!(token.action(), RetryAction::Preset(_)),
@@ -16246,7 +16238,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             BACKEND.with(|cell| {
                 let backend = cell.borrow();
                 let backend = backend.as_ref().expect("the window backend runs");
-                backend.banner.retry(backend.generation).is_none()
+                backend.banner.retry(backend.target.generation).is_none()
             }),
             "the old generation's Retry action is gone"
         );
@@ -16330,7 +16322,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             BACKEND.with(|cell| {
                 let backend = cell.borrow();
                 let backend = backend.as_ref().expect("the window backend runs");
-                backend.banner.retry(backend.generation).is_none()
+                backend.banner.retry(backend.target.generation).is_none()
             }),
             "Retry of the old connection generation is unavailable"
         );
@@ -16534,7 +16526,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         wait_for_connected(&window, &events);
         let ledger = opener.ledger();
         let old_tokens = backend_value(|backend| {
-            let generation = backend.generation;
+            let generation = backend.target.generation;
             vec![
                 backend
                     .banner
@@ -16559,7 +16551,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             app.get_connection() == ConnectionView::Connected && card(window, 1).current
         });
         assert_eq!(2, opener.opens());
-        let generation = backend_value(|backend| backend.generation);
+        let generation = backend_value(|backend| backend.target.generation);
         assert_eq!(
             1, generation,
             "a fresh session of the same model uses generation one again"
@@ -16628,7 +16620,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         opener.answer_as(2, ModelDriver::A3954);
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
-        let previous_generation = backend_value(|backend| backend.generation);
+        let previous_generation = backend_value(|backend| backend.target.generation);
 
         window
             .global::<Actions>()
@@ -17010,7 +17002,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             },
         );
         assert!(
-            backend_value(|backend| backend.banner.retry(backend.generation)).is_none(),
+            backend_value(|backend| backend.banner.retry(backend.target.generation)).is_none(),
             "the stale mode banner and its Retry are invalidated"
         );
         assert_eq!(
@@ -17061,7 +17053,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             tray_panel_view().notice_owner,
             "the later preset failure owns the tray notice"
         );
-        let shown = backend_value(|backend| backend.banner.retry(backend.generation))
+        let shown = backend_value(|backend| backend.banner.retry(backend.target.generation))
             .expect("the main window offers Retry for the shown preset failure");
         assert!(
             matches!(shown.action(), RetryAction::Preset(_)),
@@ -17174,7 +17166,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 .key
                 .is_empty()
         );
-        assert!(backend_value(|backend| backend.banner.retry(backend.generation)).is_none());
+        assert!(backend_value(|backend| backend.banner.retry(backend.target.generation)).is_none());
         let frames_after_switch = ledger.mode_frames().len();
         window.global::<Actions>().invoke_retry();
         std::thread::sleep(Duration::from_millis(150));
@@ -17222,7 +17214,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 .key
                 .is_empty()
         );
-        assert!(backend_value(|backend| backend.banner.retry(backend.generation)).is_none());
+        assert!(backend_value(|backend| backend.banner.retry(backend.target.generation)).is_none());
         let frames_after_reconnect = ledger.mode_frames().len();
         assert_eq!(
             2, frames_after_reconnect,
@@ -17251,7 +17243,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     fn an_older_retry_failure_after_a_newer_retry_succeeded_does_not_replace_the_confirmed_mode() {
         let (_directory, window, events, opener, ledger) = recording_tray_window(test_library());
         fail_tray_mode(&window, &events, &ledger, "Normal");
-        let older = backend_value(|backend| backend.banner.retry(backend.generation))
+        let older = backend_value(|backend| backend.banner.retry(backend.target.generation))
             .expect("the failed mode banner offers Retry");
         let release = ledger.hold_next_mode_reply();
         window.global::<Actions>().invoke_retry();
@@ -17327,7 +17319,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let retry_is_mode = backend_value(|backend| {
             backend
                 .banner
-                .retry(backend.generation)
+                .retry(backend.target.generation)
                 .is_some_and(|token| matches!(token.action(), RetryAction::Mode(_)))
         });
         assert!(
@@ -17591,7 +17583,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let shown = backend_value(|backend| {
             backend
                 .banner
-                .retry(backend.generation)
+                .retry(backend.target.generation)
                 .map(|token| token.action().clone())
         })
         .expect("the newer preset failure still offers Retry");
@@ -18530,7 +18522,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             confirmed: Box::new(normal_state),
         };
         dispatch(Event::AudioFinished {
-            epoch: current_epoch(),
+            token: backend_value(|backend| backend.library.pending().unwrap().clone()),
             preset: Some(PRESET.to_owned()),
             report: crate::bindings::commands::Finished {
                 generation,
@@ -18587,7 +18579,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         });
         let has_action = backend_value(|b| {
             matches!(
-                b.banner.retry_action(b.generation),
+                b.banner.retry_action(b.target.generation),
                 Some(RetryAction::Preset(_))
             )
         });

@@ -162,6 +162,10 @@ impl SettingsBinding {
         }
     }
 
+    pub(super) fn pending(&self) -> Option<&CommandToken> {
+        self.pending.as_ref()
+    }
+
     /// Takes the attempt the window now shows.
     pub(super) fn attach(&mut self, epoch: u64) {
         self.forget_session();
@@ -209,6 +213,11 @@ impl SettingsBinding {
         view: &SessionView,
         profile_ready: bool,
     ) {
+        if self.generation != view.generation {
+            self.pending = None;
+            self.busy = false;
+            self.waiting = None;
+        }
         self.generation = view.generation;
         self.snapshot_revision = view.revision;
         self.profile_ready = profile_ready;
@@ -1019,14 +1028,14 @@ impl SettingsBinding {
     pub(super) fn apply_report(&mut self, window: &AppWindow, report: commands::Finished) {
         // A result without a request the window is waiting for belongs to a superseded command; it must not
         // resolve or replace the banner of the command actually shown.
-        let Some(token) = self.pending.take() else {
+        let Some(token) = self
+            .pending
+            .take_if(|pending| pending.generation() == report.generation)
+        else {
             return;
         };
         self.busy = false;
         self.waiting = None;
-        if report.generation != self.generation {
-            return;
-        }
         match &report.end {
             End::Outcome(outcome) => match outcome.as_ref() {
                 CommandOutcome::Applied(state)
@@ -1173,12 +1182,15 @@ impl SettingsBinding {
             return;
         };
         let generation = self.generation;
-        let epoch = self.epoch;
         let token = retry.unwrap_or_else(|| {
             self.banner
                 .submit(generation, RetryAction::Setting(request))
         });
-        let finished = move |report| Event::SettingsFinished { epoch, report };
+        let submitted = token.clone();
+        let finished = move |report| Event::SettingsFinished {
+            token: submitted,
+            report,
+        };
         let waiting = match command {
             SettingCommand::Session(command) => {
                 match commands::submit(

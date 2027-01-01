@@ -382,10 +382,8 @@ impl ModesState {
 
     /// Whether `pending` is still the exact pending selection this completion belongs to.
     ///
-    /// A connection generation or target that changed after acceptance does not by itself drop the waiting
-    /// operation: its own command still produces the terminal result that settles its notice and Retry. The
-    /// target/attempt reset clears the state explicitly, and a stale command of another operation is excluded by
-    /// the command, operation, epoch, request and key identity.
+    /// The new connection cannot inherit a pending command even when
+    /// it reports exactly the same mode and strength.
     fn matches_tray_pending(&self, pending: &TrayPendingMode) -> bool {
         self.tray_pending.as_ref() == Some(pending)
     }
@@ -433,7 +431,7 @@ impl ModesState {
 
     /// Takes the confirmed values of a new session snapshot. A lost link keeps the last confirmed ones on the page.
     fn apply_view(&mut self, view: &SessionView) -> bool {
-        if view.revision < self.snapshot_revision {
+        if (view.generation, view.revision) < (self.generation, self.snapshot_revision) {
             // A snapshot older than the confirmed state already shown (for example a snapshot the watcher
             // queued before delivering the newer outcome) never replaces newer values.
             return false;
@@ -451,6 +449,9 @@ impl ModesState {
             // A Retry admitted for the previous link is stale, including one still waiting for a preset.
             self.retry_in_flight = None;
             self.deferred_retry = None;
+            self.tray_pending = None;
+            self.tray_retry = None;
+            self.set_tray_notice(TrayPanelNotice::None);
         }
         if self.ready
             && let Some(state) = self.confirmed.as_ref()
@@ -466,10 +467,8 @@ impl ModesState {
             // preset that confirmed it.
             self.deferred_retry = None;
         }
-        // A snapshot never settles, drops or reports failure for an unfinished request: the link leaving Ready,
-        // a changed generation, another command's confirmed mode and a list without the key are all snapshots
-        // that may arrive before this request's own typed terminal result. Only that result (or an explicit
-        // target/attempt reset that clears both sides) decides its notice and Retry.
+        // Within a generation a snapshot never settles the pending command.
+        // Another write can confirm the same mode before our own reply.
         if self.tray_pending.is_none() && self.tray_notice != TrayPanelNotice::None && changed {
             // The confirmed mode changed (for example from the main window); the old failure notice no longer
             // describes the device state.
@@ -2649,8 +2648,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pending_tray_mode_is_not_confirmed_or_dropped_by_another_generation_reporting_the_same_key()
-     {
+    fn a_new_generation_retires_the_pending_mode_without_inheriting_its_result() {
         let initial = a3954_state();
         let mut modes = ModesState::default();
         modes.apply_view(&ready(initial));
@@ -2660,33 +2658,25 @@ mod tests {
         );
         let pending = tray_pending(SoundMode::Normal, (1, 1), 1, 1, 1, 1);
         modes.tray_pending = Some(pending.clone());
-        // A later connection generation reports the requested mode. That snapshot is neither this request's
-        // confirmation nor its failure; only the request's own typed completion settles it.
+        // A later connection reports the same mode independently.
         let mut normal = a3954_state();
         normal.sound_mode = Some(SoundMode::Normal);
         let mut next = ready(normal);
         next.generation = 2;
         next.revision = 2;
         modes.apply_view(&next);
-        assert_eq!(Some(pending.clone()), modes.tray_pending);
-        assert_eq!(TrayPanelNotice::None, modes.tray_notice);
-        assert_eq!(None, modes.tray_retry);
+        assert!(modes.tray_pending.is_none());
         assert_eq!(Some("Normal".to_owned()), modes.confirmed_mode_key());
-        // The old generation's command fails after all: now the wait ends with its typed failure notice.
         assert_eq!(
-            TrayCompletion::Failed,
+            TrayCompletion::Ignored,
             modes.finish_tray_command(
                 &pending,
                 &Err(CommandError::Unconfirmed(SessionError::Closed)),
                 1,
             )
         );
-        assert!(modes.tray_pending.is_none());
-        assert_eq!(TrayPanelNotice::ModeUnconfirmed, modes.tray_notice);
-        assert_eq!(
-            Some("Normal"),
-            modes.tray_retry.as_ref().and_then(ModeRequest::tray_key)
-        );
+        assert_eq!(TrayPanelNotice::None, modes.tray_notice);
+        assert_eq!(None, modes.tray_retry);
     }
 
     #[test]

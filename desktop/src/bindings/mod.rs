@@ -83,12 +83,12 @@ enum Event {
     },
     /// Applying a saved profile or a quick preset finished. Only a preset can receive an applied mark.
     AudioFinished {
-        epoch: u64,
+        token: banner::CommandToken,
         preset: Option<String>,
         report: commands::Finished,
     },
     SettingsFinished {
-        epoch: u64,
+        token: banner::CommandToken,
         report: commands::Finished,
     },
     /// The targeted reports the device pages read through their own commands (the D1301 alarm list and auto-stop
