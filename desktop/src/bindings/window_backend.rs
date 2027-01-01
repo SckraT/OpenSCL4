@@ -59,13 +59,15 @@ impl Backend {
         &mut self,
         window: &AppWindow,
         token: CommandToken,
-        revision: u64,
+        completion: Option<&SessionView>,
         tone: Option<FailureTone>,
         tray: Option<(&sound_modes::TrayPendingMode, &CommandResult)>,
     ) {
-        self.target.observe_completion(revision);
+        if let Some(view) = completion {
+            self.target.observe_completion(view.revision);
+        }
         self.publish_latest_snapshot();
-        if !self.modes.finish(&token, revision, tone, tray) {
+        if !self.modes.finish(window, &token, completion, tone, tray) {
             return;
         }
         match tone {
@@ -171,21 +173,21 @@ impl Backend {
             Event::ModeFinished {
                 token,
                 tone,
-                snapshot_revision,
+                completion,
                 ..
             } => {
-                self.finish_mode(&window, token, snapshot_revision, tone, None);
+                self.finish_mode(&window, token, completion.as_deref(), tone, None);
             }
             Event::TrayModeFinished {
                 token,
                 pending,
                 result,
-                snapshot_revision,
+                completion,
             } => {
                 self.finish_mode(
                     &window,
                     token,
-                    snapshot_revision,
+                    completion.as_deref(),
                     tone_of_outcome(&result),
                     Some((&pending, &result)),
                 );

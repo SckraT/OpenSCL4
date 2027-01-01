@@ -548,6 +548,21 @@ impl BannerBinding {
         }
     }
 
+    /// A tray retry has its own token. When a confirmed mode change retires
+    /// that retry, it also retires its earlier banner, never a later request.
+    pub(super) fn retire_mode_through(&self, window: &AppWindow, token: &CommandToken) {
+        let mut state = self.lock();
+        if token.epoch == state.epoch
+            && state
+                .shown
+                .as_ref()
+                .is_some_and(|shown| shown.token.submission <= token.submission)
+            && state.invalidate_area(token.generation, RetryArea::Mode)
+        {
+            publish(window, &state);
+        }
+    }
+
     /// Retires only a Mode banner that retries the given failed tray selection `key`.
     pub(super) fn clear_mode_selection(&self, window: &AppWindow, generation: u64, key: &str) {
         let mut state = self.lock();

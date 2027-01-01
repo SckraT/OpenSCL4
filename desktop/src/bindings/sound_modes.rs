@@ -215,9 +215,6 @@ pub(super) struct ModesState {
     /// The revision of the last snapshot whose values are in `confirmed` (or of the newer outcome applied in
     /// its place). A later snapshot replaces it; an older outcome never overwrites it.
     snapshot_revision: u64,
-    /// Only a newer confirmed mode can invalidate an older mode failure.
-    /// A later equalizer or battery update must leave its Retry intact.
-    mode_revision: u64,
     /// Whether the last applied snapshot's connection was Ready.
     ready: bool,
     confirmed: Option<DeviceState>,
@@ -233,8 +230,6 @@ pub(super) struct ModesState {
     /// A main-window mode Retry waiting for the preset that was pending when it was clicked.
     deferred_retry: Option<DeferredModeRetry>,
     tray_notice: TrayPanelNotice,
-    /// The confirmed mode key of the last snapshot, so a mode changed elsewhere clears an older failure notice.
-    tray_seen: Option<String>,
     /// The failed selection retains its position even if another surface confirms the same mode.
     tray_retry: Option<ModeRequest>,
     /// The sequence of the last sound-mode notice change from the shared [`TrayNoticeClock`].
@@ -417,7 +412,6 @@ impl ModesState {
                 if self.ready {
                     self.strengths.remember_state(&confirmed);
                 }
-                self.tray_seen = self.confirmed_mode_key();
                 state_applied = true;
             }
             return TrayCompletion::Confirmed { state_applied };
@@ -435,6 +429,7 @@ impl ModesState {
             // queued before delivering the newer outcome) never replaces newer values.
             return false;
         }
+        let previous = self.confirmed.as_ref().and_then(Self::selection);
         self.snapshot_revision = view.revision;
         let new_generation = view.generation != self.generation;
         self.generation = view.generation;
@@ -456,12 +451,7 @@ impl ModesState {
         {
             self.strengths.remember_state(state);
         }
-        let current = self.confirmed_mode_key();
-        let changed = self.tray_seen != current;
-        if new_generation || changed {
-            self.mode_revision = view.revision;
-        }
-        self.tray_seen = current.clone();
+        let changed = previous != self.confirmed.as_ref().and_then(Self::selection);
         let invalidate_mode_retry = self.tray_pending.is_none() && changed;
         if invalidate_mode_retry {
             // A newer confirmed mode supersedes the failed mode and any Retry waiting behind the
@@ -488,6 +478,15 @@ impl ModesState {
             ..Self::default()
         };
         self.set_tray_notice(TrayPanelNotice::None);
+    }
+
+    /// A positioned device can confirm two different strengths under the
+    /// same mode key. Both the key and the position belong to the selection.
+    fn selection(state: &DeviceState) -> Option<ModeRequest> {
+        match state.sound_mode_setting() {
+            Some(setting) => Some(ModeRequest::SoundMode(setting)),
+            None => state.sound_mode.map(ModeRequest::Ambient),
+        }
     }
 
     /// The stable key of the confirmed mode of the confirmed snapshot, through the shared catalog setting.
@@ -812,13 +811,29 @@ impl ModesBinding {
     /// while no newer mode command or confirmed change has superseded it.
     pub(super) fn finish(
         &mut self,
+        window: &AppWindow,
         token: &CommandToken,
-        revision: u64,
+        completion: Option<&SessionView>,
         tone: Option<FailureTone>,
         tray: Option<(&TrayPendingMode, &CommandResult)>,
     ) -> bool {
-        let superseded = self.banner.superseded(token)
-            || (tone.is_some() && revision != 0 && revision < self.state.mode_revision);
+        // A later snapshot may just combine this command's mode with a
+        // newer setting. Compare the values before invalidating its Retry.
+        let displaced = tone.is_some()
+            && completion.is_some_and(|then| {
+                then.generation == self.state.generation
+                    && then.revision < self.state.snapshot_revision
+                    && then.last_confirmed.as_ref().and_then(ModesState::selection)
+                        != self
+                            .state
+                            .confirmed
+                            .as_ref()
+                            .and_then(ModesState::selection)
+            });
+        if displaced {
+            self.banner.retire_mode_through(window, token);
+        }
+        let superseded = displaced || self.banner.superseded(token);
         let Some((pending, result)) = tray else {
             self.state.finish_direct_retry(token);
             return !superseded;
@@ -827,6 +842,7 @@ impl ModesBinding {
             self.state.tray_pending.take_if(|own| own == pending);
             return false;
         }
+        let revision = completion.map_or(0, |view| view.revision);
         self.state.finish_tray_command(pending, result, revision) != TrayCompletion::Ignored
     }
 
@@ -1325,20 +1341,19 @@ impl ModesBinding {
                 }
                 let dispatch = Arc::clone(&self.dispatch);
                 self.runtime.spawn(async move {
-                    let (result, snapshot_revision) =
-                        pending.wait_with_admission_and_revision().await;
+                    let (result, completion) = pending.wait_with_admission_and_view().await;
                     let event = match tray_submission {
                         Some(submitted) => Event::TrayModeFinished {
                             token,
                             pending: Box::new(submitted),
                             result: Box::new(result),
-                            snapshot_revision,
+                            completion,
                         },
                         None => Event::ModeFinished {
                             epoch: token.epoch(),
                             token,
                             tone: super::banner::tone_of_outcome(&result),
-                            snapshot_revision,
+                            completion,
                         },
                     };
                     dispatch(event);
@@ -3370,12 +3385,18 @@ mod tests {
             token,
             pending,
             result,
-            snapshot_revision,
+            completion,
         } = event
         else {
             panic!("expected the tray completion");
         };
-        assert!(modes.finish(&token, snapshot_revision, None, Some((&pending, &result))));
+        assert!(modes.finish(
+            &window,
+            &token,
+            completion.as_deref(),
+            None,
+            Some((&pending, &result))
+        ));
         let (pending, notice, _) = modes.tray_feedback();
         assert_eq!(
             None, pending,

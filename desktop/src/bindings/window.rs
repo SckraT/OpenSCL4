@@ -17284,7 +17284,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             epoch: current_epoch(),
             token: older,
             tone: Some(banner::FailureTone::Unconfirmed),
-            snapshot_revision: 0,
+            completion: None,
         });
         assert!(
             window

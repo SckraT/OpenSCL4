@@ -359,7 +359,7 @@ fn a_delayed_tray_success_keeps_the_retry_of_the_newer_window_failure() {
 }
 
 #[test]
-fn a_delayed_scale_success_keeps_the_retry_of_the_newer_window_failure() {
+fn a_delayed_scale_success_and_later_unrelated_setting_keep_the_failed_position_retry() {
     check_delayed_mode_success(None, None);
 }
 
@@ -396,7 +396,34 @@ fn check_delayed_mode_success(tray_success: Option<&str>, tray_failure: Option<&
     } else {
         actions.invoke_set_scale(1);
     }
-    dispatch(take_result());
+    let failure = take_result();
+    if tray_success.is_none() && tray_failure.is_none() {
+        // This revision carries the earlier Normal confirmation, but only
+        // wearing detection changed after the failed Transparency command.
+        let wearing = setting_row(&window, Page::Comfort, "wearingDetection").unwrap();
+        actions.invoke_set_toggle("wearingDetection".into(), !wearing.checked);
+        let Event::ModeFinished {
+            completion: Some(completion),
+            ..
+        } = &failure
+        else {
+            unreachable!()
+        };
+        loop {
+            let event = events.recv_timeout(Duration::from_secs(20)).unwrap();
+            let done = if let Event::SettingsFinished { report, .. } = &event {
+                assert!(report.snapshot_revision > completion.revision);
+                true
+            } else {
+                false
+            };
+            snapshots.push(event);
+            if done {
+                break;
+            }
+        }
+    }
+    dispatch(failure);
     let state = window.global::<AppState>();
     assert_eq!(
         crate::messages::SUBJECT_SOUND_MODE,
@@ -441,15 +468,24 @@ fn check_delayed_mode_success(tray_success: Option<&str>, tray_failure: Option<&
 
 #[test]
 fn the_newer_scale_snapshot_before_an_older_tray_failure_keeps_the_retry_retired() {
+    check_snapshot_before_failure(1);
+}
+
+#[test]
+fn the_newer_strength_of_the_same_mode_retires_an_older_tray_failure() {
+    check_snapshot_before_failure(10);
+}
+
+fn check_snapshot_before_failure(position: i32) {
     let (_directory, window, events, _opener, ledger) = recording_tray_window(test_library());
     ledger.swallow_next_mode_write.store(true, SeqCst);
     assert!(choose_tray_mode("Normal"));
     let old = wait_event(&events, "unconfirmed tray Normal", |event| {
         matches!(event, Event::TrayModeFinished { .. })
     });
-    window.global::<Actions>().invoke_set_scale(1);
+    window.global::<Actions>().invoke_set_scale(position);
     let mut success = None;
-    while success.is_none() || window.global::<AppState>().get_scale_position() != 1 {
+    while success.is_none() || window.global::<AppState>().get_scale_position() != position {
         let event = events.recv_timeout(Duration::from_secs(20)).unwrap();
         if matches!(&event, Event::ModeFinished { tone: None, .. }) {
             success = Some(event);
@@ -458,6 +494,14 @@ fn the_newer_scale_snapshot_before_an_older_tray_failure_keeps_the_retry_retired
         }
     }
     dispatch(old);
+    assert!(!tray_panel_view().can_retry);
+    assert!(
+        window
+            .global::<AppState>()
+            .get_error_message()
+            .key
+            .is_empty()
+    );
     dispatch(success.unwrap());
     let panel = tray_panel_view();
     assert_eq!(None, panel.pending_mode);
@@ -478,23 +522,49 @@ fn the_newer_scale_snapshot_before_an_older_tray_failure_keeps_the_retry_retired
 // sound mode can displace an earlier mode failure that has not been displayed.
 #[test]
 fn a_delayed_scale_failure_cannot_restore_retry_after_a_tray_preset_changes_the_mode() {
-    check_late_mode_failure_after_transparency(false);
+    check_late_mode_failure_after_transparency(ModeSource::Scale);
 }
 
 #[test]
 fn a_delayed_tray_failure_cannot_restore_retry_after_a_window_preset_changes_the_mode() {
-    check_late_mode_failure_after_transparency(true);
+    check_late_mode_failure_after_transparency(ModeSource::Tray);
 }
 
-fn check_late_mode_failure_after_transparency(failed_in_tray: bool) {
+#[test]
+fn a_window_retry_displaced_by_a_confirmed_preset_retires_its_banner() {
+    check_late_mode_failure_after_transparency(ModeSource::WindowRetry);
+}
+
+#[test]
+fn a_panel_retry_displaced_by_a_confirmed_preset_retires_its_original_banner() {
+    check_late_mode_failure_after_transparency(ModeSource::PanelRetry);
+}
+
+enum ModeSource {
+    Scale,
+    Tray,
+    WindowRetry,
+    PanelRetry,
+}
+
+fn check_late_mode_failure_after_transparency(source: ModeSource) {
     let directory = tempfile::tempdir().unwrap();
     let library = transparency_preset_library(directory.path());
     let (_directory, window, events, opener, ledger) = recording_tray_window(library);
     let actions = window.global::<Actions>();
     let state = window.global::<AppState>();
+    let retry = matches!(source, ModeSource::WindowRetry | ModeSource::PanelRetry);
+    if retry {
+        fail_tray_mode(&window, &events, &ledger, "Normal");
+    }
     ledger.swallow_next_mode_write.store(true, SeqCst);
-    let failure = if failed_in_tray {
-        assert!(choose_tray_mode("Normal"));
+    let failure = if !matches!(source, ModeSource::Scale) {
+        match source {
+            ModeSource::WindowRetry => actions.invoke_retry(),
+            ModeSource::PanelRetry => assert!(retry_tray_mode()),
+            ModeSource::Tray => assert!(choose_tray_mode("Normal")),
+            ModeSource::Scale => unreachable!(),
+        }
         let failed = wait_event(&events, "tray Normal", |event| {
             matches!(event, Event::TrayModeFinished { .. })
         });
@@ -519,8 +589,8 @@ fn check_late_mode_failure_after_transparency(failed_in_tray: bool) {
             .any(|(name, mark)| name == PRESET && *mark == 2)
     );
     let writes = ledger.mode_frames();
-    assert_eq!(2, writes.len());
-    assert_ne!(writes[0], writes[1]);
+    assert_eq!(if retry { 3 } else { 2 }, writes.len());
+    assert_ne!(writes[0], writes[writes.len() - 1]);
     dispatch(failure);
     let view = tray_panel_view();
     assert!(
