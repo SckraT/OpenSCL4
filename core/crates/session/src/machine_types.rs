@@ -105,6 +105,10 @@ pub enum UnidentifiedReason {
 pub struct SessionView {
     /// Increases when a new state is published.
     pub revision: u64,
+    /// Revision of the last confirmed sound mode or scale position change.
+    /// Readers may skip an intermediate snapshot that changed the selection
+    /// and then returned to the original position.
+    pub sound_mode_revision: u64,
     /// Identifies the current connection attempt, starting with generation one.
     pub generation: u64,
     /// The current connection or confirmed device state.

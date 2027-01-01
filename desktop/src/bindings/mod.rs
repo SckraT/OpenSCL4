@@ -45,7 +45,7 @@ enum Event {
     Opened {
         epoch: u64,
         entry: Arc<devices::DeviceEntry>,
-        handle: SessionHandle,
+        handle: Arc<SessionHandle>,
     },
     /// The transport could not be resolved or opened, so no session exists for the profile.
     OpenFailed {
@@ -61,8 +61,6 @@ enum Event {
         epoch: u64,
         token: banner::CommandToken,
         tone: Option<banner::FailureTone>,
-        /// The confirmed state revision the command completed on; a watcher snapshot older
-        /// than this revision is stale and must not roll back the confirmed display.
         snapshot_revision: u64,
     },
     /// A factory chip finished. Its token identifies which edits can now use the confirmed curve.
@@ -71,24 +69,21 @@ enum Event {
         tone: Option<banner::FailureTone>,
         snapshot_revision: u64,
     },
-    /// A tray-panel sound-mode command reached its typed end: the session confirmed it, refused it or did not
-    /// confirm it. An unconfirmed write can leave the connection `Ready` without publishing a new snapshot, so
-    /// this event is what tells W7 to re-read `tray_panel_view()` and republish the panel.
+    /// Only the UI owner settles tray requests after checking their target.
     TrayModeFinished {
-        epoch: u64,
-        generation: u64,
-        key: String,
-        /// The confirmed state revision the command completed on; see [`Self::ModeFinished`].
+        token: banner::CommandToken,
+        pending: Box<sound_modes::TrayPendingMode>,
+        result: Box<openscl4_session::CommandResult>,
         snapshot_revision: u64,
     },
     /// Applying a saved profile or a quick preset finished. Only a preset can receive an applied mark.
     AudioFinished {
-        epoch: u64,
+        token: banner::CommandToken,
         preset: Option<String>,
         report: commands::Finished,
     },
     SettingsFinished {
-        epoch: u64,
+        token: banner::CommandToken,
         report: commands::Finished,
     },
     /// The targeted reports the device pages read through their own commands (the D1301 alarm list and auto-stop

@@ -290,11 +290,21 @@ impl LibraryBinding {
         if !self.connection_ready || generation_changed {
             // A watch receiver can skip the disconnect and see the next Ready directly.
             // Matching values on that link do not establish an application there.
-            // Keep the old result available for an interruption notice only until the next request.
             self.busy = false;
             self.last_applied = None;
             self.pending_preset_revision = None;
-            self.tray_presets.connection_left_ready();
+            if generation_changed {
+                self.pending = None;
+                self.waiting = None;
+                self.pending_values = None;
+                self.partial = false;
+                self.skipped = 0;
+                self.preset_confirmed.clear();
+                self.tray_presets.reset();
+            } else {
+                // A link loss can still report an interruption on this generation.
+                self.tray_presets.connection_left_ready();
+            }
         }
         self.confirmed = view.last_confirmed;
         self.model = view.last_confirmed.map(|state| state.model);
@@ -824,7 +834,6 @@ impl LibraryBinding {
         let tracked_revision =
             tracked_preset.and_then(|name| self.library.preset_version(model, name));
         let generation = self.generation;
-        let epoch = self.epoch;
         let token = retry.unwrap_or_else(|| {
             self.banner.submit(
                 generation,
@@ -835,6 +844,7 @@ impl LibraryBinding {
             )
         });
         let preset = tracked_preset.map(str::to_owned);
+        let submitted = token.clone();
         let waiting = match commands::submit(
             &handle,
             generation,
@@ -842,7 +852,7 @@ impl LibraryBinding {
             &self.runtime,
             &self.dispatch,
             move |report| Event::AudioFinished {
-                epoch,
+                token: submitted,
                 preset,
                 report,
             },
@@ -890,6 +900,10 @@ impl LibraryBinding {
         true
     }
 
+    pub(super) fn pending(&self) -> Option<&CommandToken> {
+        self.pending.as_ref()
+    }
+
     /// Publishes the typed end of one library command.
     pub(super) fn apply_report(
         &mut self,
@@ -913,9 +927,6 @@ impl LibraryBinding {
         } else {
             Vec::new()
         };
-        // The tray panel follows every preset application of this connection, whoever started it. Its typed result
-        // is recorded before the generation check: a command of an earlier generation still reports why the
-        // pending mark went away, while the applied mark below is not set from stale outcomes.
         if let Some(name) = preset {
             if tone_of_end(&report.end).is_none() {
                 self.tray_presets.succeed(name);
@@ -930,9 +941,6 @@ impl LibraryBinding {
                     reason,
                 );
             }
-        }
-        if report.generation != self.generation {
-            return;
         }
         if preset.is_some() {
             // A preset that stopped at a field still carries the fields it confirmed before it; the page says the
@@ -962,14 +970,8 @@ impl LibraryBinding {
                 }
             }
             Some(tone) => {
-                self.banner.fail(window, token, tone);
-                // The banner names the preset; the failed field is the more useful cause when it is known. The page
-                // publishes the field's subject key, and the catalog words the sentence (#319).
-                if let Some(subject) = failed_subject(&report.end) {
-                    window
-                        .global::<AppState>()
-                        .set_error_message(super::banner::failure_message(tone, subject));
-                }
+                self.banner
+                    .fail_preset(window, token, tone, failed_subject(&report.end));
                 if self.partial {
                     self.publish(window);
                 }
@@ -1075,8 +1077,7 @@ impl LibraryBinding {
         let session = self.session.clone();
         let still_connected = || {
             session.handle().is_some_and(|handle| {
-                let views = handle.subscribe();
-                let view = views.borrow();
+                let view = handle.latest_view();
                 view.generation == generation
                     && matches!(view.connection, ConnectionState::Ready(device) if device.model == model)
             })

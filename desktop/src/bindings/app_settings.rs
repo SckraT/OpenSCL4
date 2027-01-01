@@ -162,6 +162,10 @@ impl SettingsBinding {
         }
     }
 
+    pub(super) fn pending(&self) -> Option<&CommandToken> {
+        self.pending.as_ref()
+    }
+
     /// Takes the attempt the window now shows.
     pub(super) fn attach(&mut self, epoch: u64) {
         self.forget_session();
@@ -209,6 +213,11 @@ impl SettingsBinding {
         view: &SessionView,
         profile_ready: bool,
     ) {
+        if self.generation != view.generation {
+            self.pending = None;
+            self.busy = false;
+            self.waiting = None;
+        }
         self.generation = view.generation;
         self.snapshot_revision = view.revision;
         self.profile_ready = profile_ready;
@@ -924,7 +933,11 @@ impl SettingsBinding {
             return false;
         }
         let capabilities = confirmed.model.capabilities();
-        if !capabilities.auto_stop_timer && !capabilities.alarms {
+        // Retry only missing fields. A fresh alarm or timer value may already
+        // have been confirmed by the time this read reaches the window.
+        let read_timer = capabilities.auto_stop_timer && self.readout.auto_stop_timer.is_none();
+        let read_alarms = capabilities.alarms && self.readout.alarms.is_none();
+        if !read_timer && !read_alarms {
             return true;
         }
         let Some(handle) = self.session.handle() else {
@@ -936,7 +949,7 @@ impl SettingsBinding {
         let dispatch = self.dispatch.clone();
         self.readout_waiting = Some(self.runtime.spawn(async move {
             let mut reports = Vec::new();
-            if capabilities.auto_stop_timer {
+            if read_timer {
                 let result = match handle
                     .dispatch_in_generation(SessionCommand::ReadAutoStopTimer, generation)
                 {
@@ -949,7 +962,7 @@ impl SettingsBinding {
                 };
                 reports.push(TargetedReport::AutoStopTimer(result));
             }
-            if capabilities.alarms {
+            if read_alarms {
                 let result =
                     match handle.dispatch_in_generation(SessionCommand::ReadAlarms, generation) {
                         Ok(pending) => match pending.wait().await {
@@ -1019,14 +1032,14 @@ impl SettingsBinding {
     pub(super) fn apply_report(&mut self, window: &AppWindow, report: commands::Finished) {
         // A result without a request the window is waiting for belongs to a superseded command; it must not
         // resolve or replace the banner of the command actually shown.
-        let Some(token) = self.pending.take() else {
+        let Some(token) = self
+            .pending
+            .take_if(|pending| pending.generation() == report.generation)
+        else {
             return;
         };
         self.busy = false;
         self.waiting = None;
-        if report.generation != self.generation {
-            return;
-        }
         match &report.end {
             End::Outcome(outcome) => match outcome.as_ref() {
                 CommandOutcome::Applied(state)
@@ -1173,12 +1186,15 @@ impl SettingsBinding {
             return;
         };
         let generation = self.generation;
-        let epoch = self.epoch;
         let token = retry.unwrap_or_else(|| {
             self.banner
                 .submit(generation, RetryAction::Setting(request))
         });
-        let finished = move |report| Event::SettingsFinished { epoch, report };
+        let submitted = token.clone();
+        let finished = move |report| Event::SettingsFinished {
+            token: submitted,
+            report,
+        };
         let waiting = match command {
             SettingCommand::Session(command) => {
                 match commands::submit(
@@ -1199,7 +1215,7 @@ impl SettingsBinding {
             }
             SettingCommand::SleepAudio(action) => {
                 match submit_sleep_audio(
-                    &handle,
+                    handle,
                     generation,
                     action,
                     &self.runtime,
@@ -1243,7 +1259,7 @@ pub(super) struct ReadoutReport {
 /// read-back is the result the page reports: a failed flag leaves the action unsent, and a failed action reports
 /// its own typed cause while the flag is already confirmed.
 fn submit_sleep_audio(
-    handle: &openscl4_session::SessionHandle,
+    handle: Arc<openscl4_session::SessionHandle>,
     generation: u64,
     action: Option<PostSleepAudio>,
     runtime: &tokio::runtime::Handle,
@@ -1253,7 +1269,6 @@ fn submit_sleep_audio(
     let enabled = action.is_some();
     let first = handle
         .dispatch_in_generation(SessionCommand::SetAutoSwitchOnceAsleep(enabled), generation)?;
-    let handle = handle.clone();
     let dispatch = Arc::clone(dispatch);
     Ok(runtime.spawn(async move {
         let (result, mut snapshot_revision) = first.wait_with_admission_and_revision().await;
@@ -1769,7 +1784,7 @@ mod tests {
             let _ = events.send(event);
         });
         let session = crate::bindings::app_session::SessionRef::new();
-        session.set(handle);
+        session.set(Arc::new(handle));
         let mut settings = SettingsBinding::new(
             session,
             runtime.handle().clone(),
@@ -2793,8 +2808,9 @@ mod tests {
         });
         let (sender, receiver) = mpsc::channel();
         let dispatch: Dispatch = Arc::new(|_| {});
+        let handle = Arc::new(handle);
         let _task = submit_sleep_audio(
-            &handle,
+            Arc::clone(&handle),
             generation,
             Some(PostSleepAudio::PlayLocal),
             runtime.handle(),

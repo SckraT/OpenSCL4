@@ -2,10 +2,13 @@
 //! closing can hide the window while its session stays connected.
 pub use super::tray_panel::*;
 use crate::{
-    Tray, TrayPreset,
+    Tray, TrayMenuItem,
     config::{Settings, TrayCapabilities, TrayVisibility},
 };
-use slint::{ModelRc, SharedString, VecModel};
+#[cfg(test)]
+use slint::Model;
+use slint::{ModelRc, VecModel};
+use std::{cell::RefCell, rc::Rc};
 
 #[cfg(windows)]
 mod windows;
@@ -48,9 +51,8 @@ impl TrayPresence {
 
 /// What the tray menu shows of the open session.
 ///
-/// The window publishes only the confirmed session and its connection stage; the menu's device, mode, preset and LDAC
-/// sections stay off until their own tickets wire them to the session, so the menu never claims a state it does not
-/// have. Empty means the shell has no session to show and the menu says so.
+/// The window publishes only the confirmed session and its connection stage. An empty name means
+/// the shell has no session to show.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TraySession {
     /// The confirmed model, or empty while no session is confirmed.
@@ -83,8 +85,6 @@ pub fn platform_presence(icon: bool) -> TrayPresence {
 }
 
 /// What the icon's own menu asks the app to do.
-pub type TrayPresetHandler = Box<dyn Fn(&str)>;
-
 pub struct TrayHandlers {
     /// Opens the main window, for the menu's Open item.
     pub open: Box<dyn Fn()>,
@@ -94,12 +94,69 @@ pub struct TrayHandlers {
     pub quit: Box<dyn Fn()>,
     /// Connects the session again, for the menu's Connect item while the session is not connected.
     pub connect: Option<Box<dyn Fn()>>,
-    /// Selects the sound mode at a position of the menu's published mode list.
-    pub choose_mode: Option<Box<dyn Fn(i32)>>,
-    /// Applies the quick preset with the user's saved name from the menu.
-    pub apply_stored_quick_preset: Option<TrayPresetHandler>,
+    /// Performs the mode or preset request the menu offered, including its original target.
+    pub perform: Option<Box<dyn Fn(TrayPanelRequest)>>,
     /// Switches LDAC from the Linux menu item.
     pub set_ldac: Option<Box<dyn Fn(bool)>>,
+}
+
+/// A menu row can outlive a render. Keep its ID across label, checkmark and order changes only
+/// while the same request is offered. Retire removed IDs so an old click cannot select a new row.
+#[derive(Default)]
+struct PublishedMenu {
+    last_id: i32,
+    requests: Vec<(i32, TrayPanelRequest)>,
+    modes: ModelRc<TrayMenuItem>,
+    presets: ModelRc<TrayMenuItem>,
+}
+
+impl PublishedMenu {
+    fn publish(&mut self, view: &TrayPanelView, visibility: TrayVisibility) {
+        let previous = std::mem::take(&mut self.requests);
+        let mut command = |action| {
+            let request = view.admit(action)?;
+            let id = match previous.iter().find(|(_, old)| *old == request) {
+                Some((id, _)) => *id,
+                None => {
+                    self.last_id = self.last_id.checked_add(1)?;
+                    self.last_id
+                }
+            };
+            self.requests.push((id, request));
+            Some(id)
+        };
+        let modes = view
+            .modes
+            .iter()
+            .enumerate()
+            .filter(|(_, mode)| visibility.modes && mode.enabled)
+            .map(|(index, mode)| TrayMenuItem {
+                label: mode.label.as_str().into(),
+                selected: view.mode_index == Some(index),
+                command: command(TrayPanelAction::ChooseMode(mode.key.clone())).unwrap_or_default(),
+            })
+            .collect::<Vec<_>>();
+        let presets = view
+            .presets
+            .iter()
+            .filter(|_| visibility.presets)
+            .map(|preset| TrayMenuItem {
+                label: preset.name.as_str().into(),
+                selected: preset.state == TrayPresetState::AppliedLast,
+                command: command(TrayPanelAction::ApplyStoredQuickPreset(preset.key.clone()))
+                    .unwrap_or_default(),
+            })
+            .collect::<Vec<_>>();
+        self.modes = ModelRc::new(VecModel::from(modes));
+        self.presets = ModelRc::new(VecModel::from(presets));
+    }
+
+    fn request(&self, command: i32) -> Option<TrayPanelRequest> {
+        self.requests
+            .iter()
+            .find(|(id, _)| *id == command)
+            .map(|(_, request)| request.clone())
+    }
 }
 
 /// The notification area as the main window sees it: the icon, what the shell says about it, the settings that
@@ -116,6 +173,7 @@ pub struct TrayBinding {
     close_to_tray: bool,
     /// The session the menu last showed.
     session: TraySession,
+    menu: Rc<RefCell<PublishedMenu>>,
     #[cfg(windows)]
     windows_watch: Option<WindowsWatch>,
 }
@@ -177,14 +235,16 @@ impl TrayBinding {
         make_handlers: fn() -> TrayHandlers,
         #[cfg(windows)] poll: fn(WindowsTrayCheck),
     ) -> Self {
+        let menu = Rc::default();
         let icon = if settings.tray {
-            Self::make_icon(make_handlers())
+            Self::make_icon(make_handlers(), &menu)
         } else {
             None
         };
         let binding = Self {
             presence: platform_presence(icon.is_some()),
             icon,
+            menu,
             close_to_tray: settings.close_to_tray,
             session: TraySession::default(),
             #[cfg(windows)]
@@ -202,7 +262,7 @@ impl TrayBinding {
         binding
     }
 
-    fn make_icon(handlers: TrayHandlers) -> Option<Tray> {
+    fn make_icon(handlers: TrayHandlers, menu: &Rc<RefCell<PublishedMenu>>) -> Option<Tray> {
         let icon = match Tray::new() {
             Ok(icon) => icon,
             Err(err) => {
@@ -214,17 +274,24 @@ impl TrayBinding {
         if let Some(bitmap) = windows::rasterize_icon(&icon.get_app_icon(), windows::icon_size()) {
             icon.set_app_icon(bitmap);
         }
+        icon.set_keep_connect_slot(cfg!(target_os = "linux"));
         icon.on_open(handlers.open);
         icon.on_toggle(handlers.toggle);
         icon.on_quit(handlers.quit);
         if let Some(connect) = handlers.connect {
             icon.on_connect(connect);
         }
-        if let Some(choose_mode) = handlers.choose_mode {
-            icon.on_choose_mode(choose_mode);
-        }
-        if let Some(apply_stored_quick_preset) = handlers.apply_stored_quick_preset {
-            icon.on_apply_stored_quick_preset(move |name| apply_stored_quick_preset(name.as_str()));
+        if let Some(perform) = handlers.perform {
+            let menu = Rc::downgrade(menu);
+            icon.on_perform(move |command| {
+                // Release the borrow before the handler republishes the busy menu.
+                let request = menu
+                    .upgrade()
+                    .and_then(|menu| menu.borrow().request(command));
+                if let Some(request) = request {
+                    perform(request);
+                }
+            });
         }
         if let Some(set_ldac) = handlers.set_ldac {
             icon.on_set_ldac(set_ldac);
@@ -238,6 +305,7 @@ impl TrayBinding {
     pub fn presence(host: bool, registered: bool, close_to_tray: bool) -> Self {
         Self {
             icon: None,
+            menu: Rc::default(),
             presence: TrayPresence {
                 icon: true,
                 host,
@@ -330,7 +398,8 @@ impl TrayBinding {
         tracing::warn!("Windows is not hosting the tray icon; retrying registration");
         // Slint only tries NIM_ADD once per component. Drop the old tray before making another.
         drop(self.icon.take());
-        self.icon = Self::make_icon((watch.make_handlers)());
+        self.menu = Rc::default();
+        self.icon = Self::make_icon((watch.make_handlers)(), &self.menu);
         if let Some(icon) = &self.icon {
             watch.confirm_after_add(icon);
         }
@@ -369,45 +438,57 @@ impl TrayBinding {
             ),
         );
         self.render_session();
+        self.menu.borrow_mut().publish(view, visibility);
         let Some(icon) = &self.icon else {
             return;
         };
         icon.set_battery(battery_line.into());
-        let mut modes: Vec<SharedString> = Vec::new();
-        let mut mode_index = -1;
-        for (position, mode) in view.modes.iter().enumerate() {
-            if !mode.enabled {
-                continue;
-            }
-            if view.mode_index == Some(position) {
-                mode_index = i32::try_from(modes.len()).unwrap_or(-1);
-            }
-            modes.push(SharedString::from(mode.label.as_str()));
-        }
-        icon.set_modes(ModelRc::new(VecModel::from(modes)));
-        icon.set_mode_index(mode_index);
-        let presets: Vec<TrayPreset> = view
-            .presets
-            .iter()
-            .map(|preset| TrayPreset {
-                name: preset.name.as_str().into(),
-                applied: preset.state == TrayPresetState::AppliedLast,
-                enabled: preset.enabled,
-            })
-            .collect();
-        icon.set_presets(ModelRc::new(VecModel::from(presets)));
+        let menu = self.menu.borrow();
+        icon.set_modes(menu.modes.clone());
+        icon.set_presets(menu.presets.clone());
         icon.set_has_ldac(ldac.is_some());
         icon.set_ldac(ldac == Some(true));
-        icon.set_show_battery(visibility.battery);
-        icon.set_show_modes(visibility.modes);
-        icon.set_show_presets(visibility.presets);
-        icon.set_show_ldac(visibility.ldac);
+        self.apply_visibility(visibility);
     }
 
     /// The session the menu currently shows.
     #[cfg(test)]
     pub fn session(&self) -> &TraySession {
         &self.session
+    }
+
+    #[cfg(test)]
+    pub fn mode_request(&self, index: i32) -> Option<TrayPanelRequest> {
+        let menu = self.menu.borrow();
+        menu.request(menu.modes.row_data(usize::try_from(index).ok()?)?.command)
+    }
+
+    #[cfg(test)]
+    pub fn preset_request(&self, name: &str) -> Option<TrayPanelRequest> {
+        let menu = self.menu.borrow();
+        menu.request(menu.presets.iter().find(|item| item.label == name)?.command)
+    }
+
+    #[cfg(test)]
+    pub fn published_modes(&self) -> Vec<String> {
+        let menu = self.menu.borrow();
+        menu.modes
+            .iter()
+            .filter_map(|item| match menu.request(item.command)?.action {
+                TrayPanelAction::ChooseMode(key) => Some(key),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[cfg(test)]
+    pub fn published_presets(&self) -> Vec<(String, bool, bool)> {
+        self.menu
+            .borrow()
+            .presets
+            .iter()
+            .map(|item| (item.label.to_string(), item.command != 0, item.selected))
+            .collect()
     }
 
     /// Puts the last published session on the icon, once it exists.
@@ -428,6 +509,7 @@ impl TrayBinding {
             self.windows_watch = None;
         }
         self.icon = None;
+        self.menu = Rc::default();
         self.presence.icon = false;
         self.presence.registered = false;
     }
@@ -463,8 +545,8 @@ pub fn tray_menu_capabilities(view: &TrayPanelView, ldac_reported: bool) -> Tray
 }
 
 /// The view published to the native menu: the optional Airplane Mode tile follows the saved tray setting, and while
-/// a tray command is pending no menu mode or preset offers an action. The menu callbacks still admit their resolved
-/// key from the fresh view, so a stale menu click is refused rather than sent while busy.
+/// a tray command is pending no menu mode or preset offers an action. Republishing a busy menu
+/// also retires the previous commands.
 pub fn tray_menu_view(view: &TrayPanelView, airplane_mode_visible: bool) -> TrayPanelView {
     let mut menu = view.clone();
     super::tray_panel::apply_airplane_mode_visibility(&mut menu, airplane_mode_visible);
@@ -481,6 +563,176 @@ pub fn tray_menu_view(view: &TrayPanelView, airplane_mode_visible: bool) -> Tray
 mod tests {
     use super::*;
     use crate::config::{TrayItems, TrayPlatform};
+
+    fn ready_menu() -> TrayPanelView {
+        TrayPanelView {
+            device_name: "A3954".into(),
+            connection: TrayPanelConnection::Ready,
+            stamp: TrayPanelStamp::new(1, 2),
+            modes: ["Normal", "Transparency"]
+                .map(|key| TrayPanelMode {
+                    key: key.into(),
+                    label: key.into(),
+                    enabled: true,
+                })
+                .into(),
+            presets: vec![TrayPanelPreset {
+                name: "Work".into(),
+                key: "Work".into(),
+                enabled: true,
+                revision: 15,
+                state: TrayPresetState::NotApplied,
+            }],
+            ..TrayPanelView::default()
+        }
+    }
+
+    const MENU_ACTIONS: TrayVisibility = TrayVisibility {
+        modes: true,
+        presets: true,
+        battery: false,
+        ldac: false,
+    };
+
+    fn headless_tray(received: &Rc<RefCell<Vec<TrayPanelRequest>>>) -> (TrayBinding, Tray) {
+        crate::test_window::hold_window();
+        i_slint_backend_testing::init_no_event_loop();
+        let received = Rc::clone(received);
+        let mut tray = TrayBinding::presence(true, true, true);
+        let icon = TrayBinding::make_icon(
+            TrayHandlers {
+                open: Box::new(|| {}),
+                toggle: Box::new(|| {}),
+                quit: Box::new(|| {}),
+                connect: None,
+                set_ldac: None,
+                perform: Some(Box::new(move |request| received.borrow_mut().push(request))),
+            },
+            &tray.menu,
+        )
+        .expect("the tray component compiles and loads");
+        tray.icon = Some(icon.clone_strong());
+        (tray, icon)
+    }
+
+    #[test]
+    fn delayed_native_click_keeps_the_published_mode_after_reorder() {
+        let received = Rc::default();
+        let (mut tray, icon) = headless_tray(&received);
+        let mut view = ready_menu();
+        tray.show_menu(&view, MENU_ACTIONS, "", None);
+        let selected = icon.get_modes().row_data(1).unwrap();
+        assert_eq!("Transparency", selected.label.as_str());
+        view.modes.reverse();
+        view.modes[0].label = "Прозрачность".into();
+        tray.show_menu(&view, MENU_ACTIONS, "", None);
+        assert_eq!(
+            "Normal",
+            icon.get_modes().row_data(1).unwrap().label.as_str()
+        );
+        icon.invoke_perform(selected.command);
+        assert_eq!(
+            &[TrayPanelRequest {
+                action: TrayPanelAction::ChooseMode("Transparency".into()),
+                stamp: TrayPanelStamp::new(1, 2),
+                preset_revision: 0,
+            }],
+            received.borrow().as_slice()
+        );
+    }
+
+    #[test]
+    fn delayed_native_click_cannot_retarget_a_same_named_preset() {
+        let received = Rc::default();
+        let (mut tray, icon) = headless_tray(&received);
+        let mut view = ready_menu();
+        tray.show_menu(&view, MENU_ACTIONS, "", None);
+        let before = icon.get_presets().row_data(0).unwrap();
+        view.presets[0].revision += 1;
+        tray.show_menu(&view, MENU_ACTIONS, "", None);
+        icon.invoke_perform(before.command);
+        assert!(received.borrow().is_empty());
+        let updated = icon.get_presets().row_data(0).unwrap();
+        icon.invoke_perform(updated.command);
+        assert_eq!(
+            &[TrayPanelRequest {
+                action: TrayPanelAction::ApplyStoredQuickPreset("Work".into()),
+                stamp: TrayPanelStamp::new(1, 2),
+                preset_revision: 16,
+            }],
+            received.borrow().as_slice()
+        );
+    }
+
+    #[test]
+    fn delayed_native_clicks_do_not_cross_a_reconnect_or_another_device_of_the_same_model() {
+        let received = Rc::default();
+        let (mut tray, icon) = headless_tray(&received);
+        let mut view = ready_menu();
+        tray.show_menu(&view, MENU_ACTIONS, "", None);
+        for stamp in [TrayPanelStamp::new(1, 3), TrayPanelStamp::new(2, 3)] {
+            let mode = icon.get_modes().row_data(0).unwrap();
+            let preset = icon.get_presets().row_data(0).unwrap();
+            view.stamp = stamp;
+            tray.show_menu(&view, MENU_ACTIONS, "", None);
+            icon.invoke_perform(mode.command);
+            icon.invoke_perform(preset.command);
+            assert!(received.borrow().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_busy_menu_retires_both_commands_even_when_the_same_entries_return() {
+        let received = Rc::default();
+        let (mut tray, icon) = headless_tray(&received);
+        let mut view = ready_menu();
+        tray.show_menu(&view, MENU_ACTIONS, "", None);
+        let mode = icon.get_modes().row_data(0).unwrap();
+        let preset = icon.get_presets().row_data(0).unwrap();
+        view.pending_preset = Some("Work".into());
+        tray.show_menu(&tray_menu_view(&view, true), MENU_ACTIONS, "", None);
+        assert_eq!(0, icon.get_modes().row_count());
+        assert_eq!(0, icon.get_presets().row_data(0).unwrap().command);
+        icon.invoke_perform(mode.command);
+        icon.invoke_perform(preset.command);
+        view.pending_preset = None;
+        tray.show_menu(&view, MENU_ACTIONS, "", None);
+        icon.invoke_perform(mode.command);
+        icon.invoke_perform(preset.command);
+        assert!(received.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_removed_mode_and_a_deleted_preset_cannot_redirect_to_their_neighbours() {
+        let received = Rc::default();
+        let (mut tray, icon) = headless_tray(&received);
+        let mut view = ready_menu();
+        tray.show_menu(&view, MENU_ACTIONS, "", None);
+        let mode = icon.get_modes().row_data(0).unwrap();
+        let preset = icon.get_presets().row_data(0).unwrap();
+        view.modes.remove(0);
+        view.presets.clear();
+        tray.show_menu(&view, MENU_ACTIONS, "", None);
+        icon.invoke_perform(mode.command);
+        icon.invoke_perform(preset.command);
+        assert!(received.borrow().is_empty());
+        assert_eq!(
+            "Transparency",
+            icon.get_modes().row_data(0).unwrap().label.as_str()
+        );
+    }
+
+    #[test]
+    fn removing_an_icon_invalidates_its_queued_actions() {
+        let received = Rc::default();
+        let (mut tray, old_icon) = headless_tray(&received);
+        tray.show_menu(&ready_menu(), MENU_ACTIONS, "", None);
+        let mode = old_icon.get_modes().row_data(0).unwrap();
+        tray.remove();
+        old_icon.invoke_perform(mode.command);
+        assert!(received.borrow().is_empty());
+    }
+
     #[test]
     fn the_window_hides_only_while_the_shell_hosts_the_icon_and_the_settings_ask_for_it() {
         assert!(TrayBinding::presence(true, true, true).can_hide());

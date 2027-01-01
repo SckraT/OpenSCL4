@@ -115,7 +115,8 @@ export component AppWindow inherits Window {
                         // device was not confirmed, so the window never claims a state it does not know (#319).
                         text: Messages.text(AppState.error-message);
                         Button {
-                            text: @tr("Retry");
+                            text: AppState.mode-retry-pending ? @tr("Waiting for confirmation") : @tr("Retry");
+                            enabled: !AppState.mode-retry-pending;
                             kind: ButtonKind.soft;
                             clicked => { Actions.retry(); }
                         }

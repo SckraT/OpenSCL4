@@ -12,7 +12,7 @@ use openscl4_session::SessionHandle;
 /// The handle of the active session, shared by the window's actions.
 #[derive(Clone, Default)]
 pub(super) struct SessionRef {
-    handle: Arc<Mutex<Option<SessionHandle>>>,
+    handle: Arc<Mutex<Option<Arc<SessionHandle>>>>,
 }
 
 impl SessionRef {
@@ -20,14 +20,14 @@ impl SessionRef {
         Self::default()
     }
 
-    fn lock(&self) -> MutexGuard<'_, Option<SessionHandle>> {
+    fn lock(&self) -> MutexGuard<'_, Option<Arc<SessionHandle>>> {
         self.handle
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
     }
 
     /// Takes the handle of a session the worker opened.
-    pub(super) fn set(&self, handle: SessionHandle) {
+    pub(super) fn set(&self, handle: Arc<SessionHandle>) {
         *self.lock() = Some(handle);
     }
 
@@ -36,8 +36,9 @@ impl SessionRef {
         *self.lock() = None;
     }
 
-    /// The active session, if one is open.
-    pub(super) fn handle(&self) -> Option<SessionHandle> {
+    /// Borrowers share the same receiver. Cloning the underlying session
+    /// handle for each UI action would create additional watch receivers.
+    pub(super) fn handle(&self) -> Option<Arc<SessionHandle>> {
         self.lock().clone()
     }
 }
