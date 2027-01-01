@@ -1,8 +1,6 @@
-//! The release-window backend: session and catalog callbacks, page bindings and installed actions.
-//!
-//! This is a structural split of the parent module. Everything private to `window` (the `Backend`
-//! fields, the device list and the state-publication helpers) is reached through `super`, so the move
-//! adds no public surface and changes no behavior.
+//! Coordinates page bindings on the UI thread. WindowSession checks the
+//! active target before any page sees an event. Preferences owns changes
+//! to presentation and TrayWindows manages the notification area.
 
 use openscl4_lib::{client::groups::SettingGroup, settings::SettingId};
 use openscl4_models::{DeviceState, ModelDriver};
@@ -1456,13 +1454,9 @@ impl Backend {
         self.tray_apply_stored_quick_preset_request(&request)
     }
 
-    /// Applies the preset of a request admitted from an earlier view; a slot of the current view no longer offering
-    /// the same key for the same target/attempt stamp is refused before any command reaches the session.
-    ///
-    /// The request carries the target/attempt stamp and the stable key, not the preset's content: prefer
-    /// [`Self::tray_apply_stored_quick_preset`] with the key at click time and do not cache a request across edits. A request
-    /// obtained right before this call is admitted against the current record, including a replaced preset of the
-    /// same name.
+    /// Revalidate the exact record revision shown in a menu or panel.
+    /// A removed record, including one recreated under the same name,
+    /// cannot authorize a command for its replacement.
     pub(super) fn tray_apply_stored_quick_preset_request(
         &mut self,
         request: &TrayPanelRequest,

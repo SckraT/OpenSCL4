@@ -933,7 +933,11 @@ impl SettingsBinding {
             return false;
         }
         let capabilities = confirmed.model.capabilities();
-        if !capabilities.auto_stop_timer && !capabilities.alarms {
+        // Retry only missing fields. A fresh alarm or timer value may already
+        // have been confirmed by the time this read reaches the window.
+        let read_timer = capabilities.auto_stop_timer && self.readout.auto_stop_timer.is_none();
+        let read_alarms = capabilities.alarms && self.readout.alarms.is_none();
+        if !read_timer && !read_alarms {
             return true;
         }
         let Some(handle) = self.session.handle() else {
@@ -945,7 +949,7 @@ impl SettingsBinding {
         let dispatch = self.dispatch.clone();
         self.readout_waiting = Some(self.runtime.spawn(async move {
             let mut reports = Vec::new();
-            if capabilities.auto_stop_timer {
+            if read_timer {
                 let result = match handle
                     .dispatch_in_generation(SessionCommand::ReadAutoStopTimer, generation)
                 {
@@ -958,7 +962,7 @@ impl SettingsBinding {
                 };
                 reports.push(TargetedReport::AutoStopTimer(result));
             }
-            if capabilities.alarms {
+            if read_alarms {
                 let result =
                     match handle.dispatch_in_generation(SessionCommand::ReadAlarms, generation) {
                         Ok(pending) => match pending.wait().await {

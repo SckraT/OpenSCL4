@@ -209,8 +209,8 @@ fn waiting_on_a_mode_disables_the_accessible_retry_button() {
     });
     let enabled = |label: &str| {
         ElementHandle::find_by_accessible_label(&window, label)
-            .find(|e| e.accessible_role() == Some(AccessibleRole::Button))
-            .and_then(|b| b.accessible_enabled())
+            .find(|e| e.accessible_role() == Some(AccessibleRole::Button))?
+            .accessible_enabled()
     };
     assert_eq!(Some(true), enabled("Retry"));
     window.global::<AppState>().set_mode_retry_pending(true);
@@ -308,5 +308,47 @@ fn an_older_tray_failure_settles_without_restoring_retry_after_a_newer_window_su
     assert_eq!(1, state.get_scale_position());
     assert_eq!(2, ledger.mode_frames().len());
     assert_eq!(1, opener.opens());
+    stop();
+}
+
+#[test]
+fn retrying_a_timer_read_cannot_revert_an_alarm_confirmed_while_the_retry_was_in_flight() {
+    use crate::bindings::app_settings::TargetedReport;
+    let window = seeded_headless_window();
+    let opener = Arc::new(VirtualTestOpener::new());
+    let catalog = catalog_with(vec![saved_entry(ModelDriver::D1301, "Sleep earbuds", 5)]);
+    let events = start_for_test_catalog_with(&window, catalog, opener, test_setup());
+    wait_for_connected(&window, &events);
+    let actions = window.global::<Actions>();
+    actions.invoke_connect("1".into());
+    let mut initial = wait_event(&events, "D1301 timer and alarms", |event| {
+        matches!(event, Event::ReadoutFinished { .. })
+    });
+    let Event::ReadoutFinished { report, .. } = &mut initial else {
+        unreachable!()
+    };
+    let timer = report
+        .reports
+        .iter_mut()
+        .find(|row| matches!(row, TargetedReport::AutoStopTimer(_)))
+        .unwrap();
+    *timer = TargetedReport::AutoStopTimer(Err("timeout".to_owned()));
+    dispatch(initial);
+
+    let held = wait_event(&events, "timer retry", |event| {
+        matches!(event, Event::ReadoutFinished { .. })
+    });
+    let enabled = || {
+        setting_row(&window, Page::Alarms, "alarm1Enabled")
+            .unwrap()
+            .checked
+    };
+    let target = !enabled();
+    actions.invoke_set_toggle("alarm1Enabled".into(), target);
+    wait(&window, &events, "confirmed alarm toggle", |_| {
+        enabled() == target
+    });
+    dispatch(held);
+    assert_eq!(target, enabled());
     stop();
 }

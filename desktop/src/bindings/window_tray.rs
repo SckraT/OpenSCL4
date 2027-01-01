@@ -62,7 +62,7 @@ impl TrayWindows {
     }
 
     /// The user closed the window. While the notification area hosts the icon the app and its session stay there;
-    /// otherwise the app ends and [`stop`] closes the session once the event loop returns.
+    /// otherwise the app ends and [`super::stop`] closes the session once the event loop returns.
     pub(super) fn close_requested(&mut self, preferences: &mut Preferences) {
         if preferences.tray_mut().can_hide() {
             // Only a window the platform actually hid is in the notification area. A failed hide leaves the app on
@@ -207,7 +207,7 @@ impl TrayWindows {
         );
     }
 
-    /// Ends the app from the notification area's Quit item: the icon goes, then the event loop, after which [`stop`]
+    /// Ends the app from the notification area's Quit item: the icon goes, then the event loop, after which [`super::stop`]
     /// closes the session and waits for the transport to be released. An explicit quit is not a hide into the
     /// notification area, so a late tray report cannot bring the window back.
     pub(super) fn quit(&mut self, preferences: &mut Preferences) {
