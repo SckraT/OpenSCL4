@@ -12,7 +12,7 @@ assignees: ""
 OS version; for Linux, also distribution, desktop environment and Wayland/X11.
 
 **Version**
-OpenSCL4 version, source commit if known, and installation method (APK, Windows installer/portable EXE, Linux package or source build). State if this is an OpenSCQ30 upstream build instead.
+OpenSCL4 version, source commit if known, and installation method (APK, Windows installer/portable EXE, Linux package or source build).
 
 **Soundcore Device**
 Device model name if the bug relates to a specific device

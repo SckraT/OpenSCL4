@@ -233,12 +233,6 @@
     "review": "Recheck archived references and authorship in #592.",
     "sha256": "926e35da1e1a67fed644372f7d2af7843db5fdcb644c076d5ceb152dfa3feec4"
   },
-  "docs/model-parity-1.2-acceptance.md": {
-    "owner": "#592",
-    "reason": "The historical capture references stay on their original revisions while current scenario command and test links are corrected.",
-    "review": "Keep historical evidence pinned; review active references again in #592.",
-    "sha256": "3a254270b1cf52afdde413fc5350642380c1d13939674ddf45b192f47beb78f8"
-  },
   "docs/model-parity-android.json": {
     "owner": "#591",
     "reason": "Active Android test links must follow the renamed Kotlin files under the current package.",

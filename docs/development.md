@@ -67,7 +67,7 @@ The [parity matrices](architecture/parity.md) use the following decisions as evi
 - CLI identification fields are restricted. Only the model and firmware are published. Raw serial numbers and Bluetooth addresses have no settings entry.
 - Keep `dualConnectionsDevices` out of the public settings catalog because the peer list publishes Bluetooth addresses. Use the dedicated peer operations for connection management.
 - Desktop device cards follow the same privacy policy, with no address, serial or Bluetooth name on a card.
-- A3955 `immersiveExperience` is acknowledgement-only with no readable state. Present it as an action. A3031 and A3951 side tone is read-only.
+- A3955 `immersiveExperience` is acknowledgement-only with no readable state. [Android exposes it as an action](../android/src/modular/parity_a3955_tests.rs). Desktop and CLI omit it from the shared catalog. A3031 and A3951 report side tone in their state, but the [CLI supports neither reads nor writes](../cli/tests/device.rs) for `sideTone`.
 - The A3951 sub-mode selects stay unexposed. The separate identity block echoes values but supplies no selection command. Raw protocol frames are not decoded as user settings.
 
 #### Local data

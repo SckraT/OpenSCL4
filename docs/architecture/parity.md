@@ -21,6 +21,6 @@ Readiness is the number of verified and accepted exception cells divided by all 
 
 ## Android
 
-The [Android inventory](../model-parity-android.json) has its own [checker](../../scripts/model_parity_android.py) and [exception registry](../model-parity-android-exceptions.md). The [Android guide](../model-parity-android.md) describes the evidence and fixture contracts. Each row identifies a model, operation and call site. Check the actual capabilities and their Android evidence, including service projections and actions. A desktop result cannot verify a widget.
+The [Android inventory](../model-parity-android.json) has its own [checker](../../scripts/model_parity_android.py) and [exception registry](../model-parity-android-exceptions.md). The [Android guide](../model-parity-android.md) describes the evidence and fixture contracts. Model rows use the model, operation and call site as their key. Application rows use only the operation and call site. Check the actual capabilities and their Android evidence, including service projections and actions. A desktop result cannot verify a widget.
 
 The default check permits tracked gaps with a reason and ticket. Strict mode blocks unresolved rows and capability gaps. Preserve the [reference data](../../core/data/README.md), distinguish mock runs from phone acceptance and retain approved privacy exclusions at their recorded scope. Use [the acceptance archive](../history/archive.md#parity) for past results and the checks above for current coverage.
