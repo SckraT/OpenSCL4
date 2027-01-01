@@ -185,9 +185,7 @@ fn a_transport_failure_keeps_the_selected_model_until_retry() {
             Box::pin(async move {
                 match attempt {
                     1 => Err(OpenError::Transport(TransportError::DeviceNotFound)),
-                    2 => Err(OpenError::Session(SessionError::Timeout(
-                        openscl4_session::IoStage::Receive,
-                    ))),
+                    2 => Err(OpenError::Timeout),
                     _ => lifecycle::start_virtual_session(model),
                 }
             })

@@ -2,19 +2,18 @@ param(
     [string]$ExePath = '',
     [ValidateSet('en', 'ru')][string]$Language = 'en',
     [ValidateSet('light', 'dark')][string]$Theme = 'light',
-    [ValidateSet('release', 'pilot')][string]$Mode = 'release',
     [ValidateSet('A3954', 'A3062', 'A3949')][string]$Device = 'A3954',
     [string]$EvidenceSet = '446',
     [string]$OutDir = '',
-    [ValidateSet('panel', 'menu')][string]$EndWith = '',
+    [ValidateSet('panel', 'menu')][string]$EndWith = 'panel',
     [ValidateSet('100', '110', '125')][string]$ContentScale = '100',
     [ValidateSet('tray', 'fault')][string]$Scenario = 'tray',
     [ValidateSet('virtual', 'virtual-one-earbud', 'virtual-fault')][string]$PilotOpener = 'virtual',
     [string]$FaultDir = ''
 )
 
-# Both launches use the modular window and debug virtual responder. Release exercises no arguments,
-# pilot checks the compatibility flag. The scenario creates a quick preset through the main window where the
+# Start the standard window without arguments and select a debug virtual responder.
+# The scenario creates a quick preset through the main window where the
 # model supports it, hides the main window into the notification area, and finds and clicks the real Windows tray
 # icon with Win32 mouse input. The panel is then read through UI Automation (states, accessible names, geometry),
 # driven with the real keyboard and mouse (Tab, Space, Enter, Escape, outside click, Open, Quit), and its native
@@ -22,19 +21,19 @@ param(
 # children on this Windows build). No app callback, direct process termination or fabricated state is used for a
 # tray action; the documented W7 debug opener/session seams supply only the virtual device, its one-earbud variant
 # or the deterministic link fault (fault directory `drop`/`recover` files). The focused `-Scenario fault` run checks
-# the live Reconnecting/disabled -> recover -> Connected sequence on the same pilot session.
+# the live Reconnecting/disabled -> recover -> Connected sequence on the same session.
 #
 # Examples:
-#   pwsh scripts/tray-panel-check.ps1 -Mode release -Language en -Theme light -ExePath <build>/debug/openscl4.exe
-#   pwsh scripts/tray-panel-check.ps1 -Mode pilot -Language ru -Theme dark -ExePath <build>/debug/openscl4.exe
-#   pwsh scripts/tray-panel-check.ps1 -Mode pilot -Device A3062 -Language en -Theme light -EndWith panel
-#   pwsh scripts/tray-panel-check.ps1 -Mode pilot -Device A3949 -Language ru -Theme dark -EndWith panel
-#   pwsh scripts/tray-panel-check.ps1 -Mode pilot -Device A3949 -PilotOpener virtual-one-earbud -Language en -Theme light -EndWith panel
-#   pwsh scripts/tray-panel-check.ps1 -Mode pilot -Scenario fault -PilotOpener virtual-fault -Language en -Theme light
+#   pwsh scripts/tray-panel-check.ps1 -Device A3954 -Language en -Theme light -EndWith panel -ExePath <build>/debug/openscl4.exe
+#   pwsh scripts/tray-panel-check.ps1 -Device A3954 -Language ru -Theme dark -EndWith menu -ExePath <build>/debug/openscl4.exe
+#   pwsh scripts/tray-panel-check.ps1 -Device A3062 -Language en -Theme light -EndWith panel
+#   pwsh scripts/tray-panel-check.ps1 -Device A3949 -Language ru -Theme dark -EndWith panel
+#   pwsh scripts/tray-panel-check.ps1 -Device A3949 -PilotOpener virtual-one-earbud -Language en -Theme light -EndWith panel
+#   pwsh scripts/tray-panel-check.ps1 -Scenario fault -PilotOpener virtual-fault -Language en -Theme light
 #
 # Each run gets a separate results directory unless -OutDir is set. With `-EvidenceSet 446` the logs are named
-# `446-tray-<mode>[-<device>][-one-earbud|-fault]-<language>-<theme>-{checks,uia}.txt` and the screenshots
-# `446-tray-<mode>[-<device>][-one-earbud|-fault]-<language>-<theme>-<name>.png`. The log never contains the config directory, the
+# `446-tray-<device>-<endWith>[-one-earbud|-fault]-<language>-<theme>-{checks,uia}.txt` and the screenshots
+# `446-tray-<device>-<endWith>[-one-earbud|-fault]-<language>-<theme>-<name>.png`. The log never contains the config directory, the
 # worktree path, the output directory, the temp directory, the user profile or the host name.
 
 $ErrorActionPreference = 'Stop'
@@ -50,12 +49,11 @@ $ExePath = (Resolve-Path -LiteralPath $ExePath).Path
 $panelTitle = [IO.Path]::GetFileNameWithoutExtension($ExePath)
 $variantTag = if ($PilotOpener -eq 'virtual-one-earbud') { '-one-earbud' } elseif ($Scenario -eq 'fault') { '-fault' } else { '' }
 $OutDir = New-WindowsUiaResultsDirectory $repoRoot $OutDir
-if (-not $EndWith) { $EndWith = if ($Mode -eq 'release') { 'panel' } else { 'menu' } }
-if ($PilotOpener -eq 'virtual-one-earbud' -and ($Mode -ne 'pilot' -or $Device -ne 'A3949')) {
-    throw '-PilotOpener virtual-one-earbud is the debug pilot one-earbud A3949 responder; use -Mode pilot -Device A3949'
+if ($PilotOpener -eq 'virtual-one-earbud' -and $Device -ne 'A3949') {
+    throw '-PilotOpener virtual-one-earbud uses the A3949 one-earbud responder; use -Device A3949'
 }
-if ($Scenario -eq 'fault' -and ($Mode -ne 'pilot' -or $Device -ne 'A3954' -or $PilotOpener -ne 'virtual-fault')) {
-    throw '-Scenario fault requires -Mode pilot -Device A3954 -PilotOpener virtual-fault'
+if ($Scenario -eq 'fault' -and ($Device -ne 'A3954' -or $PilotOpener -ne 'virtual-fault')) {
+    throw '-Scenario fault requires -Device A3954 -PilotOpener virtual-fault'
 }
 if ($PilotOpener -eq 'virtual-fault' -and $Scenario -ne 'fault') {
     throw '-PilotOpener virtual-fault is driven by -Scenario fault'
@@ -64,8 +62,7 @@ if ($Scenario -eq 'fault' -and $Language -ne 'en') {
     throw 'the fault/recovery scenario currently records its UI assertions in English; use -Language en'
 }
 
-$suffix = if ($Device -eq 'A3954') { '' } else { "-$($Device.ToLowerInvariant())" }
-$stem = "$EvidenceSet-tray-$Mode$suffix$variantTag-$Language-$Theme"
+$stem = "$EvidenceSet-tray-$($Device.ToLowerInvariant())-$EndWith$variantTag-$Language-$Theme"
 
 . (Join-Path $PSScriptRoot 'tray-check-helpers.ps1')
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
@@ -207,9 +204,11 @@ public class TrayNative {
         }
         System.Threading.Thread.Sleep(settleMilliseconds);
         POINT point;
-        if (!GetCursorPos(out point) || point.X != x || point.Y != y ||
-            GetAncestor(WindowFromPoint(point), 2).ToInt64() != hwnd) {
-            throw new InvalidOperationException("Input stopped because the pointer is outside the selected test window.");
+        if (!GetCursorPos(out point) || point.X != x || point.Y != y) {
+            throw new InvalidOperationException("Input stopped because the pointer moved before the click.");
+        }
+        if (GetAncestor(WindowFromPoint(point), 2).ToInt64() != hwnd) {
+            throw new InvalidOperationException("Input stopped because the selected test window is no longer under the pointer.");
         }
     }
 
@@ -601,28 +600,36 @@ function Get-TrayIcon {
         Start-Sleep -Milliseconds 300
         $overflowHwnd = [TrayNative]::OverflowWindow()
     }
-    $overflow = [TrayNative]::Rect($overflowHwnd)
-    $root = [System.Windows.Automation.AutomationElement]::RootElement
-    $condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'NotifyItemIcon')
-    $items = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
-    foreach ($element in $items) {
+    # Restrict the search to this Explorer flyout. Its UIA tree can be populated
+    # after the native window becomes visible, or rebuilt during the animation.
+    $condition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'NotifyItemIcon')
+    $until = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($overflowHwnd -ne 0 -and [TrayNative]::OverflowWindow() -eq $overflowHwnd -and $until.ElapsedMilliseconds -lt 4000) {
         try {
-            if ($element.Current.Name -notlike 'OpenSCL4*') { continue }
-            $rect = $element.Current.BoundingRectangle
-            if ($rect.Width -le 0 -or $rect.Height -le 0) { continue }
-            $insideX = $rect.Left -ge ($overflow.Left - 4) -and $rect.Right -le ($overflow.Right + 4)
-            $insideY = $rect.Top -ge ($overflow.Top - 4) -and $rect.Bottom -le ($overflow.Bottom + 4)
-            if ($insideX -and $insideY) {
+            $overflow = [TrayNative]::Rect($overflowHwnd)
+            $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$overflowHwnd)
+            $items = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
+            foreach ($element in $items) {
+                if ($element.Current.Name -notlike 'OpenSCL4*') { continue }
+                $rect = $element.Current.BoundingRectangle
+                if ($rect.Width -le 0 -or $rect.Height -le 0) { continue }
+                $insideX = $rect.Left -ge ($overflow.Left - 4) -and $rect.Right -le ($overflow.Right + 4)
+                $insideY = $rect.Top -ge ($overflow.Top - 4) -and $rect.Bottom -le ($overflow.Bottom + 4)
+                if (-not ($insideX -and $insideY)) { continue }
                 # Explorer exposes the overflow icon before the flyout is ready for input.
-                # Let the pointer settle, then recheck the target before the single real click.
-                [TrayNative]::Move([int](($rect.Left + $rect.Right) / 2), [int](($rect.Top + $rect.Bottom) / 2))
+                # Wait for stable bounds without hovering over the icon and starting Explorer's
+                # tooltip timer. Click moves the pointer once and checks the window under it.
                 Start-Sleep -Milliseconds 600
                 if ([TrayNative]::OverflowWindow() -ne $overflowHwnd -or
                     $element.Current.Name -notlike 'OpenSCL4*' -or
                     -not $element.Current.BoundingRectangle.Equals($rect)) { continue }
                 return [pscustomobject]@{ Left = [int]$rect.Left; Top = [int]$rect.Top; Right = [int]$rect.Right; Bottom = [int]$rect.Bottom; Place = 'overflow'; TrayRect = $taskbar; Hwnd = $overflowHwnd }
             }
-        } catch {}
+        } catch [System.Windows.Automation.ElementNotAvailableException] {
+            # Reacquire the fragment only while this flyout remains visible.
+        }
+        Start-Sleep -Milliseconds 100
     }
     Stop-TrayIconCheck 'The OpenSCL4 notification-area icon was not found in the taskbar or overflow flyout.'
 }
@@ -871,10 +878,10 @@ $profile = switch ($Device) {
 # `drop` and `recover` files. It runs real UI Automation and real tray/panel/window input against the built exe;
 # no test callback is used for any UI assertion.
 function Invoke-TrayFaultAcceptance {
-    Add-Log 'scenario: mode=pilot device=A3954 scenario=fault opener=virtual-fault language=en theme=light contentScale=100'
+    Add-Log "scenario: device=$Device scenario=$Scenario opener=$PilotOpener language=$Language theme=$Theme contentScale=$ContentScale"
     Add-Log "exe: $(Split-Path -Leaf $ExePath)"
-    Add-Log 'launch: openscl4.exe --desktop-pilot (modular window, fault responder through OPENSCL4_PILOT_TEST_OPENER=virtual-fault)'
-    $process = Start-Process -FilePath $ExePath -ArgumentList $pilotArgs -PassThru -NoNewWindow
+    Add-Log 'launch: openscl4.exe (virtual-fault)'
+    $process = Start-Process -FilePath $ExePath -PassThru -NoNewWindow
     $script:createdProcesses.Add($process)
     $script:appPid = [uint32]$process.Id
     $mainReady = Wait-Condition { $null -ne (Get-MainWindow $script:appPid $true) } 35 250
@@ -1111,13 +1118,10 @@ closeToTray = true
 "@
 $env:OPENSCL4_CONFIG_DIR = $configDirectory
 $env:SLINT_BACKEND = 'winit-software'
-$pilotArgs = @()
 $faultDirectory = ''
 $script:faultOwnedDir = ''
 Remove-Item Env:RUST_LOG -ErrorAction SilentlyContinue
-Remove-Item Env:OPENSCQ30_DEMO -ErrorAction SilentlyContinue
 $env:OPENSCL4_PILOT_TEST_OPENER = $PilotOpener
-$pilotArgs = @('--desktop-pilot')
 if ($PilotOpener -eq 'virtual-fault') {
     if ($FaultDir) {
         $faultDirectory = $FaultDir
@@ -1178,15 +1182,10 @@ if ($Scenario -eq 'fault') {
 }
 
 try {
-    Add-Log "scenario: mode=$Mode device=$Device language=$Language theme=$Theme contentScale=$ContentScale endWith=$EndWith"
+    Add-Log "scenario: device=$Device language=$Language theme=$Theme contentScale=$ContentScale endWith=$EndWith"
     Add-Log "exe: $(Split-Path -Leaf $ExePath)"
-    if ($Mode -eq 'release') {
-        Add-Log "launch: openscl4.exe (default window, responder through OPENSCL4_PILOT_TEST_OPENER=$PilotOpener)"
-        $process = Start-Process -FilePath $ExePath -PassThru -NoNewWindow
-    } else {
-        Add-Log "launch: openscl4.exe --desktop-pilot (modular window, responder through OPENSCL4_PILOT_TEST_OPENER=$PilotOpener)"
-        $process = Start-Process -FilePath $ExePath -ArgumentList $pilotArgs -PassThru -NoNewWindow
-    }
+    Add-Log "launch: openscl4.exe ($PilotOpener)"
+    $process = Start-Process -FilePath $ExePath -PassThru -NoNewWindow
     $script:createdProcesses.Add($process)
     $script:appPid = [uint32]$process.Id
     $mainReady = Wait-Condition { $null -ne (Get-MainWindow $script:appPid $true) } 35 250
@@ -1197,7 +1196,7 @@ try {
     Add-Log "main window: hwnd=0x$('{0:X}' -f $mainHwnd) $($mainWindow.Width)x$($mainWindow.Height) at $($mainWindow.Left),$($mainWindow.Top)"
     $readyPattern = "Text name='" + [regex]::Escape($labels.Connected) + "'|Slider name='" + [regex]::Escape($labels.SoundMode) + "'"
     $connectedTree = Wait-TreeMatch $mainHwnd $readyPattern 30
-    Check 'the app connects its debug demo or virtual device without Bluetooth' ($connectedTree -match $readyPattern)
+    Check 'the app connects its virtual device without Bluetooth' ($connectedTree -match $readyPattern)
     Add-Log "main window tree after start:"
     foreach ($line in ($connectedTree -split "`n")) { Add-Log "  $line" }
     $startupDeadline = (Get-Date).AddSeconds(8)
@@ -1644,7 +1643,7 @@ try {
         $hiddenAgain = Wait-Condition { $null -eq (Get-MainWindow $script:appPid $true) } 5 100
         Check 'the main window can be hidden into the tray again before the second launch' $hiddenAgain
     }
-    $second = if ($Mode -eq 'release') { Start-Process -FilePath $ExePath -PassThru -NoNewWindow } else { Start-Process -FilePath $ExePath -ArgumentList $pilotArgs -PassThru -NoNewWindow }
+    $second = Start-Process -FilePath $ExePath -PassThru -NoNewWindow
     $script:createdProcesses.Add($second)
     $secondExited = $second.WaitForExit(20000)
     Check 'the second app launch exits on its own without opening a second window' ($secondExited -and $second.ExitCode -eq 0)
@@ -2021,7 +2020,7 @@ try {
     Check 'the pilot log records one session at a time, each opened session closed before the explicit exit' (($events -join ',') -eq $expectedEvents -and $alternates)
     Check 'the pilot log shows the transport session was closed after the last user action' ($events.Count -ge 2 -and $events[-1] -eq 'closed')
     Check 'the pilot log carries no MAC-like device address' (-not (($logLines -join "`n") -match '(?i)\b([0-9A-F]{2}[:-]){5}[0-9A-F]{2}\b'))
-        Check 'the release log records the app version and no error' (($logLines.Count -ge 1) -and (($logLines -join "`n") -match 'OpenSCL4 2\.') -and -not (($logLines -join "`n") -match '(?im)^\S+Z\s+ERROR\b'))
+    Check 'the release log records the app version and no error' (($logLines.Count -ge 1) -and (($logLines -join "`n") -match 'OpenSCL4 2\.') -and -not (($logLines -join "`n") -match '(?im)^\S+Z\s+ERROR\b'))
     Add-Log "recovered from clipped first show: $($script:recoveredFromClippedFirstShow)"
 } catch {
     Add-Log "SCENARIO ERROR: $($_.Exception.Message)"

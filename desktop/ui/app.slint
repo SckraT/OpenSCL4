@@ -149,9 +149,7 @@ export component AppWindow inherits Window {
                     if AppState.page == Page.settings: SettingsPage {
                         wide: root.wide-page;
                     }
-                    // The diagnostics page belongs to the modular window alone: the legacy release path never
-                    // publishes the flag, so its navigation and the page stay hidden there (#320).
-                    if AppState.page == Page.diagnostics && AppState.modular: DiagnosticsPage { }
+                    if AppState.page == Page.diagnostics: DiagnosticsPage { }
                 }
             }
             StatusBar { }

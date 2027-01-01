@@ -184,13 +184,13 @@ Done when the capture shows the state you meant to reach, not merely that a comm
 
 For commands shared by the tray and main window, use `cargo test --locked -p openscl4-desktop --lib` for a narrow check. A full Desktop package run on the same SHA with the same features already covers these tests. Verify [actions across surfaces](../../../docs/agents/testing-standards.md#actions-across-surfaces) through the requested backend. Check the actual retry and outbound frames, including a refusal or a no-op.
 
-For Windows shell acceptance, check whether the assigned checkout includes `scripts/tray-panel-check.ps1`. Inspect its parameters and use a build from the reviewed SHA. Run only the requested paths. For example, on a branch with the virtual pilot opener, use a debug build and an isolated evidence directory.
+For Windows shell acceptance, check whether the assigned checkout includes `scripts/tray-panel-check.ps1`. Inspect its parameters and use a build from the reviewed SHA. Run only the requested paths. Use a debug build and an isolated evidence directory for virtual devices.
 
 ```powershell
-pwsh scripts/tray-panel-check.ps1 -Mode pilot -Language ru -Theme dark -ExePath $exe -OutDir $evidence
+pwsh scripts/tray-panel-check.ps1 -Device A3954 -EndWith menu -Language ru -Theme dark -ExePath $exe -OutDir $evidence
 ```
 
-Set `$exe` and `$evidence` to the actual paths before running. Record the source SHA, executable hash, mode, locale, theme and observed actions. Separate headless tests, shell input and device evidence. If the script or a Windows session is unavailable, report the missing coverage and run the available backend checks.
+Set `$exe` and `$evidence` to the actual paths before running. Record the source SHA, executable hash, device, responder, exit action, locale, theme and observed actions. Separate headless tests, shell input and device evidence. If the script or a Windows session is unavailable, report the missing coverage and run the available backend checks.
 
 ## Traps
 

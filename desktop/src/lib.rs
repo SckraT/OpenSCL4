@@ -83,10 +83,6 @@ pub fn config_directory() -> anyhow::Result<PathBuf> {
             !test_opener.is_empty(),
             "OPENSCL4_PILOT_TEST_OPENER requires a non-empty value"
         );
-        ensure!(
-            std::env::var_os("OPENSCL4_PILOT_WINDOW").is_none(),
-            "OPENSCL4_PILOT_TEST_OPENER requires the main window (unset OPENSCL4_PILOT_WINDOW)"
-        );
         let standard = dirs::config_dir().map(|directory| directory.join("openscl4"));
         return isolated_test_config_directory(
             requested.as_deref(),

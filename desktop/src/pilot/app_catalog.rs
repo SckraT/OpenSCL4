@@ -1,4 +1,4 @@
-//! The existing Add device dialog in the closed pilot's window, with the modular catalog path.
+//! The Add device dialog and the saved-device catalog.
 //!
 //! The dialog is `desktop/ui/pages/add_device.slint`, unchanged in shape: the exact model first, then which of the
 //! platform's paired devices it is. Discovery goes through the shared [`openscl4_lib::Discovery`] rules over a
@@ -9,10 +9,7 @@
 //! written as the release client writes it and its card names the reason instead of disappearing (the catalog's
 //! `UnavailableRecord` rule).
 //!
-//! The dialog's demo mode is not offered in this window: the modular core opens saved records through its transport,
-//! and the window's reproducible demo device is the virtual entry (#298). Writing a demo record would be a saved
-//! record no transport here could open, so the pilot hides that part of the dialog (`AppState.add-demo-unavailable`)
-//! and installs no handler that would write one. The release window keeps its demo mode unchanged.
+//! The virtual A3954 is always in the catalog. Only a paired device can become a saved record.
 //!
 //! Every request carries a token. Choosing another model abandons the current request. Closing the dialog clears
 //! the window flag. The next add-dialog action or discovery/pairing result triggers sync, which cancels the
@@ -289,8 +286,6 @@ impl AddFlow {
         state.set_adding(self.adding);
         state.set_model_query(self.query.clone().into());
         state.set_model_kind(self.kind);
-        // The pilot's dialog has no demo mode; the release window leaves its own choice alone.
-        state.set_add_demo(false);
         state.set_add_loading(self.loading);
         state.set_add_bluetooth_off(self.bluetooth_off);
         state.set_models(ModelRc::new(VecModel::from(view::model_options(

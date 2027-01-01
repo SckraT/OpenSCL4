@@ -250,6 +250,46 @@ fn a3949_read_only_bands_reject_both_forms_of_custom_write_without_a_frame() {
 }
 
 #[test]
+fn a3949_with_one_earbud_disables_factory_chips_and_refuses_a_stale_action_without_a_write() {
+    use i_slint_backend_testing::ElementHandle;
+    element_platform();
+    let window = element_window(|_| {});
+    let opener = Arc::new(RecordingOpener::new());
+    let ledger = opener.ledger();
+    let events = start_for_test(&window, opener);
+    wait_for_connected(&window, &events);
+
+    // The A3949 reports TWS at offset 1. Change only that byte in its real state response.
+    ledger.override_state_byte(1, 0);
+    let actions = window.global::<Actions>();
+    actions.invoke_connect("3".into());
+    wait_for_connected(&window, &events);
+    let app = window.global::<AppState>();
+    assert_eq!(app.get_device_code(), "A3949");
+    assert!(app.get_one_earbud());
+    actions.invoke_navigate(Page::Equalizer);
+    actions.invoke_eq_expand(true);
+    let piano = app
+        .get_eq_presets()
+        .iter()
+        .find(|preset| preset.value == "Piano")
+        .expect("factory preset");
+    let chip = ElementHandle::find_by_accessible_label(&window, piano.label.as_str())
+        .find(|element| element.accessible_enabled().is_some())
+        .expect("factory chip in the accessibility tree");
+    assert_eq!(chip.accessible_enabled(), Some(false));
+    let before = ledger.frames().len();
+    chip.invoke_accessible_default_action();
+    assert!(app.get_error_message().key.is_empty());
+    // An action queued before the controls were disabled must also be refused by the session.
+    actions.invoke_apply_factory_equalizer_preset(piano.value);
+    assert_eq!(app.get_eq_outcome(), crate::EqOutcome::Unavailable);
+    assert_eq!(app.get_eq_preset(), "SoundcoreSignature");
+    assert_eq!(ledger.frames().len(), before);
+    stop();
+}
+
+#[test]
 fn a3909_acknowledgement_never_substitutes_the_requested_bands() {
     let window = seeded_headless_window();
     let opener = Arc::new(RecordingOpener::new());

@@ -9,8 +9,7 @@
 //! rather than a cached client copy.
 //!
 //! The module lives in `lib/src/client` because the mapping is shared behavior:
-//! the command line's `device` command, the closed desktop pilot
-//! (`openscl4 --desktop-pilot`) and the Android standard modular screen
+//! the `device` command, Desktop and the Android screen
 //! (`android/src/modular/catalog.rs`) all read and write settings through this
 //! one table, so they cannot disagree about a setting id, an option code, a
 //! range or the command a choice sends.

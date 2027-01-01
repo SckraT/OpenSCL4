@@ -1136,7 +1136,8 @@ mod tests {
         assert_eq!(entries.len(), 2, "the virtual entry, then the saved one");
         assert!(entries[0].demo);
         assert!(!entries[1].demo);
-        assert_eq!(entries[1].profile(), "Liberty 4 Pro (A3954)");
+        assert_eq!(entries[1].label, "Liberty 4 Pro");
+        assert_eq!(entries[1].model.code(), "A3954");
     }
 
     #[test]

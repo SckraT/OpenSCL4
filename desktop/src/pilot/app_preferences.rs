@@ -1,11 +1,7 @@
-//! The app's own settings in the closed pilot's existing window: how it looks and speaks, its home screen, the
-//! notification area and the app's own actions.
+//! Appearance, language, home screen and notification area settings.
 //!
-//! `#299` returns the release window's Settings page to `--desktop-pilot`. The page's values and handlers are the
-//! release client's own ([`Config`], [`Presentation`], `crate::app::tray`), so the same `openscl4-config.toml` gives
-//! both entries the window the user saved (`#139`, `#273`): the theme, accent, content scale, device colour and
-//! card order are resolved once in [`crate::presentation`], and a change made in the window is saved and applied at
-//! once.
+//! The window reads `openscl4-config.toml` through [`Config`] and applies changes immediately through
+//! [`Presentation`] and [`crate::app::tray`].
 //!
 //! A change of the appearance, the device colour, the one-earbud badge, the card order, the app language or the
 //! notification area never touches the session: the one [`openscl4_session::SessionHandle`] of the window keeps
@@ -245,9 +241,6 @@ impl Preferences {
         // W7 wires the Windows panel/menu sections to the session; Linux keeps the pilot's previous
         // behaviour, where the optional tray composition choices are not offered.
         state.set_app_tray_items_available(pilot_tray_sections(platform));
-        // The shared Toggle, CheckRow, Segmented option and Swatch controls are part of this window's keyboard
-        // chain, as in the release window (#346). The comparison stand keeps the property at its default, false.
-        state.set_app_controls_focusable(true);
     }
 
     /// Applies the platform's report about the icon and says whether the shell stopped hosting it.

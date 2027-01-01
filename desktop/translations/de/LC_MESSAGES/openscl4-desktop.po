@@ -232,9 +232,6 @@ msgstr "Abbrechen"
 msgid "Connect"
 msgstr "Verbinden"
 
-msgid "Connect again"
-msgstr "Erneut verbinden"
-
 msgid "Bluetooth settings"
 msgstr "Bluetooth-Einstellungen"
 
@@ -336,12 +333,6 @@ msgstr "Wähle das mit diesem Computer gekoppelte Gerät. Fehlt es in der Liste,
 msgid "Another model"
 msgstr "Anderes Modell"
 
-msgid "Demo mode"
-msgstr "Demomodus"
-
-msgid "Explore the interface without real headphones"
-msgstr "Die Oberfläche ohne echte Kopfhörer erkunden"
-
 msgid "Paired devices"
 msgstr "Gekoppelte Geräte"
 
@@ -380,9 +371,6 @@ msgstr "Mit diesem Computer gekoppelt"
 
 msgid "Could not add the device."
 msgstr "Das Gerät konnte nicht hinzugefügt werden."
-
-msgid "Demo mode uses simulated device data and does not control real headphones."
-msgstr "Der Demomodus nutzt simulierte Gerätedaten und steuert keine echten Kopfhörer."
 
 msgid "Back"
 msgstr "Zurück"
@@ -1113,9 +1101,6 @@ msgstr "Basiert auf {} von Kyle Scheuing und weiteren Mitwirkenden."
 msgid "Diagnostics"
 msgstr "Diagnose"
 
-msgid "Copy the latest log entries to find the cause of a problem."
-msgstr "Die neuesten Protokolleinträge kopieren, um die Ursache eines Problems zu finden."
-
 msgid "Copy logs"
 msgstr "Protokolle kopieren"
 
@@ -1146,31 +1131,8 @@ msgstr "Desktop und Schnellzugriff"
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
 
-msgid "Accepted"
-msgstr "Akzeptiert"
-
 msgid "LDAC"
 msgstr "LDAC"
-
-msgid "Disconnect"
-msgstr "Trennen"
-
-msgid "Capture frames"
-msgstr "Frames aufzeichnen"
-
-msgid "Atmospheric pressure"
-msgstr "Luftdruck"
-
-msgid "Remote camera"
-msgstr "Fernkamera"
-
-msgid "Find device"
-msgstr "Gerät suchen"
-
-msgid "Spatial audio on the case"
-msgstr "Raumklang am Case"
-msgid "{}: {}"
-msgstr "{}: {}"
 
 msgid "Volume up"
 msgstr "Lautstärke erhöhen"
@@ -1202,14 +1164,8 @@ msgstr "Deaktiviert"
 msgid "Action {}"
 msgstr "Aktion {}"
 
-msgid "Reset buttons"
-msgstr "Tasten auf Standardeinstellungen zurücksetzen"
-
 msgid "Device {}"
 msgstr "Gerät {}"
-
-msgid "Case language"
-msgstr "Sprache des Ladeetuis"
 
 msgid "Japanese"
 msgstr "Japanisch"

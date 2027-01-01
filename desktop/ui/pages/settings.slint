@@ -57,7 +57,6 @@ component Swatch inherits Rectangle {
     accessible-action-default => { clicked(); }
     forward-focus: focus;
     focus := FocusScope {
-        enabled: AppState.app-controls-focusable;
         key-pressed(event) => {
             if event.text == " " || event.text == "\n" { clicked(); return accept; }
             reject
@@ -292,9 +291,7 @@ component AsideColumn inherits VerticalLayout {
             clicked => { Actions.edit-layout(); }
         }
     }
-    // The modular window opens the diagnostics page from here; the page owns the capture, the review and the
-    // archive, so this is a compact way in rather than a second panel with its own actions (#320).
-    if AppState.modular: Panel {
+    Panel {
         inner-padding: Theme.space-4;
         HorizontalLayout {
             spacing: 11px;
@@ -329,18 +326,6 @@ component AsideColumn inherits VerticalLayout {
                     }
                 }
             }
-        }
-    }
-    // The legacy release path has no diagnostics page, so its Settings page keeps the panel it always had.
-    if !AppState.modular: AsidePanel {
-        title: @tr("Diagnostics");
-        icon: Icons.shield;
-        text: @tr("Copy the latest log entries to find the cause of a problem.");
-        Button {
-            text: @tr("Copy logs");
-            has-icon: true;
-            icon: Icons.copy;
-            clicked => { Actions.copy-logs(); }
         }
     }
     AsidePanel {

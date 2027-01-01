@@ -1,4 +1,4 @@
-//! The pilot's device selector.
+//! The window's virtual and saved devices.
 //!
 //! It offers the virtual Liberty 4 Pro used by the reproducible contract tests and the saved records of the
 //! release client's 1.x device list. Every saved record is matched to the modular core through the shared
@@ -13,11 +13,6 @@
 //! RFCOMM service UUID and the session identifies the device from the link itself, so the UUID that names another
 //! public code wins over the saved record and the window blocks the record (a later snapshot of that session is
 //! not attributed to the record).
-//!
-//! The metadata of the selected profile and the result of its open attempt are one linked pair: the result is
-//! in progress while the transport and the session open the profile, failed when the opener refuses or the
-//! session ends before confirming it, and started only once the session's own snapshot confirms the device.
-//! A later link loss of a confirmed session belongs to the connection binding, not to this result.
 //!
 //! The address is kept only to resolve the platform transport. No address, serial, Bluetooth name or log line
 //! reaches the window, the published open result or the trace output: entries are labelled with the model name
@@ -36,13 +31,8 @@ use openscl4_lib::{
     DeviceModel,
     storage::{PairedDevice, SavedDevicesError, SavedDevicesStore},
 };
-use openscl4_session::{ConnectionState, ModelDriver, SessionError, SessionView, registry};
+use openscl4_session::{ConnectionState, ModelDriver, SessionView, registry};
 use openscl4_transport::RedactedMac;
-use slint::{ComponentHandle, ModelRc, VecModel};
-
-use super::lifecycle::OpenError;
-use super::ui::{PilotDevice, PilotDevices, PilotWindow};
-
 /// The model the selector's virtual entry answers as. The virtual responder the reproducible contract tests
 /// replay is the Liberty 4 Pro; the session reads that identity from the state response.
 const VIRTUAL_MODEL: ModelDriver = ModelDriver::A3954;
@@ -108,15 +98,9 @@ impl DeviceEntry {
         }
     }
 
-    /// One saved Liberty 4 Pro record; the comparison stand's tests build their entries with it.
+    /// One saved Liberty 4 Pro record for the debug virtual opener.
     pub(super) fn saved_a3954(label: String, mac: RedactedMac) -> Self {
         Self::saved(VIRTUAL_MODEL, label, mac)
-    }
-
-    /// The metadata the window shows next to the result of opening this entry: the model name and the public
-    /// code, never the address.
-    pub(super) fn profile(&self) -> String {
-        format!("{} ({})", self.label, self.model.code())
     }
 
     /// Whether the app's catalog holds this entry as a saved record, so its card can offer Forget.
@@ -210,7 +194,7 @@ pub(super) enum CatalogError {
 }
 
 impl CatalogError {
-    /// The stable variant of the failure, for the closed pilot's diagnostics.
+    /// The stable failure code for diagnostics.
     pub(super) fn code(self) -> &'static str {
         match self {
             Self::Database => "SavedDevices(Database)",
@@ -378,7 +362,7 @@ fn catalog_from_records(records: Result<Vec<PairedDevice>, SavedDevicesError>) -
         }
         Err(error) => {
             // The storage error formats itself without the database path or device identifiers.
-            tracing::warn!("the pilot could not read the saved device list: {error}");
+            tracing::warn!("could not read the saved device list: {error}");
             Catalog::new(Vec::new(), Some(CatalogError::Database))
         }
     }
@@ -468,162 +452,6 @@ pub(super) fn confirmed_model(view: &SessionView) -> Option<ModelDriver> {
         | ConnectionState::PoweredOff
         | ConnectionState::Closed
         | ConnectionState::Failed(_) => None,
-    }
-}
-
-/// The result of opening the selected profile, as the card shows it.
-///
-/// The profile metadata and this result are one linked pair: every result names the profile it belongs
-/// to. The open is in progress until the session itself confirms the selected profile, so a transport
-/// that resolves the device but then fails to open a session cannot leave a stale success on the card.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum OpenResult {
-    /// No open attempt has been started since the window appeared.
-    Idle,
-    /// The transport or the session is still opening the selected profile.
-    Opening,
-    /// The session confirmed the selected profile, so the open succeeded.
-    Started,
-    /// The attempt ended without a confirmed session for the selected profile.
-    Failed(OpenError),
-}
-
-/// The selector's published state and the device list behind it. Lives on the UI thread.
-pub(super) struct DeviceBinding {
-    entries: Vec<DeviceEntry>,
-    error_code: &'static str,
-    selected: Option<usize>,
-    opening: bool,
-    profile: String,
-    open_result: OpenResult,
-}
-
-impl DeviceBinding {
-    pub(super) fn new(catalog: Catalog) -> Self {
-        Self {
-            entries: catalog.entries().to_vec(),
-            error_code: catalog.error_code(),
-            selected: None,
-            opening: false,
-            profile: String::new(),
-            open_result: OpenResult::Idle,
-        }
-    }
-
-    /// The entry the pilot opens first when the window appears.
-    pub(super) fn first(&self) -> Option<DeviceEntry> {
-        self.entries.first().cloned()
-    }
-
-    /// The selected entry, or the first one when nothing is selected.
-    pub(super) fn selected_entry(&self) -> Option<DeviceEntry> {
-        self.selected
-            .and_then(|id| self.entries.get(id))
-            .cloned()
-            .or_else(|| self.first())
-    }
-
-    /// Marks the selection, so the window shows it before the open attempt begins.
-    pub(super) fn select(&mut self, window: &PilotWindow, id: usize) -> Option<DeviceEntry> {
-        let entry = self.entries.get(id)?.clone();
-        self.selected = Some(id);
-        self.opening = false;
-        self.publish(window);
-        Some(entry)
-    }
-
-    /// The transport open started: the previous session is gone and this profile is being opened.
-    pub(super) fn opening(&mut self, window: &PilotWindow, entry: &DeviceEntry) {
-        self.selected = Some(entry.id);
-        self.opening = true;
-        self.profile = entry.profile();
-        self.open_result = OpenResult::Opening;
-        self.publish(window);
-    }
-
-    /// The session for the selected profile exists. Its result stays in progress until the session
-    /// confirms the device in its own snapshot.
-    pub(super) fn opened(&mut self, window: &PilotWindow, entry: &DeviceEntry) {
-        self.opening = false;
-        self.profile = entry.profile();
-        self.publish(window);
-    }
-
-    /// The transport could not be resolved or opened, so no session exists for the selected profile.
-    pub(super) fn failed(&mut self, window: &PilotWindow, entry: &DeviceEntry, error: OpenError) {
-        self.opening = false;
-        self.profile = entry.profile();
-        self.open_result = OpenResult::Failed(error);
-        self.publish(window);
-    }
-
-    /// Updates the selected profile's result and returns whether this view confirms it for writes.
-    pub(super) fn apply_view(&mut self, window: &PilotWindow, view: &SessionView) -> bool {
-        let Some(entry) = self.selected.and_then(|id| self.entries.get(id)) else {
-            return false;
-        };
-        let expected = entry.model;
-        let opening = self.open_result == OpenResult::Opening;
-        let result = match view.connection {
-            ConnectionState::Ready(state) if state.model == expected => OpenResult::Started,
-            ConnectionState::Ready(state) => OpenResult::Failed(OpenError::ProfileMismatch {
-                expected,
-                actual: state.model,
-            }),
-            ConnectionState::Unidentified(identity) => OpenResult::Failed(match identity.model {
-                Some(actual) if actual != expected => {
-                    OpenError::ProfileMismatch { expected, actual }
-                }
-                _ => OpenError::ProfileUnconfirmed(identity.reason),
-            }),
-            ConnectionState::Failed(error) if opening => {
-                OpenResult::Failed(OpenError::Session(error))
-            }
-            ConnectionState::PoweringOff
-            | ConnectionState::PoweredOff
-            | ConnectionState::Closed
-                if opening =>
-            {
-                OpenResult::Failed(OpenError::Session(SessionError::Closed))
-            }
-            _ => return false,
-        };
-        if self.open_result != result {
-            self.open_result = result;
-            self.publish(window);
-        }
-        result == OpenResult::Started
-    }
-
-    /// The published typed result of the open attempt, linked to the profile metadata it belongs to.
-    fn open_result_text(&self) -> String {
-        match self.open_result {
-            OpenResult::Idle => String::new(),
-            OpenResult::Opening => format!("Opening({})", self.profile),
-            OpenResult::Started => format!("Started({})", self.profile),
-            OpenResult::Failed(error) => format!("Failed({}, {error:?})", self.profile),
-        }
-    }
-
-    /// Publishes the list, the selection and the linked metadata/result of the last open attempt.
-    pub(super) fn publish(&self, window: &PilotWindow) {
-        let global = window.global::<PilotDevices>();
-        let devices = self
-            .entries
-            .iter()
-            .map(|entry| PilotDevice {
-                id: entry.id as i32,
-                label: entry.label.clone().into(),
-                demo: entry.demo,
-            })
-            .collect::<Vec<_>>();
-        global.set_devices(ModelRc::new(VecModel::from(devices)));
-        global.set_selected(self.selected.map_or(-1, |id| id as i32));
-        global.set_opening(self.opening);
-        global.set_profile(self.profile.clone().into());
-        global.set_open_result(self.open_result_text().into());
-        global.set_open_failed(matches!(self.open_result, OpenResult::Failed(_)));
-        global.set_catalog_code(self.error_code.into());
     }
 }
 
@@ -806,9 +634,11 @@ mod tests {
         assert!(entries[0].demo);
         assert_eq!(entries[1].id, 1);
         assert!(!entries[1].demo);
-        assert_eq!(entries[1].profile(), "Liberty 4 Pro (A3954)");
+        assert_eq!(entries[1].label, "Liberty 4 Pro");
+        assert_eq!(entries[1].model, ModelDriver::A3954);
         assert_eq!(entries[2].id, 2);
-        assert_eq!(entries[2].profile(), "Space One Pro (A3062)");
+        assert_eq!(entries[2].label, "Space One Pro");
+        assert_eq!(entries[2].model, ModelDriver::A3062);
     }
 
     #[test]

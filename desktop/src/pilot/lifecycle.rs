@@ -30,9 +30,7 @@ use std::{
 };
 
 use openscl4_models::{D1202_SERVICE_ID, D1202C_SERVICE_ID, ModelDriver};
-use openscl4_session::{
-    ReconnectPolicy, SessionError, SessionHandle, SessionRunner, UnidentifiedReason,
-};
+use openscl4_session::{ReconnectPolicy, SessionHandle, SessionRunner};
 use openscl4_transport::{ConnectTarget, RedactedMac, TransportError};
 use openscl4_transport_mock::{
     ControllableVirtualSoundcoreDevice, VirtualA3062, VirtualA3116, VirtualA3330, VirtualA3876,
@@ -71,15 +69,6 @@ pub(super) enum OpenError {
     PlatformUnsupported,
     /// The platform transport could not resolve or open the selected saved device.
     Transport(TransportError),
-    /// The session ended before it could confirm the selected profile.
-    Session(SessionError),
-    /// The session identified a different model at the selected address.
-    ProfileMismatch {
-        expected: ModelDriver,
-        actual: ModelDriver,
-    },
-    /// The session could not confirm a usable state for the selected profile.
-    ProfileUnconfirmed(UnidentifiedReason),
     /// This debug-only seam has no virtual responder for the selected entry's model.
     NoVirtualResponder(ModelDriver),
     /// The transport discovery or the session start exceeded [`OPEN_ATTEMPT_TIMEOUT`].

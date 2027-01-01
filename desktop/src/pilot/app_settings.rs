@@ -49,7 +49,6 @@ use super::{
     app_session::SessionRef,
     banner::{self, BannerBinding, CommandToken, FailureTone, RetryAction},
     commands::{self, End},
-    settings,
 };
 
 mod pages;
@@ -1017,7 +1016,7 @@ impl SettingsBinding {
     /// typed end of its own contract: the acknowledgement never becomes a value the page shows, because the
     /// confirmed snapshot the shell keeps is the only value source. A write the device did not confirm is the
     /// window's usual failure banner.
-    pub(super) fn apply_report(&mut self, window: &AppWindow, report: settings::Report) {
+    pub(super) fn apply_report(&mut self, window: &AppWindow, report: commands::Finished) {
         // A result without a request the window is waiting for belongs to a superseded command; it must not
         // resolve or replace the banner of the command actually shown.
         let Some(token) = self.pending.take() else {
@@ -1179,15 +1178,7 @@ impl SettingsBinding {
             self.banner
                 .submit(generation, RetryAction::Setting(request))
         });
-        let finished = move |finished: commands::Finished| Event::SettingsFinished {
-            epoch,
-            report: settings::Report {
-                area: request.area(),
-                generation: finished.generation,
-                snapshot_revision: finished.snapshot_revision,
-                end: finished.end,
-            },
-        };
+        let finished = move |report| Event::SettingsFinished { epoch, report };
         let waiting = match command {
             SettingCommand::Session(command) => {
                 match commands::submit(

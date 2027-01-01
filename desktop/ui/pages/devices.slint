@@ -31,8 +31,7 @@ component DeviceCardView inherits Rectangle {
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
-            // Only a saved record is in the app's catalog: the pilot's virtual entry is not, so removing it has
-            // nothing to forget (#301).
+            // Only saved records offer Forget. The virtual device has no saved record (#301).
             if root.card.forgettable: IconButton {
                 icon: Icons.trash;
                 label: @tr("Forget device");
@@ -276,16 +275,6 @@ export component ConnectionState inherits VerticalLayout {
             has-icon: true;
             icon: Icons.external;
             clicked => { Actions.open-system-settings(SystemPage.bluetooth); }
-        }
-        // The pilot opens a catalog entry from its card, which installs Connect; this screen's action is the release
-        // window's reconnect and would share the error banner's Retry, so the pilot leaves it hidden and offers My
-        // devices instead. The release window keeps the button (the pilot-only flag is false there).
-        if AppState.connection != Connection.connecting && AppState.connection != Connection.recovering && AppState.connection != Connection.bluetooth-off && !AppState.pilot-limited: Button {
-            text: AppState.connection == Connection.lost ? @tr("Connect again") : @tr("Connect");
-            kind: ButtonKind.primary;
-            has-icon: true;
-            icon: Icons.bluetooth;
-            clicked => { Actions.retry(); }
         }
         if AppState.connection != Connection.connecting && AppState.connection != Connection.recovering: Button {
             text: @tr("My devices");

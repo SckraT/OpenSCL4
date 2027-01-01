@@ -6,6 +6,8 @@ This file records changes to OpenSCL4. See [OpenSCL4 Releases](https://github.co
 
 ### Clients
 
+- Start the Desktop app with `openscl4` and no arguments. Remove `--desktop-pilot` from shortcuts and scripts. It now returns CLI usage error 2. To explore the app without Bluetooth, choose the virtual Liberty 4 Pro (A3954) in **My devices**.
+
 - Make `openscl4` the single public command: started without arguments it opens the Slint window, and every subcommand runs the command line (`list-models`, `paired-devices`, `device`, `scenario`, `completions`). The Windows release program is a console application, so `cmd` and PowerShell wait for a subcommand and keep its exit code; a window start releases the console again before the window opens, without touching a console that the terminal shares. The headless `openscl4-cli` build keeps the command line testable without graphics dependencies and presents its own name; the README generator, manual page, completions, README and CI use the matching name.
 
 - Breaking CLI change: use `scenario` in both executable files instead of the former `pilot` subcommand. There is no alias: the old command returns usage error 2. Scenario arguments and JSON field names remain unchanged, except that the D1202/D1202C settings cycle no longer performs or reports the irreversible button reset; use the explicit `--reset-buttons` action separately.

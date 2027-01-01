@@ -41,9 +41,6 @@ use openscl4_profiles::{
 };
 use openscl4_session::QuickPresetValues;
 
-/// The legacy A3954 marker for user-defined equalizer gains; [`crate::equalizer::CUSTOM_PRESET_ID`] owns the value.
-pub(super) use crate::equalizer::CUSTOM_PRESET_ID;
-
 /// The sound mode and curve the card currently confirms, which a new profile or preset saves.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Current {
@@ -361,25 +358,6 @@ impl Library {
         .ok_or(LibraryError::PresetExists)
     }
 
-    /// The comparison window saves or replaces the full preset in one step.
-    pub(super) fn save_quick_preset(
-        &mut self,
-        model: ModelDriver,
-        name: &str,
-        current: Current,
-    ) -> Result<(), LibraryError> {
-        let preset = Self::capture_preset(model, name, current)?;
-        self.update_snapshot(None, |_, snapshot| {
-            let saved = &mut snapshot.quick_presets;
-            match saved.iter_mut().find(|entry| entry.key == preset.key) {
-                Some(entry) => *entry = preset,
-                None => saved.push(preset),
-            }
-            true
-        })?;
-        Ok(())
-    }
-
     /// The session request of a saved equalizer profile, if the profile exists for `model`.
     pub(super) fn profile_values(
         &self,
@@ -549,11 +527,6 @@ impl Library {
         })?;
         self.refresh()?;
         changed.then_some(()).ok_or(LibraryError::UnknownPreset)
-    }
-
-    /// The comparison stand only needs to know if the effective fields match.
-    pub(super) fn preset_matches(&self, model: ModelDriver, name: &str, current: Current) -> bool {
-        self.preset_status(model, name, current, false) == PresetStatus::MatchesCurrent
     }
 
     /// Project only the fields that the session would write. The binding already
@@ -911,7 +884,7 @@ mod tests {
             ..Current::default()
         };
         library
-            .save_quick_preset(ModelDriver::A3954, "Работа", current)
+            .insert_quick_preset(ModelDriver::A3954, "Работа", current)
             .expect("save a preset");
 
         let reopened = Library::open(store(&directory)).0;
@@ -930,16 +903,21 @@ mod tests {
             "the strength is carried as the measured position"
         );
         assert_eq!(values.equalizer, Some(saved_curve(&gains(60))));
-        assert!(reopened.preset_matches(ModelDriver::A3954, "Работа", current));
-        assert!(
-            !reopened.preset_matches(
+        assert_eq!(
+            reopened.preset_status(ModelDriver::A3954, "Работа", current, false),
+            PresetStatus::MatchesCurrent
+        );
+        assert_eq!(
+            reopened.preset_status(
                 ModelDriver::A3954,
                 "Работа",
                 Current {
                     sound_mode: Some(SoundModeSetting::NORMAL),
                     ..current
-                }
+                },
+                false,
             ),
+            PresetStatus::NotApplied,
             "a different confirmed mode does not match the preset"
         );
     }
@@ -955,7 +933,7 @@ mod tests {
             ..Current::default()
         };
         library
-            .save_quick_preset(model, name, current)
+            .insert_quick_preset(model, name, current)
             .expect("save the confirmed ambient mode");
 
         let reopened = Library::open(store(&directory)).0;
@@ -980,8 +958,14 @@ mod tests {
             )),
             reopened.stored_quick_preset_values(model, name)
         );
-        assert!(reopened.preset_matches(model, name, current));
-        assert!(!reopened.preset_matches(model, name, Current::default()));
+        assert_eq!(
+            reopened.preset_status(model, name, current, false),
+            PresetStatus::MatchesCurrent
+        );
+        assert_eq!(
+            reopened.preset_status(model, name, Current::default(), false),
+            PresetStatus::NotApplied
+        );
         assert!(
             fields_of(Current {
                 ambient_sound_mode: Some(SoundMode::AirplaneMode),
@@ -1000,7 +984,7 @@ mod tests {
             ..Current::default()
         };
         library
-            .save_quick_preset(ModelDriver::A3909, "Тихий", current)
+            .insert_quick_preset(ModelDriver::A3909, "Тихий", current)
             .expect("save the curve-only preset");
 
         let values = library
@@ -1010,7 +994,10 @@ mod tests {
         assert_eq!(values.sound_mode, None);
         assert_eq!(values.ambient_sound_mode, None);
         assert_eq!(values.equalizer, current.equalizer);
-        assert!(library.preset_matches(ModelDriver::A3909, "Тихий", current));
+        assert_eq!(
+            library.preset_status(ModelDriver::A3909, "Тихий", current, false),
+            PresetStatus::MatchesCurrent
+        );
     }
 
     #[test]
@@ -1297,7 +1284,7 @@ mod tests {
         let gains = [60; EQUALIZER_BANDS + 4];
         let setting = saved_curve(&gains);
         assert_eq!(setting.volume_adjustments.len(), EQUALIZER_BANDS);
-        assert_eq!(setting.preset_id, CUSTOM_PRESET_ID);
+        assert_eq!(setting.preset_id, crate::equalizer::CUSTOM_PRESET_ID);
     }
 
     #[test]
@@ -1317,7 +1304,7 @@ mod tests {
             Err(LibraryError::EmptyName)
         ));
         assert!(matches!(
-            library.save_quick_preset(
+            library.insert_quick_preset(
                 ModelDriver::A3954,
                 "",
                 Current {
@@ -1337,7 +1324,7 @@ mod tests {
             "nothing confirmed means nothing to save"
         );
         assert!(matches!(
-            library(&tempfile::tempdir().expect("temporary directory")).save_quick_preset(
+            library(&tempfile::tempdir().expect("temporary directory")).insert_quick_preset(
                 ModelDriver::A3954,
                 "Пусто",
                 Current::default()
@@ -1527,7 +1514,7 @@ mod tests {
     fn saving_a_preset_preserves_external_preset_edits() {
         assert_external_presets_survive(|library, model| {
             library
-                .save_quick_preset(model, "Новый", curve(60))
+                .insert_quick_preset(model, "Новый", curve(60))
                 .unwrap();
             assert!(library.preset(model, "Новый").is_some());
         });
@@ -1584,7 +1571,7 @@ mod tests {
             .save_equalizer_profile(model, "Дома", &gains(0))
             .unwrap();
         for name in ["Удалён", "Изменён", "Мой"] {
-            window.save_quick_preset(model, name, curve(10)).unwrap();
+            window.insert_quick_preset(model, name, curve(10)).unwrap();
         }
 
         // A second writer deletes one preset and changes another while the window is open.
@@ -1773,7 +1760,7 @@ mod tests {
         let model = ModelDriver::A3954;
         let mut library = library(&directory);
         library
-            .save_quick_preset(
+            .insert_quick_preset(
                 model,
                 "Работа",
                 Current {
@@ -1826,7 +1813,7 @@ mod tests {
             ..Current::default()
         };
         library
-            .save_quick_preset(ModelDriver::A3954, "Работа", before)
+            .insert_quick_preset(ModelDriver::A3954, "Работа", before)
             .expect("save the preset");
         let field = |library: &mut Library, id: SettingId, enabled: bool| {
             let selected = library
@@ -1900,7 +1887,7 @@ mod tests {
         let model = ModelDriver::A3954;
         let store = store(&directory);
         library
-            .save_quick_preset(
+            .insert_quick_preset(
                 model,
                 "Работа",
                 Current {

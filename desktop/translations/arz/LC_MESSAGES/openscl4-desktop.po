@@ -232,9 +232,6 @@ msgstr "إلغاء"
 msgid "Connect"
 msgstr "اتصل"
 
-msgid "Connect again"
-msgstr "اتصل تاني"
-
 msgid "Bluetooth settings"
 msgstr "إعدادات البلوتوث"
 
@@ -336,12 +333,6 @@ msgstr "اختار الجهاز المقترن بالكمبيوتر ده. لو �
 msgid "Another model"
 msgstr "موديل تاني"
 
-msgid "Demo mode"
-msgstr "الوضع التجريبي"
-
-msgid "Explore the interface without real headphones"
-msgstr "اتفرج على الواجهة من غير سماعات حقيقية"
-
 msgid "Paired devices"
 msgstr "الأجهزة المقترنة"
 
@@ -380,9 +371,6 @@ msgstr "مقترن بالكمبيوتر ده"
 
 msgid "Could not add the device."
 msgstr "مقدرناش نضيف الجهاز."
-
-msgid "Demo mode uses simulated device data and does not control real headphones."
-msgstr "الوضع التجريبي بيستخدم بيانات تجريبية ومبيتحكمش في سماعات حقيقية."
 
 msgid "Back"
 msgstr "رجوع"
@@ -1125,9 +1113,6 @@ msgstr "مبني على {} من تطوير Kyle Scheuing والمساهمين."
 msgid "Diagnostics"
 msgstr "التشخيص"
 
-msgid "Copy the latest log entries to find the cause of a problem."
-msgstr "انسخ آخر سجلات الأحداث علشان تلاقي سبب المشكلة."
-
 msgid "Copy logs"
 msgstr "انسخ السجلات"
 
@@ -1158,31 +1143,8 @@ msgstr "سطح المكتب والوصول السريع"
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
 
-msgid "Accepted"
-msgstr "تم القبول"
-
 msgid "LDAC"
 msgstr "LDAC"
-
-msgid "Disconnect"
-msgstr "قطع الاتصال"
-
-msgid "Capture frames"
-msgstr "تسجيل الإطارات"
-
-msgid "Atmospheric pressure"
-msgstr "الضغط الجوي"
-
-msgid "Remote camera"
-msgstr "كاميرا عن بُعد"
-
-msgid "Find device"
-msgstr "العثور على الجهاز"
-
-msgid "Spatial audio on the case"
-msgstr "الصوت المكاني على العلبة"
-msgid "{}: {}"
-msgstr "{}: {}"
 
 msgid "Volume up"
 msgstr "Volume up"
@@ -1214,14 +1176,8 @@ msgstr "Disabled"
 msgid "Action {}"
 msgstr "إجراء {}"
 
-msgid "Reset buttons"
-msgstr "Reset buttons"
-
 msgid "Device {}"
 msgstr "الجهاز {}"
-
-msgid "Case language"
-msgstr "لغة الكيس"
 
 msgid "Japanese"
 msgstr "اليابانية"

@@ -442,7 +442,7 @@ $helperErrors = $null
         self.assertIn("-Description $profileDeleteDescription", source)
         self.assertIn("-Description $presetDeleteDescription", source)
 
-    def test_tray_checks_read_the_scrolled_release_page_and_the_enabled_pilot_tree(self):
+    def test_tray_checks_read_the_scrolled_settings_page_and_the_enabled_tray_tree(self):
         source = SCENARIO.read_text(encoding="utf-8")
         self.assertIn(
             "$quitLabel = if ($Language -eq 'ru') { 'Выйти из OpenSCL4' } else { 'Quit OpenSCL4' }",
@@ -483,8 +483,8 @@ $helperErrors = $null
         self.assertIn("CheckBox name='$quickPresetItem'", enabled)
         self.assertNotIn("$settingsTree -match \"CheckBox name='LDAC'\"", source)
         self.assertLess(
-            source.index("$trayOnTree = Read-Tree"),
-            source.index("the Windows pilot with the icon on offers no LDAC tray choice"),
+            enabled.index("$trayOnTree = Read-Tree"),
+            enabled.index("-not ($trayOnTree -match \"CheckBox name='LDAC'\")"),
         )
         self.assertIn(
             "$airplaneItem = if ($Language -eq 'ru') { 'Режим полёта' } else { 'Airplane Mode' }",

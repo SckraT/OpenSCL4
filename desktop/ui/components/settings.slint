@@ -56,7 +56,7 @@ export global SettingText {
     }
 }
 
-// The slider the setting rows and the pilot's equalizer bands share.
+// Shared by setting rows and sound-mode controls.
 export { RangeSlider }
 
 // Options side by side, one chosen.
@@ -89,7 +89,7 @@ export component Segmented inherits Rectangle {
             accessible-action-default => { root.chosen(i); }
             forward-focus: option-focus;
             option-focus := FocusScope {
-                enabled: root.enabled && AppState.app-controls-focusable;
+                enabled: root.enabled;
                 key-pressed(event) => {
                     if event.text == " " || event.text == "\n" { root.chosen(i); return accept; }
                     reject

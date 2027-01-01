@@ -30,12 +30,10 @@ equalizer validation, presets and quick-toggle rules live in `lib/src/client/` a
 | Dialogs            | `components/dialog.slint`                                                        | `DialogFrame`, `DialogBody`, `DialogActions`, `DialogItemFocus` and `ConfirmDialog`                                                                                                |
 | Pages and dialogs  | `pages/*.slint`                                                                  | page and dialog composition                                                                                                                                                        |
 | Application window | `app.slint`                                                                      | `AppWindow`: the shell, routes, banners, toast and dialog overlays                                                                                                                 |
-| Behaviour          | `../src/model/`, `../src/controller.rs`, `../src/app/`, `../src/pilot/`          | what the window shows and what it can ask for (Rust)                                                                                                                               |
+| Behaviour          | `../src/model/`, `../src/app/`, `../src/pilot/`                                  | what the window shows and what it can ask for (Rust)                                                                                                                               |
 
 `../src/messages.rs` holds the typed keys and constructors for the phrases the model sends; `../src/presentation.rs`
-applies the saved theme, accent, content scale and card order to the window. `ui/pilot.slint` is the previous
-comparison stand behind the developer opt-in `OPENSCL4_PILOT_WINDOW`; it is not the release window and not a source
-for its components.
+applies the saved theme, accent, content scale and card order to the window.
 
 ## 2. Tokens
 
@@ -127,9 +125,8 @@ Rules:
 
 The window globals are `Theme`, `Icons`, `Strings`, `LocalizedText`, `SettingText`, `PanelText`, `ModeText`,
 `BlockText`, `DiagnosticsText`, `EqText`, `Messages`, `MessageParts`, `ConnectionActions`, `AppState` and `Actions`.
-`PilotText` is the pilot layer's word global, not one a release page reads: the modular `--desktop-pilot` backend
-words rows it builds in Rust with it (`action-name`, `case-language-name`, `source-label`), and the closed
-comparison stand `ui/pilot.slint` reads it directly; the legacy controller does not use it. A page asks for
+Rust uses `PilotText` for the labels it builds (`action-name`, `case-language-name`, `source-label`).
+A page asks for
 behaviour through `Actions` and keeps dialog-local state in the `AppState` flags; it does not reach the device or the
 files itself.
 
@@ -198,9 +195,8 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
   “<caption>: <value>” label (for example “Left: 97 %”, “Battery: 0 %”, “Right: Unknown”). A hidden or empty
   battery block leaves no row or gap. With no model name the card's title is the connection word.
 - The optional **Airplane Mode** tray switch (Settings → Desktop and quick access, `trayItems.airplaneMode`,
-  default on) is applied to the W7 tray view for the Windows pilot panel/menu and the release window's tray menu.
-  The modular pilot keeps its previous Linux behaviour: no optional tray menu sections or composition switches are
-  published there (saved settings stay intact). Turning it off
+  default on) controls both the Windows panel and the tray menu. Linux keeps the saved settings without
+  publishing optional tray sections or composition switches. Turning it off
   removes the `AirplaneMode` mode key from the panel and menu, remaps the confirmed `mode-index` by key (to `-1` when
   the confirmed mode was the hidden one) and refuses a stale hidden-key request before admission. A pending hidden
   mode stays in `pending-mode` and keeps the view busy (every other action disabled) until its own accepted command
@@ -257,9 +253,7 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
   the wait without its own completion: `clear_tray` drops pending, notice, retry and the per-generation memory when
   the attempt or target changes, and `reset_for_open` resets the page and its notice slot on a rejected open
   attempt. Once no pending selection exists, a newer confirmed snapshot whose confirmed mode changed clears an older
-  failure notice and its retry key (the notice no longer describes the device state). The legacy release controller
-  still checks snapshot updates for its own pending tray mode and may settle it or set `ModeUnconfirmed` there; that
-  is the legacy path, not this modular W7 panel contract.
+  failure notice and its retry key (the notice no longer describes the device state).
 - The main window's Retry belongs to the banner token, not to whichever tray notice currently owns the tray
   notice slot. A newer successful preset of another area leaves the failed mode's banner active; pressing its
   Retry repeats the exact `ModeRequest` stored in the token through the same pending tray path, clears the old
@@ -346,10 +340,9 @@ Visible states:
 - **Displays:** `StatusIcon`, `ProgressBar`, `MetricTile` and `ProfileCurve` are displays, not buttons. `pending` is
   reserved for a run in progress; the diagnostics probe rows use neutral for a probe that has not run, success for a
   done reply and error for every other typed end. Success and error only come from the result.
-- **Keyboard participation:** `Button`, `Select`, `RangeSlider`, `ModeTile`, `TextField`, `NavItem`, and — when
-  `AppState.app-controls-focusable` is true — `Toggle`, `CheckRow`, `Segmented` and `Swatch` take focus and
-  space/enter. Both the release window and the closed pilot opt in, so the two entries present one keyboard chain;
-  the comparison stand (`ui/pilot.slint`) keeps its previous chain. `IconButton`, `TextLink` and `MenuItem` are
+- **Keyboard participation:** `Button`, `Select`, `RangeSlider`, `ModeTile`, `TextField`, `NavItem`,
+  `Toggle`, `CheckRow`, `Segmented` and `Swatch` take focus and support Space/Enter.
+  `IconButton`, `TextLink` and `MenuItem` are
   pointer and default-action controls. The tray panel's mode tiles and preset buttons take focus and Enter/Space
   like `ModeTile`; its connection and footer actions use `Button`. The dialog Close button also takes keyboard
   focus. A disabled entry leaves the Tab chain.
@@ -466,7 +459,7 @@ Rules:
   catalog branch and a catalog source without a non-empty Russian translation. `cargo test -p openscl4-desktop`
   runs it.
 - The app-language picker shows each language in its own language. The charging case's prompt language is a device
-  value and is not the app language: the modular `--desktop-pilot` backend words its three option labels through
+  value and is not the app language: the window translates its three option labels through
   `PilotText.case-language-name` (a `@tr` source in `desktop/ui/types.slint`), not through `LocalizedText.option`.
 - When a page changes its wording, change the source string and its translations together; when a text moves from
   one file to another, the language requirement moves with it.
@@ -480,26 +473,24 @@ Rules:
 
 ## 7. Screens
 
-The release window (`AppWindow`) draws these pages. The device pages appear only while the connected model reports
-the settings they hold; the sidebar groups the sound pages under **SOUND** and the rest under **DEVICE**. The closed
-pilot draws the same pages with the same grouping; the two entries' deliberate differences are in
-[Release window and closed pilot](#release-window-and-closed-pilot).
+`AppWindow` draws these pages. A device page appears when the connected model reports its settings.
+The sidebar groups the sound pages under **SOUND** and the rest under **DEVICE**.
 
-| Page                                                     | Composition                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| My devices                                               | saved-device cards in a grid, the Add card, the empty state, and the connection state for a device that is not connected                                                                                                                                                                                                                                                                                                                                             |
-| Overview                                                 | page heading with **Edit device screen**; device hero (identity, firmware, connected/one-earbud badges, batteries); the quick-toggles panel; the one-earbud banner; the saved block rows — sound mode (tiles or 1–11 scale and the mode rows), equalizer summary and curve, quick presets — and the shortcut card grid                                                                                                                                               |
-| Sound mode                                               | `ModesPanel` — the tiles or the scale, and the current mode's rows                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Equalizer                                                | factory preset chips, the band chart and sliders, the result line, the saved-profile panel and the import/export panel                                                                                                                                                                                                                                                                                                                                               |
-| Sound and effects                                        | the settings panels the model reports (for example LDAC, spatial audio) and the page notes                                                                                                                                                                                                                                                                                                                                                                           |
-| Quick presets                                            | preset cards, the unavailable/partial notes, and the create/edit/load/delete dialogs                                                                                                                                                                                                                                                                                                                                                                                 |
-| Controls                                                 | the earbud side choice when the model has sides, then the press and gesture panels                                                                                                                                                                                                                                                                                                                                                                                   |
-| Comfort, Power and prompts, Sleep, Lights, Alarms, Other | the settings panels the shared catalog places on the page, plus the page's own note or showcase                                                                                                                                                                                                                                                                                                                                                                      |
-| Connections                                              | the multipoint setting and the device's remembered sources, plus the system Bluetooth and sound links                                                                                                                                                                                                                                                                                                                                                                |
-| Case                                                     | the case screen's feature rows, the prompt language and the case status card                                                                                                                                                                                                                                                                                                                                                                                         |
-| About the device                                         | the device card and the read-only battery, firmware and identifier rows; the closed pilot adds the confirmed per-earbud charging, TWS-status and host-device information rows (#372)                                                                                                                                                                                                                                                                                 |
-| Settings                                                 | Appearance (theme, content scale, palette swatches, device colour, sound-mode view, one-earbud badge, app language), Desktop and quick access (tray icon and its items — Battery, Sound mode, optional Airplane Mode, Quick presets, LDAC where available — close to tray, quit), home-screen edit, About and — in the modular window — one compact **Open diagnostics** row. The legacy release path keeps its own Diagnostics card with **Copy logs** here instead |
-| Diagnostics                                              | **modular window only**: heading with **Copy logs**, the Device → Capture → Review → Done step strip, the three read-only probes with live progress, the optional note, the archive summary and the Save ZIP / Open GitHub issue actions                                                                                                                                                                                                                             |
+| Page                                                     | Composition                                                                                                                                                                                                                                                                                                                                        |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| My devices                                               | saved-device cards in a grid, the Add card, the empty state, and the connection state for a device that is not connected                                                                                                                                                                                                                           |
+| Overview                                                 | page heading with **Edit device screen**; device hero (identity, firmware, connected/one-earbud badges, batteries); the quick-toggles panel; the one-earbud banner; the saved block rows — sound mode (tiles or 1–11 scale and the mode rows), equalizer summary and curve, quick presets — and the shortcut card grid                             |
+| Sound mode                                               | `ModesPanel` — the tiles or the scale, and the current mode's rows                                                                                                                                                                                                                                                                                 |
+| Equalizer                                                | factory preset chips, the band chart and sliders, the result line, the saved-profile panel and the import/export panel                                                                                                                                                                                                                             |
+| Sound and effects                                        | the settings panels the model reports (for example LDAC, spatial audio) and the page notes                                                                                                                                                                                                                                                         |
+| Quick presets                                            | preset cards, the unavailable/partial notes, and the create/edit/load/delete dialogs                                                                                                                                                                                                                                                               |
+| Controls                                                 | the earbud side choice when the model has sides, then the press and gesture panels                                                                                                                                                                                                                                                                 |
+| Comfort, Power and prompts, Sleep, Lights, Alarms, Other | the settings panels the shared catalog places on the page, plus the page's own note or showcase                                                                                                                                                                                                                                                    |
+| Connections                                              | the multipoint setting and the device's remembered sources, plus the system Bluetooth and sound links                                                                                                                                                                                                                                              |
+| Case                                                     | the case screen's feature rows, the prompt language and the case status card                                                                                                                                                                                                                                                                       |
+| About the device                                         | the device card and the read-only battery, firmware and identifier rows; plus confirmed per-earbud charging, TWS-status and host-device information rows (#372)                                                                                                                                                                                    |
+| Settings                                                 | Appearance (theme, content scale, palette swatches, device colour, sound-mode view, one-earbud badge, app language), Desktop and quick access (tray icon and its items — Battery, Sound mode, optional Airplane Mode, Quick presets, LDAC where available — close to tray, quit), home-screen edit, About and one compact **Open diagnostics** row |
+| Diagnostics                                              | heading with **Copy logs**, the Device → Capture → Review → Done step strip, the three read-only probes with live progress, the optional note, the archive summary and the Save ZIP / Open GitHub issue actions                                                                                                                                    |
 
 Dialogs: Add device (model, then the paired device), Forget confirmation, Edit device screen (the block rows with
 move and visibility controls and the Minimal/Standard/Full sets), Quick toggles, Save profile, Delete profile,
@@ -520,27 +511,13 @@ Slint unit, exports `Theme` and `PaletteChoice`, and uses the same 15 translatio
 `desktop/tests/tray_panel.rs` and
 `desktop/tests/tray_panel_visual.rs`.
 
-### Release window and closed pilot
+### Navigation
 
-`openscl4.exe` (the release window, legacy controller) and `openscl4.exe --desktop-pilot` (the closed pilot, modular
-session) open this same `AppWindow`. Their navigation is one rule: `desktop/src/view.rs` (`sound_section` and
-`device_section`) decides which page belongs under **SOUND** and which under **DEVICE**, and both entries publish it
-into the same sidebar models (#358). For one device the two lists are identical — with the Liberty 4 Pro:
-**SOUND** = Sound mode, Equalizer, Sound and effects, Quick presets; **DEVICE** = Controls, Comfort, Power and
-prompts, Connections, Case, About the device. Quick presets is a sidebar page in both entries; the Overview's "All
-presets" shortcut is an additional way to the same page, not a second page.
-
-The closed pilot's deliberate differences are the ones in this table; anything else on this page is the same window
-and is expected to look and behave the same in either entry.
-
-| Surface                | Release window                                                                                   | Closed pilot                                                                                                         | Why                                                                                                                                                                                                               |
-| ---------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Settings → diagnostics | The legacy **Diagnostics** card with **Copy logs** and its capture controls on the Settings page | One compact **Open diagnostics** row that opens the separate **Diagnostics** page (Device → Capture → Review → Done) | The modular core owns the diagnostics capture and its page (#320); the pilot presents that one entry, while the legacy controller keeps its existing panel and has no second capture UI                           |
-| Settings → Sound modes | The **Tiles/Scale** choice is offered and saves the preferred sound-mode presentation            | The row is hidden                                                                                                    | The pilot draws the one control the confirmed model offers — the A3954's 1–11 scale, the ambient models' tiles — so a saved Tiles/Scale preference has nothing to switch (`desktop/src/pilot/app_preferences.rs`) |
-| Sidebar → Diagnostics  | No Diagnostics entry                                                                             | A **Diagnostics** entry                                                                                              | The same #320 split: the modular window's page is reachable from its sidebar, the legacy release path has no such page                                                                                            |
-
-Language, theme, content scale, device colour, home-screen order, the tray and the device pages are the same window
-in both entries; the app-language and sound-mode values they save are the same settings document.
+`openscl4.exe` starts `AppWindow` without arguments. The sidebar follows `sound_section` and `device_section` in
+`desktop/src/view.rs` (#358). For the Liberty 4 Pro, **SOUND** contains Sound mode, Equalizer, Sound and effects
+and Quick presets. **DEVICE** contains Controls, Comfort, Power and prompts, Connections, Case and About the device.
+The Overview's **All presets** shortcut opens the same Quick presets page as the sidebar.
+The sidebar's **Diagnostics** entry and the **Open diagnostics** row in Settings open the same diagnostics page.
 
 ## 8. What this kit does not include
 
@@ -550,7 +527,6 @@ in both entries; the app-language and sound-mode values they save are the same s
   the device's multipoint setting and the device's remembered sources, which is a different surface.
 - The Android Compose client: it shares domain state and the shared client rules through `lib`, not this Slint
   source.
-- The previous comparison stand (`ui/pilot.slint`) is outside this contract.
 - A preview or screenshot harness like the donor's: the window's committed evidence is produced by the UI
   Automation scenario and the headless tests described in `desktop/ui/GUIDE.md`.
 

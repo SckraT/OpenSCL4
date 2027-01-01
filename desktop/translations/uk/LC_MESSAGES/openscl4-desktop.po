@@ -232,9 +232,6 @@ msgstr "Скасувати"
 msgid "Connect"
 msgstr "Підключити"
 
-msgid "Connect again"
-msgstr "Підключити знову"
-
 msgid "Bluetooth settings"
 msgstr "Параметри Bluetooth"
 
@@ -336,12 +333,6 @@ msgstr "Виберіть пристрій, сполучений із цим ко
 msgid "Another model"
 msgstr "Інша модель"
 
-msgid "Demo mode"
-msgstr "Демонстраційний режим"
-
-msgid "Explore the interface without real headphones"
-msgstr "Ознайомтеся з інтерфейсом без справжніх навушників"
-
 msgid "Paired devices"
 msgstr "Сполучені пристрої"
 
@@ -380,9 +371,6 @@ msgstr "Сполучено з цим комп’ютером"
 
 msgid "Could not add the device."
 msgstr "Не вдалося додати пристрій."
-
-msgid "Demo mode uses simulated device data and does not control real headphones."
-msgstr "Демонстраційний режим використовує імітовані дані й не керує справжніми навушниками."
 
 msgid "Back"
 msgstr "Назад"
@@ -1116,9 +1104,6 @@ msgstr "В основі — {}, який створили Kyle Scheuing і сп�
 msgid "Diagnostics"
 msgstr "Діагностика"
 
-msgid "Copy the latest log entries to find the cause of a problem."
-msgstr "Скопіювати останні записи журналу, щоб знайти причину несправності."
-
 msgid "Copy logs"
 msgstr "Скопіювати журнали"
 
@@ -1149,31 +1134,8 @@ msgstr "Робочий стіл і швидкий доступ"
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
 
-msgid "Accepted"
-msgstr "Прийнято"
-
 msgid "LDAC"
 msgstr "LDAC"
-
-msgid "Disconnect"
-msgstr "Від’єднати"
-
-msgid "Capture frames"
-msgstr "Запис кадрів"
-
-msgid "Atmospheric pressure"
-msgstr "Атмосферний тиск"
-
-msgid "Remote camera"
-msgstr "Віддалена камера"
-
-msgid "Find device"
-msgstr "Пошук пристрою"
-
-msgid "Spatial audio on the case"
-msgstr "Просторовий звук на кейсі"
-msgid "{}: {}"
-msgstr "{}: {}"
 
 msgid "Volume up"
 msgstr "Гучніше"
@@ -1205,14 +1167,8 @@ msgstr "Вимкнено"
 msgid "Action {}"
 msgstr "Дія {}"
 
-msgid "Reset buttons"
-msgstr "Скинути кнопки до стандартних"
-
 msgid "Device {}"
 msgstr "Пристрій {}"
-
-msgid "Case language"
-msgstr "Мова кейса"
 
 msgid "Japanese"
 msgstr "Японська"

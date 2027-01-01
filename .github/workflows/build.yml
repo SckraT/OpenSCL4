@@ -225,6 +225,10 @@ jobs:
           echo VERSION=!ERRORLEVEL!
           "$portable" definitely-not-a-command
           echo BAD=!ERRORLEVEL!
+          "$portable" --desktop-pilot
+          echo REMOVED=!ERRORLEVEL!
+          "$portable" --desktop-pilot list-models
+          echo PREFIX=!ERRORLEVEL!
           "$portable" list-models --desktop-pilot
           echo PRECEDENCE=!ERRORLEVEL!
           exit
@@ -234,8 +238,10 @@ jobs:
           if ($output -notmatch 'VERSION=0') { throw "the successful command did not report exit code 0: $output" }
           if ($output -notmatch 'unrecognized subcommand') { throw "the rejected command printed no error: $output" }
           if ($output -notmatch 'BAD=2') { throw "the rejected command kept the previous exit code: $output" }
-          if ($output -notmatch "unexpected argument '--desktop-pilot'") { throw "the pilot flag hid a command line: $output" }
-          if ($output -notmatch 'PRECEDENCE=2') { throw "the pilot flag did not stay a command-line error: $output" }
+          if ($output -notmatch "unexpected argument '--desktop-pilot'") { throw "the removed option produced no usage error: $output" }
+          if ($output -notmatch 'REMOVED=2') { throw "the removed option did not return 2: $output" }
+          if ($output -notmatch 'PREFIX=2') { throw "the removed option before list-models did not return 2: $output" }
+          if ($output -notmatch 'PRECEDENCE=2') { throw "the removed option after list-models did not return 2: $output" }
           # GitHub's pwsh wrapper ends the step with the last native exit code; the checks above passed, so the
           # step itself must finish with zero even though the last check command was rejected on purpose.
           $global:LASTEXITCODE = 0

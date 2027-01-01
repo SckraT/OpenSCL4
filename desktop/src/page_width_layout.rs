@@ -26,7 +26,6 @@ mod tests {
         state.set_page(Page::Presets);
         state.set_connection(Connection::Connected);
         state.set_device_name("Liberty 4 Pro".into());
-        state.set_app_controls_focusable(true);
         state.set_sound_pages(ModelRc::new(VecModel::from(vec![
             Page::SoundModes,
             Page::Equalizer,

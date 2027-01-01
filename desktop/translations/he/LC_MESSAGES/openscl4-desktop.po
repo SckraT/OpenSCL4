@@ -232,9 +232,6 @@ msgstr "ביטול"
 msgid "Connect"
 msgstr "התחבר"
 
-msgid "Connect again"
-msgstr "התחבר שוב"
-
 msgid "Bluetooth settings"
 msgstr "הגדרות Bluetooth"
 
@@ -336,12 +333,6 @@ msgstr "בחר את המכשיר שמותאם למחשב הזה. אם הוא ל�
 msgid "Another model"
 msgstr "דגם אחר"
 
-msgid "Demo mode"
-msgstr "מצב הדגמה"
-
-msgid "Explore the interface without real headphones"
-msgstr "לחקור את הממשק בלי אוזניות אמיתיות"
-
 msgid "Paired devices"
 msgstr "מכשירים מותאמים"
 
@@ -380,9 +371,6 @@ msgstr "מותאם למחשב הזה"
 
 msgid "Could not add the device."
 msgstr "לא ניתן להוסיף את המכשיר."
-
-msgid "Demo mode uses simulated device data and does not control real headphones."
-msgstr "מצב הדגמה משתמש בנתונים מדומים ואינו שולט באוזניות אמיתיות."
 
 msgid "Back"
 msgstr "חזרה"
@@ -1113,9 +1101,6 @@ msgstr "מבוסס על {} מאת Kyle Scheuing ותורמים נוספים."
 msgid "Diagnostics"
 msgstr "אבחון"
 
-msgid "Copy the latest log entries to find the cause of a problem."
-msgstr "העתק את רשומות היומן האחרונות כדי למצוא את הגורם לבעיה."
-
 msgid "Copy logs"
 msgstr "העתק יומנים"
 
@@ -1146,31 +1131,8 @@ msgstr "שולחן העבודה וגישה מהירה"
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
 
-msgid "Accepted"
-msgstr "התקבל"
-
 msgid "LDAC"
 msgstr "LDAC"
-
-msgid "Disconnect"
-msgstr "התנתקות"
-
-msgid "Capture frames"
-msgstr "לכידת פריימים"
-
-msgid "Atmospheric pressure"
-msgstr "לחץ אטמוספרי"
-
-msgid "Remote camera"
-msgstr "מצלמה מרחוק"
-
-msgid "Find device"
-msgstr "איתור המכשיר"
-
-msgid "Spatial audio on the case"
-msgstr "שמע מרחבי בכיסוי"
-msgid "{}: {}"
-msgstr "{}: {}"
 
 msgid "Volume up"
 msgstr "הגברת עוצמת שמע"
@@ -1202,14 +1164,8 @@ msgstr "מושבת"
 msgid "Action {}"
 msgstr "פעולה {}"
 
-msgid "Reset buttons"
-msgstr "אפס לחצנים לברירת מחדל"
-
 msgid "Device {}"
 msgstr "מכשיר {}"
-
-msgid "Case language"
-msgstr "שפת הנרתיק"
 
 msgid "Japanese"
 msgstr "יפנית"

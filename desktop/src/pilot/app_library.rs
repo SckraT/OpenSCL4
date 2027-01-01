@@ -46,7 +46,6 @@ use super::{
     app_eq::EqBinding,
     app_session::SessionRef,
     app_transfer::{self, ImportPreview},
-    audio::{self, Area},
     banner::{BannerBinding, CommandToken, RetryAction},
     commands::{self, End},
     profiles::{self, Current},
@@ -785,7 +784,7 @@ impl LibraryBinding {
             self.banner.dismiss_token(window, token);
             return false;
         }
-        let (area, name, values, skipped) = match &request {
+        let (tracked_preset, values, skipped) = match &request {
             LibraryRequest::Preset(preset) => {
                 // Re-check the record and its attempt/generation immediately before sending: the saved
                 // record may have changed since the failed attempt and the banner's Retry must not apply
@@ -808,7 +807,7 @@ impl LibraryBinding {
                     }
                     return false;
                 };
-                (Area::Presets, preset.name.clone(), values, skipped)
+                (Some(preset.name.as_str()), values, skipped)
             }
             LibraryRequest::Profile(name) => {
                 let Some(values) = self.library.profile_values(model, name) else {
@@ -817,15 +816,13 @@ impl LibraryBinding {
                     }
                     return false;
                 };
-                (Area::Profiles, name.clone(), values, 0)
+                (None, values, 0)
             }
         };
         // The tray panel shows the same application the page does: a preset application, whoever started it, is
         // pending until its typed end, and its result is the one the tray view names.
-        let tracked_preset = (area == Area::Presets).then(|| name.clone());
-        let tracked_revision = tracked_preset
-            .as_deref()
-            .and_then(|name| self.library.preset_version(model, name));
+        let tracked_revision =
+            tracked_preset.and_then(|name| self.library.preset_version(model, name));
         let generation = self.generation;
         let epoch = self.epoch;
         let token = retry.unwrap_or_else(|| {
@@ -837,32 +834,28 @@ impl LibraryBinding {
                 },
             )
         });
+        let preset = tracked_preset.map(str::to_owned);
         let waiting = match commands::submit(
             &handle,
             generation,
             SessionCommand::ApplyQuickPreset(values),
             &self.runtime,
             &self.dispatch,
-            move |finished| Event::AudioFinished {
+            move |report| Event::AudioFinished {
                 epoch,
-                report: audio::Report {
-                    area,
-                    name: Some(name),
-                    generation: finished.generation,
-                    snapshot_revision: finished.snapshot_revision,
-                    end: finished.end,
-                },
+                preset,
+                report,
             },
         ) {
             Ok(waiting) => {
-                if let Some(preset) = &tracked_preset {
+                if let Some(preset) = tracked_preset {
                     self.tray_presets.begin(preset);
                     self.tray_presets.set_skipped(skipped);
                 }
                 waiting
             }
             Err(error) => {
-                if let Some(preset) = &tracked_preset {
+                if let Some(preset) = tracked_preset {
                     // The command never entered the session queue, so its failure is this attempt's own result.
                     self.tray_presets.begin(preset);
                     self.tray_presets.set_skipped(skipped);
@@ -891,14 +884,19 @@ impl LibraryBinding {
         self.preset_confirmed.clear();
         // A partial stop names the applied fields from this request against the confirmed snapshot the stop
         // carries; nothing is re-read from the store.
-        self.pending_values = (area == Area::Presets).then_some(values);
+        self.pending_values = tracked_preset.is_some().then_some(values);
         self.pending_preset_revision = tracked_revision;
         self.publish(window);
         true
     }
 
     /// Publishes the typed end of one library command.
-    pub(super) fn apply_report(&mut self, window: &AppWindow, report: audio::Report) {
+    pub(super) fn apply_report(
+        &mut self,
+        window: &AppWindow,
+        preset: Option<&str>,
+        report: commands::Finished,
+    ) {
         let Some(token) = self
             .pending
             .take_if(|pending| pending.generation() == report.generation)
@@ -909,7 +907,7 @@ impl LibraryBinding {
         let requested_revision = self.pending_preset_revision.take();
         self.busy = false;
         self.waiting = None;
-        let partial = report.area == Area::Presets && partial_application(&report.end);
+        let partial = preset.is_some() && partial_application(&report.end);
         let confirmed_fields = if partial {
             confirmed_preset_fields(&report.end, requested)
         } else {
@@ -918,9 +916,7 @@ impl LibraryBinding {
         // The tray panel follows every preset application of this connection, whoever started it. Its typed result
         // is recorded before the generation check: a command of an earlier generation still reports why the
         // pending mark went away, while the applied mark below is not set from stale outcomes.
-        if report.area == Area::Presets
-            && let Some(name) = report.name.as_deref()
-        {
+        if let Some(name) = preset {
             if tone_of_end(&report.end).is_none() {
                 self.tray_presets.succeed(name);
             } else {
@@ -938,7 +934,7 @@ impl LibraryBinding {
         if report.generation != self.generation {
             return;
         }
-        if report.area == Area::Presets {
+        if preset.is_some() {
             // A preset that stopped at a field still carries the fields it confirmed before it; the page says the
             // application was partial instead of claiming it was not applied at all, and names the fields the
             // stop's own confirmed snapshot reports.
@@ -950,19 +946,17 @@ impl LibraryBinding {
         match tone {
             None => {
                 self.banner.succeed(window, token);
-                if report.area == Area::Presets
-                    && let Some(name) = report.name
-                {
+                if let Some(name) = preset {
                     // Even a superseded record's successful application displaced the old mark.
                     // Its replacement cannot inherit that success.
                     self.last_applied = None;
                     if self.connection_ready
                         && let Some(model) = self.model
                         && let Some(record) = requested_revision
-                        && self.library.preset_version(model, &name).as_ref() == Some(&record)
+                        && self.library.preset_version(model, name).as_ref() == Some(&record)
                     {
                         self.last_applied = Some(record);
-                        toast_preset_applied(window, &name);
+                        toast_preset_applied(window, name);
                     }
                     self.publish(window);
                 }

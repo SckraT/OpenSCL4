@@ -108,6 +108,30 @@ mod tests {
     }
 
     #[test]
+    fn retired_desktop_option_is_a_usage_error_with_or_without_a_subcommand() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        for arguments in [
+            &["--desktop-pilot"][..],
+            &["--desktop-pilot", "list-models"],
+            &["list-models", "--desktop-pilot"],
+        ] {
+            let output = run(directory.path(), arguments);
+            assert_eq!(
+                output.status.code(),
+                Some(2),
+                "{arguments:?}: {}",
+                stderr(&output)
+            );
+            assert!(output.stdout.is_empty());
+            assert!(
+                stderr(&output).contains("unexpected argument '--desktop-pilot'"),
+                "{}",
+                stderr(&output)
+            );
+        }
+    }
+
+    #[test]
     fn the_version_is_the_product_version() {
         let directory = tempfile::tempdir().expect("temporary directory");
         let output = run(directory.path(), &["--version"]);

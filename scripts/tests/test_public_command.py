@@ -121,8 +121,11 @@ class PublicCommandTest(unittest.TestCase):
         )
         # The packaged release program is what the console test runs in CI.
         self.assertIn("OPENSCL4_TEST_BINARY", build)
-        # Interactive cmd must keep the exit code of a successful command and of rejected arguments, including
-        # `list-models --desktop-pilot`, which stays a command-line error.
+        # Exercise the removed option alone and on both sides of a command.
+        for arguments in ("--desktop-pilot", "--desktop-pilot list-models", "list-models --desktop-pilot"):
+            self.assertIn(f'"$portable" {arguments}\n', build)
+        self.assertIn("REMOVED=2", build)
+        self.assertIn("PREFIX=2", build)
         self.assertIn("cmd /v:on /k", build)
         self.assertIn("VERSION=0", build)
         self.assertIn("BAD=2", build)

@@ -16,11 +16,11 @@ Trace a user action from the caller to its device session and back. Verify the c
 | New model behavior, packets, confirmation, reconnect | [Modular architecture](docs/architecture/overview.md) and [device-protocol](.agents/skills/device-protocol/SKILL.md). Start in `core/crates/`.                                                                                  |
 | Shared presentation, setting availability, presets   | `lib/src/client/` and the model/session contract. Keep shared rules in Rust.                                                                                                                                                    |
 | Android                                              | `android/app/` for Kotlin, Compose, Room and the service lifecycle. `android/src/modular/` for the UniFFI adapter. Check the [Android route](docs/architecture/overview.md#android) and [interface](docs/android-interface.md). |
-| Desktop                                              | Reuse the existing Slint window. Both the default launch and `--desktop-pilot` use the modular session in `desktop/src/pilot/`.                                                                                                 |
-| CLI                                                  | `openscl4 device` and the applicable `scenario` command use the modular session. Test command output, types and exit codes.                                                                                                       |
+| Desktop                                              | Run `openscl4` without arguments for `AppWindow`. The window and tray share one session in `desktop/src/pilot/`. Arguments go to the CLI.                                                                                       |
+| CLI                                                  | `openscl4 device` and the applicable `scenario` command use the modular session. Test command output, types and exit codes.                                                                                                     |
 | Check an older device format                         | Use [reference data](core/data/README.md) and [historical sources](docs/architecture/overview.md#historical-evidence). Test the current driver through the modular session.                                                     |
 
-Keep the public command, saved model names, 1.x data migration and upstream attribution intact. The pilot directory contains production bindings. Check actual callers before removing a path. [Client isolation](docs/development.md#client-isolation)
+Keep the public command, saved model names, 1.x data migration and upstream attribution intact. Check actual callers before removing a path. [Client isolation](docs/development.md#client-isolation)
 
 ## Implementation and evidence
 

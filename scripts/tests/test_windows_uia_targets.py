@@ -26,7 +26,48 @@ function Import-ScenarioFunctions([string]$path, [string[]]$names) {
 """
 
 
+APP_FUNCTIONS = IMPORT_FUNCTIONS + r"""
+$path = 'scripts/pilot-app-check.ps1'
+"""
+
+
 class WindowsUiaTargetTests(unittest.TestCase):
+    @unittest.skipUnless(PWSH, "PowerShell is required for the Windows UIA script tests")
+    def test_layout_rows_keep_dialog_order_across_clipped_views(self):
+        source = r"""
+Import-ScenarioFunctions $path @('Read-LayoutRows')
+$layoutTitle = 'Layout editor'
+function Scroll-Window([int]$notches) { $script:bottom = $notches -gt 0 }
+function Read-Tree {
+    # The sidebar repeats the last card name, and a hidden card occurs in both viewports.
+    $lines = @("Button name='$($names[3])' toggle=On", "Text name='$heading'", "Button name='Standard' toggle=On")
+    if (-not $script:bottom) { $lines += "Button name='$($names[0])' toggle=On" }
+    if ($includePower) { $lines += "Button name='$($names[1])' toggle=Off" }
+    if ($script:bottom) {
+        $lines += "Button name='$($names[2])' toggle=On"
+        $lines += "Button name='$($names[3])' toggle=Off"
+    }
+    return $lines -join "`n"
+}
+foreach ($names in @(
+    @('Comfort', 'Power and prompts', 'Connections', 'Case'),
+    @('Комфорт', 'Питание и подсказки', 'Подключения', 'Кейс')
+)) {
+    $heading = $layoutTitle
+    $includePower = $true
+    $rows = @(Read-LayoutRows $names)
+    if (($rows -join ',') -ne ($names -join ',')) { throw "Wrong card order: $rows" }
+
+    $includePower = $false
+    $rows = @(Read-LayoutRows $names)
+    if (($rows -join ',') -ne ($names[0,2,3] -join ',')) { throw "Invented a missing card: $rows" }
+
+    $heading = "$layoutTitle preview"
+    if (@(Read-LayoutRows $names).Count -ne 0) { throw 'Read cards outside the layout editor' }
+}
+"""
+        self.run_ps(APP_FUNCTIONS + source)
+
     @unittest.skipUnless(PWSH, "PowerShell is required for the Windows UIA script tests")
     def test_runs_keep_separate_results_and_honour_explicit_output(self):
         source = r"""
@@ -53,10 +94,9 @@ if ($custom -ne (Join-Path $root 'custom output')) { throw 'Lost explicit output
             self.run_ps(source, cwd=Path(directory))
 
     @unittest.skipUnless(PWSH, "PowerShell is required for the Windows UIA script tests")
-    def test_pilot_cleanup_cannot_touch_inherited_processes_or_paths(self):
+    def test_cleanup_cannot_touch_inherited_processes_or_paths(self):
         source = r"""
-Import-ScenarioFunctions 'scripts/pilot-app-check.ps1' @('Remove-OwnedPilotResources')
-$path = 'scripts/pilot-app-check.ps1'
+Import-ScenarioFunctions $path @('Remove-OwnedAppResources')
 $text = Get-Content -LiteralPath $path -Raw
 $tree = [System.Management.Automation.Language.Parser]::ParseFile(
     (Join-Path (Get-Location) $path), [ref]$null, [ref]$null)
@@ -131,12 +171,12 @@ if (($killed -join ',') -ne '45' -or ($removed -join ',') -ne 'scenario-ring') {
     throw 'The ring process or configuration leaked after its window disappeared'
 }
 """
-        self.run_ps(IMPORT_FUNCTIONS + source)
+        self.run_ps(APP_FUNCTIONS + source)
 
     @unittest.skipUnless(PWSH, "PowerShell is required for the Windows UIA script tests")
     def test_tray_restore_requires_a_clean_second_exit_and_rebinds_the_capture(self):
         source = r"""
-Import-ScenarioFunctions 'scripts/pilot-app-check.ps1' @('Invoke-TrayRestoreScenario', 'Remove-OwnedPilotResources')
+Import-ScenarioFunctions $path @('Invoke-TrayRestoreScenario', 'Remove-OwnedAppResources')
 Add-Type 'public static class PilotApp { public static bool IsWindowVisible(System.IntPtr hwnd) { return false; } }'
 $Language = 'en'
 $ExePath = 'fixture.exe'
@@ -188,7 +228,7 @@ foreach ($case in @(@{ Exited = $true; Code = 0 }, @{ Exited = $true; Code = 7 }
     }
 }
 """
-        self.run_ps(IMPORT_FUNCTIONS + source)
+        self.run_ps(APP_FUNCTIONS + source)
 
     @unittest.skipUnless(PWSH, "PowerShell is required for the Windows UIA script tests")
     def test_tray_evidence_discards_foreign_focus_and_pixels(self):
@@ -377,6 +417,9 @@ foreach ($scriptPath in 'scripts/pilot-app-check.ps1', 'scripts/tray-panel-check
         $node.GetCommandName() -eq 'Start-Process'
     }, $true)
     foreach ($launch in $launches) {
+        if ('ArgumentList' -in $launch.CommandElements.ParameterName) {
+            throw "Launch the standard desktop window without arguments: $($launch.Extent.Text)"
+        }
         if ('NoNewWindow' -notin $launch.CommandElements.ParameterName) {
             throw "$scriptPath can open a console on launch"
         }

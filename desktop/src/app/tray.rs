@@ -350,13 +350,6 @@ impl TrayBinding {
         was_hosted && !self.hosted()
     }
 
-    /// Publishes what the menu shows of the open session. The binding keeps it for the next icon, so the menu never
-    /// shows "no devices" while a session is confirmed.
-    pub fn show_session(&mut self, session: TraySession) {
-        self.session = session;
-        self.render_session();
-    }
-
     /// Publishes the shared tray-panel view to the native menu with the W4 visibility flags and the optional LDAC
     /// state. The menu is rebuilt from the same view the panel shows: device and connection stage, batteries, the
     /// enabled sound modes, the saved quick presets and their applied mark. `ldac` is `None` when the confirmed state
@@ -679,9 +672,16 @@ mod tests {
     #[test]
     fn the_menu_keeps_the_published_session() {
         let mut tray = TrayBinding::presence(false, false, true);
-        let session = TraySession::from_connection("A3954", true, false);
-        tray.show_session(session.clone());
-        assert_eq!(tray.session(), &session);
+        let view = TrayPanelView {
+            device_name: "A3954".into(),
+            connection: super::TrayPanelConnection::Ready,
+            ..TrayPanelView::default()
+        };
+        tray.show_menu(&view, TrayVisibility::default(), "", None);
+        assert_eq!(
+            tray.session(),
+            &TraySession::from_connection("A3954", true, false)
+        );
     }
 
     #[cfg(not(target_os = "linux"))]

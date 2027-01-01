@@ -11,8 +11,8 @@
  "application": [
   {
    "id": "app:quick-presets-page",
-   "desktop-reference": {"status": "verified", "evidence": ["doc:desktop/ui/UI_KIT.md::Quick presets is a sidebar page in both entries", "test:desktop/src/pilot/app_wiring.rs::the_overview_shortcuts_follow_the_pages_the_pilot_fills"]},
-   "desktop-session": {"status": "verified", "evidence": ["doc:desktop/ui/UI_KIT.md::Quick presets is a sidebar page in both entries", "test:desktop/src/pilot/app_wiring.rs::the_overview_shortcuts_follow_the_pages_the_pilot_fills"]}
+   "desktop-reference": {"status": "verified", "evidence": ["doc:desktop/ui/UI_KIT.md::The Overview's **All presets** shortcut opens the same Quick presets page as the sidebar.", "test:desktop/src/pilot/app_wiring.rs::the_overview_shortcuts_follow_the_pages_the_pilot_fills"]},
+   "desktop-session": {"status": "verified", "evidence": ["doc:desktop/ui/UI_KIT.md::The Overview's **All presets** shortcut opens the same Quick presets page as the sidebar.", "test:desktop/src/pilot/app_wiring.rs::the_overview_shortcuts_follow_the_pages_the_pilot_fills"]}
   },
   {
    "id": "app:profile-migration",

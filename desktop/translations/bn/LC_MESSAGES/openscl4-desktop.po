@@ -232,9 +232,6 @@ msgstr "বাতিল"
 msgid "Connect"
 msgstr "সংযোগ করুন"
 
-msgid "Connect again"
-msgstr "আবার সংযোগ করুন"
-
 msgid "Bluetooth settings"
 msgstr "ব্লুটুথ সেটিংস"
 
@@ -336,12 +333,6 @@ msgstr "এই কম্পিউটারের সাথে জোড়া �
 msgid "Another model"
 msgstr "অন্য মডেল"
 
-msgid "Demo mode"
-msgstr "ডেমো মোড"
-
-msgid "Explore the interface without real headphones"
-msgstr "আসল হেডফোন ছাড়াই ইন্টারফেস ঘুরে দেখুন"
-
 msgid "Paired devices"
 msgstr "জোড়া লাগানো ডিভাইস"
 
@@ -380,9 +371,6 @@ msgstr "এই কম্পিউটারের সাথে জোড়া �
 
 msgid "Could not add the device."
 msgstr "ডিভাইস যোগ করা যায়নি।"
-
-msgid "Demo mode uses simulated device data and does not control real headphones."
-msgstr "ডেমো মোড সিমুলেটেড ডেটা ব্যবহার করে এবং আসল হেডফোন নিয়ন্ত্রণ করে না।"
 
 msgid "Back"
 msgstr "পেছনে"
@@ -1113,9 +1101,6 @@ msgstr "Kyle Scheuing ও অন্যান্য অবদানকারী�
 msgid "Diagnostics"
 msgstr "ডায়াগনস্টিক"
 
-msgid "Copy the latest log entries to find the cause of a problem."
-msgstr "সমস্যার কারণ খুঁজতে সর্বশেষ লগ এন্ট্রিগুলো কপি করুন।"
-
 msgid "Copy logs"
 msgstr "লগ কপি করুন"
 
@@ -1146,31 +1131,8 @@ msgstr "ডেস্কটপ ও দ্রুত প্রবেশ"
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
 
-msgid "Accepted"
-msgstr "গৃহীত"
-
 msgid "LDAC"
 msgstr "LDAC"
-
-msgid "Disconnect"
-msgstr "সংযোগ বিচ্ছিন্ন করুন"
-
-msgid "Capture frames"
-msgstr "ফ্রেম ক্যাপচার"
-
-msgid "Atmospheric pressure"
-msgstr "বায়ুমণ্ডলীয় চাপ"
-
-msgid "Remote camera"
-msgstr "রিমোট ক্যামেরা"
-
-msgid "Find device"
-msgstr "ডিভাইস খুঁজুন"
-
-msgid "Spatial audio on the case"
-msgstr "কেসে স্পেশাল অডিও"
-msgid "{}: {}"
-msgstr "{}: {}"
 
 msgid "Volume up"
 msgstr "Volume up"
@@ -1202,14 +1164,8 @@ msgstr "Disabled"
 msgid "Action {}"
 msgstr "কাজ {}"
 
-msgid "Reset buttons"
-msgstr "Reset buttons"
-
 msgid "Device {}"
 msgstr "ডিভাইস {}"
-
-msgid "Case language"
-msgstr "কেসের ভাষা"
 
 msgid "Japanese"
 msgstr "জাপানি"
