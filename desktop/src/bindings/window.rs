@@ -7347,6 +7347,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     #[derive(Default)]
     struct RecordingLedger {
         opens: AtomicUsize,
+        closes: AtomicUsize,
         frames: Mutex<Vec<SentFrame>>,
         /// Override selected bytes in each complete virtual state reply, including the read-back.
         state_bytes: Mutex<std::collections::BTreeMap<usize, u8>>,
@@ -7611,6 +7612,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         }
 
         async fn close(&mut self) {
+            self.ledger.closes.fetch_add(1, SeqCst);
             self.inner.close().await;
         }
     }
@@ -15230,7 +15232,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         use crate::app::tray::TrayStatus;
 
         let window = seeded_headless_window();
-        let opener = Arc::new(VirtualTestOpener::new());
+        let opener = Arc::new(RecordingOpener::new());
         let seams = TestSeams::default();
         let mut setup = seams.setup(
             TrayBinding::presence(false, false, true),
@@ -15257,6 +15259,17 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         window.show().expect("the main window shows");
         assert!(window.window().is_visible());
         let opened = opener.opens();
+
+        let actions = window.global::<Actions>();
+        actions.invoke_set_app_theme(2);
+        actions.invoke_set_content_scale(2);
+        let ru = crate::model::languages::LANGUAGES
+            .iter()
+            .position(|language| language.code == "ru")
+            .expect("Russian is bundled") as i32
+            + 1;
+        actions.invoke_set_language(ru);
+        assert_eq!(ru, window.global::<AppState>().get_app_language());
 
         // The user closes the main window into the tray; the panel is then opened by the tray icon.
         with_backend(Backend::close_requested);
@@ -15300,7 +15313,17 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             opener.opens(),
             "the second launch opens no new session"
         );
+        let ledger = opener.ledger();
+        assert_eq!(1, opened);
+        assert_eq!(1, ledger.links_opened());
+        assert_eq!(0, ledger.closes.load(SeqCst));
+        super::quit_from_tray();
+        super::quit_from_tray();
+        assert_eq!(1, seams.end_requests());
         super::stop();
+        assert_eq!(1, ledger.closes.load(SeqCst));
+        assert!(ledger.mode_frames().is_empty());
+        assert_eq!(0, ledger.equalizer_frames());
     }
 
     #[test]
@@ -17443,6 +17466,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             ledger.mode_frames().len(),
             "the failed mode, then exactly one confirmed retry write"
         );
+        assert_eq!(1, ledger.equalizer_frames());
+        assert_eq!(1, ledger.links_opened());
+        for frame in ledger.mode_frames() {
+            assert_eq!([0x02, 0x06, 0x00, 0x01], frame.body.as_slice());
+        }
         assert_eq!(1, opener.opens());
         super::stop();
     }
@@ -17497,6 +17525,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             ledger.mode_frames().len(),
             "the preset's one mode write; the queued retry sees the confirmed target and sends no duplicate"
         );
+        assert_eq!(1, ledger.equalizer_frames());
+        assert_eq!(1, ledger.links_opened());
+        for frame in ledger.mode_frames() {
+            assert_eq!([0x02, 0x06, 0x00, 0x01], frame.body.as_slice());
+        }
         assert_eq!(1, opener.opens());
         super::stop();
     }
