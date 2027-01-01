@@ -654,7 +654,7 @@ This existing generator requires bash, Rust/Cargo, `jq`, `sd` and Prettier. It r
 
 The lightweight Python suite checks that each checked-in README matches its template and that both catalogs match the core model declarations. It also checks release scripts, how the release workflow hands the Linux packages to their checks, and that push, pull request and manual runs of one branch fall into different concurrency groups (see the CI rules above). Documentation CI runs it without rebuilding the apps.
 
-The six screenshots in `docs/images/` come from the release packages. Replace them when the interface or the shown version changes and keep the version in the README caption.
+The six images in `docs/images/` pair Windows and Android debug builds from [the same revision](https://github.com/SckraT/OpenSCL4/commit/d119ca47baa39282f0fd26562d7573db4a7021c5) with a virtual Liberty 4 Pro (A3954). [Issue #588](https://github.com/SckraT/OpenSCL4/issues/588) records the source of each capture and the Glance widget previews. When the interface or version changes, refresh both languages together and update the version and revision in the README templates.
 
 The [UIA archive](evidence/screenshots.md) resolves historical screenshot paths throughout this guide, including the `integration-1.3-*.png` set above. See the [original capture notes](https://github.com/SckraT/OpenSCL4/blob/c21232befddb64b595785837c6a867d760cdddca/docs/development.md#L624) for the full series. Store new runs in the ignored results directory and follow the [retention and publication procedure](evidence/screenshots.md#new-runs).
 
