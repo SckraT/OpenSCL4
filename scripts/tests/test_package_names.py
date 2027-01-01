@@ -38,6 +38,18 @@ class PackageNamesTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check.check_files(folder)
 
+    def test_only_the_installer_copyright_record_is_allowed(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            program = folder / "unins000.exe"
+            credit = f"LegalCopyright\0Based on {check.UPSTREAM}, © Kyle Scheuing and contributors"
+            program.write_bytes((credit + "   \0").encode("utf-16-le"))
+            check.check_files(folder)
+            for bad in (credit + "Renamed\0", credit + " \0" + check.UPSTREAM, credit.replace("LegalCopyright", "Title")):
+                program.write_bytes(bad.encode("utf-16-le"))
+                with self.assertRaises(ValueError):
+                    check.check_files(folder)
+
     def test_compressed_apk_entries_are_checked_in_context(self):
         with tempfile.TemporaryDirectory() as work:
             apk = Path(work) / "app.apk"

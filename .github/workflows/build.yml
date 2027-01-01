@@ -268,6 +268,8 @@ jobs:
         shell: pwsh
         run: |
           $setup = (Get-ChildItem build-output/*-windows-x86_64-setup.exe).FullName
+          python scripts/check_package_names.py installer $setup
+          if ($LASTEXITCODE) { throw "Installer metadata check failed" }
           $install = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "the installer exited $($install.ExitCode)" }
           $installed = Join-Path $env:LOCALAPPDATA 'Programs/OpenSCL4/openscl4.exe'

@@ -77,6 +77,17 @@ def check_apk(path: Path):
             raise ValueError("Missing profile export filename in Android code")
 
 
+def check_inno(path: Path):
+    # Inno copies the padded VERSIONINFO field into its uninstaller too.
+    credit = f"LegalCopyright\0Based on {UPSTREAM}, © Kyle Scheuing and contributors"
+    data = path.read_bytes()
+    record = credit.encode("utf-16-le")
+    tail = data.partition(record)[2]
+    if not tail or not re.match(rb"(?: \x00)*\x00\x00", tail):
+        raise ValueError(f"Unexpected installer credit in {path.name}")
+    check_bytes(path.name, data.replace(record, b" ", 1))
+
+
 def check_files(root: Path):
     clean_name(root.name)
     for path in root.rglob("*"):
@@ -88,6 +99,9 @@ def check_files(root: Path):
         if not path.is_file():
             continue
         allowed = ()
+        if name == "unins000.exe":
+            check_inno(path)
+            continue
         if name in ("openscl4.exe", "usr/bin/openscl4"):
             allowed = DESKTOP_CREDITS
         elif name == "usr/share/doc/openscl4/README.md":
@@ -122,11 +136,13 @@ def check_command(path: Path, desktop: bool):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=("apk", "tree", "desktop", "cli", "file"))
+    parser.add_argument("kind", choices=("apk", "installer", "tree", "desktop", "cli", "file"))
     parser.add_argument("path", type=Path)
     args = parser.parse_args()
     if args.kind == "apk":
         check_apk(args.path)
+    elif args.kind == "installer":
+        check_inno(args.path)
     elif args.kind == "tree":
         if not args.path.is_dir() or not any(args.path.iterdir()):
             parser.error("Expected a non-empty package tree")
