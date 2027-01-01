@@ -1006,7 +1006,7 @@ mod tests {
                 })
                 .await
                 .expect("the session reaches the expected state");
-            })
+            });
         };
         lifecycle.open(1, saved_entry(ModelDriver::A3954));
         wait_for(true);
