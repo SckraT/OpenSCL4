@@ -73,6 +73,38 @@ mod tests {
         cli(dir).args(args).output().expect("run the CLI")
     }
 
+    #[test]
+    fn the_equalizer_example_in_setting_help_runs_on_a_demo_device() {
+        let dir = tempdir().unwrap();
+        let mac = add_demo(dir.path(), A3954);
+        let command = ["device", "--mac-address", &mac, "setting"];
+        let help = cli(dir.path())
+            .args(command)
+            .arg("--help")
+            .output()
+            .unwrap();
+        assert!(help.status.success());
+        let help = String::from_utf8(help.stdout).unwrap();
+        let example = help
+            .split('`')
+            .find(|part| part.starts_with("--set") && part.contains("volumeAdjustments"))
+            .expect("an equalizer example in setting --help");
+        let result = cli(dir.path())
+            .args(command)
+            .args(example.split_whitespace())
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&result.stdout)
+                .contains("volumeAdjustments: applied (I16Vec([-40, -30, -20, -10, 0, 1, 2, 3]))")
+        );
+    }
+
     /// Inserts a raw equalizer-profile row the legacy storage still accepts.
     ///
     /// A row can carry an old band count or malformed JSON; both are reproduced
