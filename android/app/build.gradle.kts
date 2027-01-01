@@ -1,8 +1,8 @@
 import com.android.build.gradle.internal.tasks.DeviceProviderInstrumentTestTask
-import com.oppzippy.openscq30.gradle.CopyNativeLibTask
-import com.oppzippy.openscq30.gradle.GenerateUniffiBindingsTask
-import com.oppzippy.openscq30.gradle.requireConnectedTestsRan
 import dagger.hilt.android.plugin.util.capitalize
+import io.github.sckrat.openscl4.gradle.CopyNativeLibTask
+import io.github.sckrat.openscl4.gradle.GenerateUniffiBindingsTask
+import io.github.sckrat.openscl4.gradle.requireConnectedTestsRan
 import java.io.FileInputStream
 import java.util.Properties
 
@@ -57,7 +57,7 @@ android {
             }
         }
     }
-    namespace = "com.oppzippy.openscq30"
+    namespace = "io.github.sckrat.openscl4"
     compileSdk = buildTools.getValue("android-sdk").toInt()
     buildToolsVersion = buildTools.getValue("android-build-tools")
 
@@ -68,7 +68,7 @@ android {
         versionCode = versionParts[0] * 1_000_000 + versionParts[1] * 1_000 + versionParts[2]
         versionName = "$majorVersion.$minorVersion.$patchVersion"
 
-        testInstrumentationRunner = "com.oppzippy.openscq30.HiltTestRunner"
+        testInstrumentationRunner = "io.github.sckrat.openscl4.HiltTestRunner"
         vectorDrawables {
             useSupportLibrary = true
         }

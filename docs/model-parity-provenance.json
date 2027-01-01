@@ -12257,7 +12257,7 @@
         },
         {
           "kind": "test",
-          "path": "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt",
+          "path": "android/app/src/test/java/io/github/sckrat/openscl4/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt",
           "symbol": "all_forty_confirmed_model_catalogs_build_their_own_device_notification"
         },
         {
@@ -14175,7 +14175,7 @@
         },
         {
           "kind": "test",
-          "path": "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt",
+          "path": "android/app/src/test/java/io/github/sckrat/openscl4/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt",
           "symbol": "all_forty_confirmed_model_catalogs_build_their_own_device_notification"
         },
         {
