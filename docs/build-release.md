@@ -17,7 +17,7 @@ For desktop development:
 ```text
 cargo build --locked -p openscl4-desktop --bin openscl4
 cargo run --locked -p openscl4-cli --bin openscl4-cli -- list-models --json
-cargo test --locked -p openscl4-lib -p openscl4-desktop -p openscq30-android
+cargo test --locked -p openscl4-lib -p openscl4-desktop -p openscl4-android
 ```
 
 The executable is `target/debug/openscl4[.exe]`. It opens the window without arguments and runs the command line for every subcommand, so the packaged desktop program is also the CLI. The Windows release build is a console program, so a terminal waits for a subcommand and keeps its exit code; a window start releases the console again before the window opens and leaves a console shared with the terminal untouched. Set `OPENSCL4_CONFIG_DIR` for the window and `OPENSCL4_DATABASE_PATH` for CLI database tests. Use fresh temporary locations for both. The normal window data directory is the platform configuration directory followed by `openscl4`; the CLI uses its own `openscl4/cli/database.sqlite` and never falls back to the original client database. The former `OPENSCQ30_DATABASE_PATH` environment variable is no longer read; scripts must use `OPENSCL4_DATABASE_PATH`. For explicit import use `openscl4-cli import-database` followed by the chosen SQLite file path, before creating the destination. Android's release application ID is `io.github.sckrat.openscl4`, with `.debug` appended for debug builds. OpenSCQ30 data is not imported automatically.
@@ -28,7 +28,7 @@ Choose the first published version during release preparation; the source versio
 
 ```text
 python scripts/release.py set-version 2.14.0
-cargo check -p openscl4-desktop -p openscq30-android
+cargo check -p openscl4-desktop -p openscl4-android
 ```
 
 Review and include the resulting Cargo lockfile changes with the source. The setter also replaces the first `Unreleased` changelog heading. Commit the complete source before a release build and use one `v<version>` tag. A platform hotfix increments the common patch version and rebuilds every platform.

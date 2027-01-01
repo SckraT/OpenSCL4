@@ -878,6 +878,7 @@ class NegativeExamples(Fixture):
             ("Cargo.toml", "[workspace.dependencies]", "openscq30-lib"),
             ("desktop/Cargo.toml", "[dependencies]", "openscq30-cli"),
             ("cli/Cargo.toml", "[dependencies]", "openscq30-desktop"),
+            ("desktop/Cargo.toml", "[dependencies]", "openscq30-android"),
             ("android/Cargo.toml", "[dependencies]", "openscq30-i18n"),
             ("lib/Cargo.toml", "[dependencies]", "openscq30-i18n-macros"),
             ("desktop/Cargo.toml", "[target.'cfg(windows)'.dev-dependencies]", "openscq30-gui"),

@@ -4015,6 +4015,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "openscl4-android"
+version = "2.14.0"
+dependencies = [
+ "android_logger",
+ "async-trait",
+ "bytes",
+ "i18n-embed",
+ "jni",
+ "log",
+ "macaddr",
+ "openscl4-i18n",
+ "openscl4-lib",
+ "openscl4-models",
+ "openscl4-profiles",
+ "openscl4-protocol",
+ "openscl4-session",
+ "openscl4-transport",
+ "openscl4-transport-mock",
+ "rusqlite",
+ "serde_json",
+ "strum 0.28.0",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uniffi",
+ "uuid",
+]
+
+[[package]]
 name = "openscl4-cli"
 version = "2.14.0"
 dependencies = [
@@ -4250,36 +4280,6 @@ dependencies = [
  "tokio",
  "tracing",
  "windows",
-]
-
-[[package]]
-name = "openscq30-android"
-version = "2.14.0"
-dependencies = [
- "android_logger",
- "async-trait",
- "bytes",
- "i18n-embed",
- "jni",
- "log",
- "macaddr",
- "openscl4-i18n",
- "openscl4-lib",
- "openscl4-models",
- "openscl4-profiles",
- "openscl4-protocol",
- "openscl4-session",
- "openscl4-transport",
- "openscl4-transport-mock",
- "rusqlite",
- "serde_json",
- "strum 0.28.0",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "uniffi",
- "uuid",
 ]
 
 [[package]]

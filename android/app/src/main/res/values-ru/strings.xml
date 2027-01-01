@@ -63,11 +63,9 @@
     <string name="connect_to_a_device_to_configure_the_widget">Подключите устройство для настройки виджета</string>
     <string name="configure_later">Настроить позже</string>
     <string name="custom">Пользовательский</string>
-    <string name="theme">Тема</string>
     <string name="system_theme">Системная</string>
     <string name="light">Светлая</string>
     <string name="dark">Тёмная</string>
-    <string name="dynamic_color">Динамические цвета</string>
     <string name="in_effect">Применено</string>
     <string name="copy_logs_to_clipboard_unfiltered">Скопировать логи в буфер обмена (без фильтрации)</string>
     <string name="visible_settings">Видимые настройки</string>

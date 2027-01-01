@@ -3570,7 +3570,7 @@ class AndroidWorkflowTest(unittest.TestCase):
         self.assertIn("scripts/model_parity_android.py --check", text)
         self.assertIn("scripts/model_parity_surfaces.py --check", text)
         self.assertIn("python3 -m unittest discover -s scripts/tests", text)
-        self.assertIn("cargo test --locked -p openscq30-android -p openscl4-profiles", text)
+        self.assertIn("cargo test --locked -p openscl4-android -p openscl4-profiles", text)
         self.assertIn("cargo test --locked -p openscl4-protocol --test conformance", text)
         self.assertIn("scripts/**", text)
         self.assertIn("docs/model-parity-android*.json", text)

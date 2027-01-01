@@ -1,0 +1,95 @@
+// The window's shared layout arithmetic (#623): how many columns a grid takes from the width it can use, how wide a
+// cell and an additional column become, and how a control row gives up its gap before it moves its field under its
+// label. Every function is pure and takes the values it works on, so a page keeps its own numbers while a page and a
+// boundary test read the same rule.
+
+// The grids and the two-column pages.
+export global GridRules {
+    // The number of columns a grid takes from the width it can use: every column needs a cell of `minimum` and one
+    // `gap` of its own, so `N` columns need `N * minimum + (N - 1) * gap` and no cell is narrower than `minimum`.
+    // A grid narrower than one cell keeps one column. The hundredth of a pixel keeps a width at which the columns
+    // fit exactly from losing a column to floating-point rounding; a cell may be that much below `minimum`.
+    public pure function columns(available-width: length, gap: length, minimum: length) -> int {
+        return max(1, floor((available-width + gap + 0.01px) / (minimum + gap)));
+    }
+    // The same count for a grid that holds `count` cells: it never draws more columns than it has cells, so a
+    // trailing cell shares the last row instead of taking a row of its own.
+    public pure function columns-for(count: int, available-width: length, gap: length, minimum: length) -> int {
+        return max(1, min(count, GridRules.columns(available-width, gap, minimum)));
+    }
+    // The width of one cell: what the grid can use, less the gaps between its columns.
+    public pure function cell-width(available-width: length, gap: length, columns: int) -> length {
+        return max(0px, available-width - (columns - 1) * gap) / max(1, columns);
+    }
+    // The cell width of a grid whose cells may not grow past `maximum`.
+    public pure function bounded-cell-width(available-width: length, gap: length, columns: int, maximum: length) -> length {
+        return min(maximum, GridRules.cell-width(available-width, gap, columns));
+    }
+    // The rows the grid needs for its cells.
+    public pure function rows(count: int, columns: int) -> int {
+        return ceil(count / max(1, columns));
+    }
+    // The height of those rows: one cell height per row, a gap between the rows and none below the last row, so a
+    // grid ends with the row it ends with.
+    public pure function grid-height(count: int, columns: int, cell-height: length, gap: length) -> length {
+        return max(0px, GridRules.rows(count, columns) * (cell-height + gap) - gap);
+    }
+    // The width a container's content can use once its own padding is taken off both sides.
+    public pure function content-width(container-width: length, padding: length) -> length {
+        return max(0px, container-width - 2 * padding);
+    }
+    // The width of a page's additional column: a share of the container, kept between the page's own bounds.
+    public pure function aside-width(container-width: length, minimum: length, maximum: length, share: float) -> length {
+        return max(minimum, min(maximum, container-width * share));
+    }
+    // The width the main column keeps beside that additional column.
+    public pure function main-width(container-width: length, row-gap: length, aside: length) -> length {
+        return max(0px, container-width - row-gap - aside);
+    }
+}
+
+// A settings row that holds a label and a field. The row keeps them side by side while it can, gives up the room
+// between them before it gives up the field's own width, and moves the field under the label when even the tight
+// gap no longer fits, so the value stays readable without a change of selection.
+export global ControlRowRules {
+    // The room between the label and the field while the row has it.
+    out property <length> gap: 18px;
+    // The least room between them; below it the field moves under the label.
+    out property <length> tight-gap: 8px;
+    // The room between the label and the field once the field sits under the label.
+    out property <length> stacked-gap: 8px;
+
+    // The gap the row can still afford while the label keeps its own width and the field its own.
+    public pure function gap-for(available-width: length, label-width: length, field-width: length) -> length {
+        return clamp(available-width - label-width - field-width, tight-gap, gap);
+    }
+    // Whether the field has to move under the label: the row cannot give the label its width and the field the width
+    // its value needs, even with the tight gap between them.
+    public pure function stacked(available-width: length, label-width: length, field-needed: length) -> bool {
+        return available-width - label-width - tight-gap < field-needed;
+    }
+    // The width the field takes beside its label: never less than the width its own value needs, and at most the
+    // width the row still has for it once the label keeps its own.
+    public pure function field-width(available-width: length, label-width: length, minimum: length, needed: length) -> length {
+        return max(needed, min(minimum, available-width - label-width - tight-gap));
+    }
+    // The width the label column takes beside the field.
+    public pure function label-width(available-width: length, row-gap: length, field-width: length) -> length {
+        return max(0px, available-width - row-gap - field-width);
+    }
+}
+
+// The toast at the bottom of the window: as wide as its sentence needs, and never wider than the window minus the
+// room it keeps from the window's edges. Its height follows the sentence it draws, however many lines that takes.
+export global ToastRules {
+    out property <length> margin: 24px;
+    out property <length> inset: 18px;
+    out property <length> vertical-inset: 11px;
+
+    public pure function max-width(window-width: length) -> length {
+        return max(0px, window-width - 2 * margin);
+    }
+    public pure function width(window-width: length, preferred-width: length) -> length {
+        return min(preferred-width, ToastRules.max-width(window-width));
+    }
+}

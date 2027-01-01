@@ -67,11 +67,11 @@ jobs:
         run: python3 -m unittest discover -s scripts/tests -v
 
       - name: Check the Android dependency graph
-        run: python3 -B scripts/check_cargo_boundaries.py openscq30-android --target aarch64-linux-android
+        run: python3 -B scripts/check_cargo_boundaries.py openscl4-android --target aarch64-linux-android
 
       - name: Run Android Rust boundary tests
         if: ${{ !cancelled() }}
-        run: cargo test --locked -p openscq30-android -p openscl4-profiles
+        run: cargo test --locked -p openscl4-android -p openscl4-profiles
 
       - name: Check the 503-frame protocol corpus
         if: ${{ !cancelled() }}
