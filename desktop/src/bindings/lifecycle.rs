@@ -967,6 +967,9 @@ mod tests {
         let directory = tempfile::tempdir().expect("isolated fault directory");
         let log = directory.path().join("session.log");
         let writer = std::fs::File::create(&log).expect("log file");
+        // A parallel worker can register a shared callsite first. Install the same global
+        // subscriber the window tests use before routing this thread's events to its own file.
+        let _logs = crate::test_window::captured_logs();
         let subscriber = tracing_subscriber::fmt()
             .with_ansi(false)
             .with_writer(Mutex::new(writer))
