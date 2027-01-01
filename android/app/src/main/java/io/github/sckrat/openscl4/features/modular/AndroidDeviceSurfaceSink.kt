@@ -1,0 +1,86 @@
+package io.github.sckrat.openscl4.features.modular
+
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.sckrat.openscl4.features.quicksettings.LdacTileService
+import io.github.sckrat.openscl4.features.statusnotification.storage.FeaturedSettingSlotDao
+import io.github.sckrat.openscl4.features.statusnotification.storage.QuickPresetSlotDao
+import io.github.sckrat.openscl4.widget.SettingWidget
+import io.github.sckrat.openscl4.widget.toWidgetState
+import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+
+/**
+ * The Android sink of the shared device surface projection.
+ *
+ * It reuses the device notification channel and id, the existing settings widget and the existing LDAC
+ * tile. DeviceService uses the same notification builder for its foreground notification.
+ *
+ * The user's configured notification slots are read for the public model code of the displayed snapshot
+ * (`legacyDeviceModelKey` resolves the helper's legacy spelling): featured setting ids are rendered from
+ * the shared catalog of the same revision, and quick preset buttons apply the stored preset through the
+ * modular action receiver with the surface revision, session token, session revision and the stored
+ * record revision read while building this surface. Only slots that still resolve to an existing preset
+ * are offered.
+ *
+ * Each surface revision is ordered by the coordinator's monotonic sequence. Only the public model code and
+ * confirmed setting values enter the projection; a widget state never carries a Bluetooth address or serial
+ * number, and the fallback names are localized resources.
+ */
+class AndroidDeviceSurfaceSink @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val featuredSettingSlotDao: FeaturedSettingSlotDao,
+    private val quickPresetSlotDao: QuickPresetSlotDao,
+    private val storedQuickPresets: StoredQuickPresetLibrary,
+) : DeviceSurfaceSink {
+    override suspend fun present(surface: DeviceSurface, revision: DeviceSurfaceRevision): Boolean {
+        val widget = SettingWidget()
+        val widgetPublished = if (surface is DeviceSurface.Inactive) {
+            widget.resetStaleModularState(context, revision.sequence)
+        } else {
+            widget.updateState(context, surface, revision)
+        }
+        if (!widgetPublished) return false
+
+        val content = notificationContent(surface)
+        return withContext(Dispatchers.Main.immediate) {
+            DeviceTile.update(surface, revision.sessionToken)
+            ModularDeviceNotification.post(context, surface, revision, content)
+            LdacTileService.requestUpdate(context)
+            true
+        }
+    }
+
+    override suspend fun resetStaleSurfaces() {
+        DeviceTile.update(DeviceSurface.Inactive, null)
+        SettingWidget().resetStaleModularState(context, 0L)
+        LdacTileService.requestUpdate(context)
+    }
+
+    /** The configured notification slots of the displayed model, bound to this revision's catalog. */
+    private suspend fun notificationContent(surface: DeviceSurface): ModularDeviceNotification.Content {
+        val model = when (surface) {
+            is DeviceSurface.Ready -> surface.deviceLabel
+            is DeviceSurface.Reconnecting -> surface.deviceLabel
+            else -> null
+        } ?: return ModularDeviceNotification.Content()
+        val slotModel = legacyDeviceModelKey(model)
+        val featuredSettingIds = featuredSettingSlotDao.allSettingIds(slotModel).first()
+        if (surface !is DeviceSurface.Ready || !surface.writable) {
+            return ModularDeviceNotification.Content(featuredSettingIds = featuredSettingIds)
+        }
+        val slotNames = quickPresetSlotDao.allNames(slotModel).first()
+        val existingPresets =
+            (storedQuickPresets.identities(model) as? StoredQuickPresetIdentities.Available)
+                ?.identities
+                ?.associate { identity -> identity.name to identity.revision }
+        return modularNotificationContent(
+            surface = surface,
+            featuredSettingIds = featuredSettingIds,
+            slotNames = slotNames,
+            existingPresets = existingPresets,
+        )
+    }
+}

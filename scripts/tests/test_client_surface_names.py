@@ -7,7 +7,7 @@ from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[2]
 ANDROID = ROOT / "android/app/src/main"
-PACKAGE = ANDROID / "java/com/oppzippy/openscq30"
+PACKAGE = ANDROID / "java/io/github/sckrat/openscl4"
 DESKTOP = ROOT / "desktop"
 PROFILE_FILE = "openscl4-equalizer-profiles.json"
 

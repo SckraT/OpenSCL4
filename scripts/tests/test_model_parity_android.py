@@ -2546,7 +2546,7 @@ class InvalidDocumentTest(unittest.TestCase):
             "resolved capabilityGap needs test: or run: evidence", self.errors()
         )
         entry["evidence"] = [
-            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/"
+            "test:android/app/src/test/java/io/github/sckrat/openscl4/features/modular/"
             "ModularSettingsWriterTest.kt::writeSettingUsesTheDisplayedSessionTokenAndSnapshotRevisionAndWaitsForItsTypedResult"
         ]
         self.assertEqual([], self.gate.validate())
@@ -3068,8 +3068,8 @@ class TestEvidenceReferenceTest(unittest.TestCase):
             "a3954_restored_airplane_and_wind_controls_are_confirmed_and_reversible",
             "test:core/crates/session/tests/a3954_parity.rs::"
             "an_airplane_mode_read_back_mismatch_is_typed_and_keeps_the_confirmed_controls",
-            "test:android/app/src/test/java/com/oppzippy/openscq30/ui/"
-            "OpenSCQ30RootViewModelTest.kt::removingAnotherSavedDevicePreservesTheActiveConnection",
+            "test:android/app/src/test/java/io/github/sckrat/openscl4/ui/"
+            "AppRootViewModelTest.kt::removingAnotherSavedDevicePreservesTheActiveConnection",
             "test:scripts/tests/test_model_parity_android.py::"
             "ValidDocumentTest.test_document_is_structurally_valid",
         ):

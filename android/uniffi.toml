@@ -1,5 +1,5 @@
 [bindings.kotlin]
-package_name = "com.oppzippy.openscq30.lib.bindings"
+package_name = "io.github.sckrat.openscl4.lib.bindings"
 android = true
 kotlin_target_version = "2.4.10"
 
@@ -13,7 +13,7 @@ from_custom = "{}.toString()"
 type_name = "PairedDevice"
 imports = [
     "kotlinx.serialization.json.Json",
-    "com.oppzippy.openscq30.lib.wrapper.PairedDevice",
+    "io.github.sckrat.openscl4.lib.wrapper.PairedDevice",
 ]
 into_custom = "Json.decodeFromString<PairedDevice>({})"
 from_custom = "Json.encodeToString({})"
@@ -22,7 +22,7 @@ from_custom = "Json.encodeToString({})"
 type_name = "ConnectionDescriptor"
 imports = [
     "kotlinx.serialization.json.Json",
-    "com.oppzippy.openscq30.lib.wrapper.ConnectionDescriptor",
+    "io.github.sckrat.openscl4.lib.wrapper.ConnectionDescriptor",
 ]
 into_custom = "Json.decodeFromString<ConnectionDescriptor>({})"
 from_custom = "Json.encodeToString({})"
@@ -31,7 +31,7 @@ from_custom = "Json.encodeToString({})"
 type_name = "Setting"
 imports = [
     "kotlinx.serialization.json.Json",
-    "com.oppzippy.openscq30.lib.wrapper.Setting",
+    "io.github.sckrat.openscl4.lib.wrapper.Setting",
 ]
 into_custom = "Json.decodeFromString<Setting>({})"
 from_custom = "Json.encodeToString({})"
@@ -40,7 +40,7 @@ from_custom = "Json.encodeToString({})"
 type_name = "Value"
 imports = [
     "kotlinx.serialization.json.Json",
-    "com.oppzippy.openscq30.lib.wrapper.Value",
+    "io.github.sckrat.openscl4.lib.wrapper.Value",
 ]
 into_custom = "Json.decodeFromString<Value>({})"
 from_custom = "Json.encodeToString({})"
@@ -49,19 +49,19 @@ from_custom = "Json.encodeToString({})"
 type_name = "QuickPreset"
 imports = [
     "kotlinx.serialization.json.Json",
-    "com.oppzippy.openscq30.lib.wrapper.QuickPreset",
+    "io.github.sckrat.openscl4.lib.wrapper.QuickPreset",
 ]
 into_custom = "Json.decodeFromString<QuickPreset>({})"
 from_custom = "Json.encodeToString({})"
 
 [bindings.kotlin.custom_types.QuickPresetField]
 type_name = "QuickPresetField"
-imports = ["kotlinx.serialization.json.Json", "com.oppzippy.openscq30.lib.wrapper.QuickPresetField"]
+imports = ["kotlinx.serialization.json.Json", "io.github.sckrat.openscl4.lib.wrapper.QuickPresetField"]
 into_custom = "Json.decodeFromString<QuickPresetField>({})"
 from_custom = "Json.encodeToString({})"
 
 [bindings.kotlin.custom_types.Equalizer]
 type_name = "Equalizer"
-imports = ["kotlinx.serialization.json.Json", "com.oppzippy.openscq30.lib.wrapper.Equalizer"]
+imports = ["kotlinx.serialization.json.Json", "io.github.sckrat.openscl4.lib.wrapper.Equalizer"]
 into_custom = "Json.decodeFromString<Equalizer>({})"
 from_custom = "Json.encodeToString({})"

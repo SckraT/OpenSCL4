@@ -50,7 +50,7 @@ pub fn device_models() -> Vec<serializable::DeviceModel> {
 /// native code may still call it. Returns -1 when Android has no reading for the device.
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_oppzippy_openscq30_android_SystemBattery_nativeGetBatteryLevel<
+pub extern "system" fn Java_io_github_sckrat_openscl4_android_SystemBattery_nativeGetBatteryLevel<
     'caller,
 >(
     mut env: jni::EnvUnowned<'caller>,

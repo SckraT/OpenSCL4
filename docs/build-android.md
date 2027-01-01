@@ -1,6 +1,6 @@
 # OpenSCL4 on Android
 
-The Android app uses Jetpack Compose with the Rust core through UniFFI. Minimum Android version is 8.0 (API 26). The release application ID is `io.github.sckrat.openscl4`; debug builds append `.debug`. The Kotlin namespace remains `com.oppzippy.openscq30`.
+The Android app uses Jetpack Compose with the Rust core through UniFFI. Minimum Android version is 8.0 (API 26). The release application ID is `io.github.sckrat.openscl4`; debug builds append `.debug`. The Kotlin namespace remains `io.github.sckrat.openscl4`.
 
 ## Tools
 

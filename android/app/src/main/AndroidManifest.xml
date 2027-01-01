@@ -26,7 +26,7 @@
 
     <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE" />
     <application
-        android:name=".OpenSCQ30Application"
+        android:name=".OpenSCL4Application"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
