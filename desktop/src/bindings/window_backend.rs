@@ -28,18 +28,14 @@ use crate::bindings::{
 };
 use crate::{
     Actions, AppState, AppWindow, Connection as ConnectionView, ControlSide, LayoutBlock,
-    LocalizedText, Page, QuickToggle, Strings,
-    app::{
-        tray::{
-            TrayPanelAction, TrayPanelConnection, TrayPanelNotice, TrayPanelNoticeOwner,
-            TrayPanelRequest, TrayPanelView, tray_menu_capabilities, tray_menu_view,
-        },
-        tray_panel_host::TrayPanelHost,
+    LocalizedText, Page, QuickToggle,
+    app::tray::{
+        TrayPanelAction, TrayPanelConnection, TrayPanelRequest, TrayPanelView,
+        tray_menu_capabilities,
     },
     config::TrayPlatform,
     equalizer::Numbers,
     model::overview::{OverviewBlock, OverviewPreset},
-    tray_window::TrayToggle,
 };
 
 impl Backend {
@@ -277,19 +273,7 @@ impl Backend {
             // The worker's confirmation that a cancelled attempt or session was released. The window already
             // stopped showing it when it asked, so there is nothing left to change.
             Event::Cancelled => {}
-            // The shell stopped showing the icon: only a window hidden in the notification area has nowhere
-            // to come back from, so only that window is shown again. A visible, background or hand-minimized window
-            // keeps its state and focus. The session is not touched, so the restore never opens a second connection.
-            Event::TrayStatus(status) => {
-                let lost = self.preferences.apply_tray_status(status);
-                if lost && self.hidden_to_tray && !self.exiting {
-                    self.show_window();
-                }
-                // The page says whether the icon is hosted, which decides what closing the window means.
-                if let Some(window) = self.window() {
-                    self.preferences.publish(&window);
-                }
-            }
+            Event::TrayStatus(status) => self.tray.status(&mut self.preferences, status),
         }
         self.render_tray();
     }
@@ -586,8 +570,8 @@ impl Backend {
 
     fn change_preference(&mut self, change: Change) {
         let Some(window) = self.window() else { return };
-        if matches!(change, Change::Tray(false)) && self.hidden_to_tray && !self.exiting {
-            self.show_window();
+        if matches!(change, Change::Tray(false)) {
+            self.tray.restore_hidden();
         }
         match self.preferences.change(&window, change) {
             Republish::Art => self.republish_art(),
@@ -1275,80 +1259,12 @@ impl Backend {
         &mut self.library
     }
 
-    /// The user closed the window. While the notification area hosts the icon the app and its session stay there;
-    /// otherwise the app ends and [`stop`] closes the session once the event loop returns.
     pub(super) fn close_requested(&mut self) {
-        if self.preferences.tray_mut().can_hide() {
-            // Only a window the platform actually hid is in the notification area. A failed hide leaves the app on
-            // screen, and a tray report has nothing to restore.
-            if self.hide_window() {
-                self.hidden_to_tray = true;
-            }
-        } else {
-            self.quit();
-        }
+        self.tray.close_requested(&mut self.preferences);
     }
 
-    /// Takes the window off screen without touching the session. Returns whether the platform hid it.
-    fn hide_window(&self) -> bool {
-        let Some(window) = self.window() else {
-            return false;
-        };
-        match window.hide() {
-            Ok(()) => true,
-            Err(error) => {
-                tracing::warn!("could not hide the window: {error}");
-                false
-            }
-        }
-    }
-
-    /// Shows the window on the last confirmed snapshot the bindings published, without opening a connection.
     pub(super) fn show_window(&mut self) {
-        self.hide_tray_panel();
-        let Some(window) = self.window() else {
-            return;
-        };
-        self.hidden_to_tray = false;
-        (self.present)(&window);
-    }
-
-    /// Hides the tray panel if it exists; an error is logged and does not stop the main-window path.
-    fn hide_tray_panel(&mut self) {
-        if let Some(host) = &self.tray_panel
-            && let Err(err) = host.hide()
-        {
-            tracing::warn!("could not hide the tray panel: {err}");
-        }
-    }
-
-    /// Releases the panel window at Quit or shutdown.
-    fn release_tray_panel(&mut self) {
-        if let Some(host) = self.tray_panel.take()
-            && let Err(err) = host.hide()
-        {
-            tracing::warn!("could not hide the tray panel on release: {err}");
-        }
-    }
-
-    /// Creates the one panel host on first use. The closures route panel callbacks back into this backend.
-    fn ensure_tray_panel(&mut self) -> bool {
-        if self.tray_panel.is_some() {
-            return true;
-        }
-        match TrayPanelHost::new(
-            Box::new(|action| with_backend(|backend| backend.on_tray_panel_action(action))),
-            Box::new(|| with_backend(Self::show_window)),
-        ) {
-            Ok(host) => {
-                self.tray_panel = Some(host);
-                true
-            }
-            Err(err) => {
-                tracing::warn!("could not create the tray panel: {err}");
-                false
-            }
-        }
+        self.tray.show_window();
     }
 
     /// A left click on the tray icon on Windows: toggle the single panel at the cursor. Every other platform and a
@@ -1361,39 +1277,13 @@ impl Backend {
         {
             self.on_event(Event::TrayStatus(status));
         }
-        if TrayPlatform::current() != TrayPlatform::Windows || !self.preferences.tray().hosted() {
-            self.show_window();
-            return;
-        }
-        if !self.ensure_tray_panel() {
-            self.show_window();
-            return;
-        }
         self.render_tray();
-        let outcome = self.tray_panel.as_ref().map(|host| {
-            let outcome = host.toggle_at_cursor();
-            (outcome, host.take_fallback_needed())
-        });
-        match outcome {
-            // A synchronous confirmed width clamp already hid the panel and recorded the fallback for this caller:
-            // the backend is still borrowed here, so it presents the main window directly instead of re-entering
-            // with_backend.
-            Some((_, true)) => self.show_window(),
-            Some((
-                Ok(TrayToggle::Shown(_) | TrayToggle::Hidden(_) | TrayToggle::IgnoredFocusRace),
-                false,
-            )) => {}
-            Some((Err(err), false)) => {
-                tracing::warn!("could not toggle the tray panel: {err}");
-                self.show_window();
-            }
-            None => self.show_window(),
-        }
+        self.tray.toggle(self.preferences.tray().hosted());
     }
 
     /// Routes one action from the panel's Slint unit through the existing W5/W6 session paths and republishes the
     /// panel afterwards. The view is read fresh at the moment of the click; no request is cached across edits.
-    fn on_tray_panel_action(&mut self, action: TrayPanelAction) {
+    pub(super) fn on_tray_panel_action(&mut self, action: TrayPanelAction) {
         match action {
             TrayPanelAction::Open => {
                 self.show_window();
@@ -1445,35 +1335,27 @@ impl Backend {
         }
     }
 
-    /// The native menu's sound-mode item. The position is resolved through the stable keys the menu published last,
-    /// then that key is admitted from a fresh view; a reordered or shortened list never redirects a stale click.
-    pub(super) fn tray_menu_choose_mode(&mut self, index: i32) {
-        let Ok(index) = usize::try_from(index) else {
-            return;
-        };
-        let Some(key) = self.tray_menu_modes.get(index).cloned() else {
-            return;
-        };
+    /// Menu and panel clicks use the stable target of the published item.
+    /// Visibility, pending commands and record revisions are checked again
+    /// here, after the shell has delivered the action.
+    pub(super) fn perform_menu_action(&mut self, request: TrayPanelRequest) {
         let view = self.tray_panel_view();
-        if let Some(request) = view.admit(TrayPanelAction::ChooseMode(key)) {
-            let _ = self.tray_choose_mode(request);
+        let visibility = self.preferences.tray_visibility(tray_menu_capabilities(
+            &view,
+            self.target
+                .devices
+                .confirmed
+                .is_some_and(|state| state.ldac.is_some()),
+        ));
+        match request.action {
+            TrayPanelAction::ChooseMode(_) if visibility.modes => {
+                self.tray_choose_mode(request);
+            }
+            TrayPanelAction::ApplyStoredQuickPreset(_) if visibility.presets => {
+                self.tray_apply_stored_quick_preset_request(&request);
+            }
+            _ => return,
         }
-        self.render_tray();
-    }
-
-    /// The native menu's quick-preset item: the menu passes the saved name; the key is resolved from the fresh
-    /// view and applied through W6's key-addressed path at click time.
-    pub(super) fn tray_menu_apply_stored_quick_preset(&mut self, name: &str) {
-        let view = self.tray_panel_view();
-        let Some(preset) = view
-            .presets
-            .iter()
-            .find(|preset| preset.enabled && preset.name == name)
-        else {
-            return;
-        };
-        let key = preset.key.clone();
-        let _ = self.tray_apply_stored_quick_preset(&key);
         self.render_tray();
     }
 
@@ -1501,156 +1383,13 @@ impl Backend {
     /// A confirmed model makes the menu a device menu instead of "no devices"; the connection stage is shown while a
     /// session is opened or recovered.
     fn render_tray(&mut self) {
-        // The Windows panel is created once from the first hosted icon, before the first click needs its settled
-        // layout; a recreated icon reuses the same host.
-        if TrayPlatform::current() == TrayPlatform::Windows
-            && self.preferences.tray().hosted()
-            && self.tray_panel.is_none()
-        {
-            let _ = self.ensure_tray_panel();
-        }
-        let Some(window) = self.window() else {
-            return;
-        };
         let view = self.tray_panel_view();
         let ldac = self.target.devices.confirmed.and_then(|state| state.ldac);
-        let capabilities = tray_menu_capabilities(&view, ldac.is_some());
-        let visibility = self.preferences.tray_visibility(capabilities);
-        let menu_view = tray_menu_view(&view, self.preferences.settings().tray_items.airplane_mode);
-        self.tray_menu_modes = if visibility.modes {
-            menu_view
-                .modes
-                .iter()
-                .filter(|mode| mode.enabled)
-                .map(|mode| mode.key.clone())
-                .collect()
-        } else {
-            Vec::new()
-        };
-        #[cfg(test)]
-        {
-            use crate::app::tray::TrayPresetState;
-            self.tray_menu_presets = menu_view
-                .presets
-                .iter()
-                .map(|preset| {
-                    (
-                        preset.name.clone(),
-                        preset.enabled,
-                        preset.state == TrayPresetState::AppliedLast,
-                    )
-                })
-                .collect();
-        }
-        let battery_line = battery_line(&view, &window);
-        self.preferences.tray_mut().apply_visibility(visibility);
-        let mut menu_visibility = visibility;
-        if view.busy() {
-            menu_visibility.ldac = false;
-        }
-        self.preferences
-            .tray_mut()
-            .show_menu(&menu_view, menu_visibility, &battery_line, ldac);
-        let Some(host) = &self.tray_panel else {
-            return;
-        };
-        if !self.preferences.tray().hosted()
-            && let Err(err) = host.hide()
-        {
-            tracing::warn!("could not hide the tray panel without a hosted tray icon: {err}");
-        }
-        host.render(
-            &view,
-            visibility,
-            self.preferences.presentation(),
-            self.preferences.settings(),
-        );
+        self.tray.render(&mut self.preferences, &view, ldac);
     }
 
-    /// The shared tray-panel view of the active target, built from the session's confirmed snapshot, the library and
-    /// the current attempt stage. It reads only the state the window already has: no subscription, poll or
-    /// connection is started. The stamp carries the attempt epoch and session generation, so an action admitted
-    /// before a target switch or a new connection generation is rejected even for two devices of one model.
     pub(super) fn tray_panel_view(&self) -> TrayPanelView {
-        let stamp = self.target.stamp();
-        let Some(entry) = self.target.devices.active_entry() else {
-            return TrayPanelView {
-                stamp,
-                ..TrayPanelView::default()
-            };
-        };
-        let model = storage_model(entry.model);
-        let mut view = TrayPanelView {
-            device_name: model
-                .map_or_else(|| entry.model.code().to_owned(), crate::view::model_name),
-            art: model.and_then(crate::view::model_art),
-            connection: self.target.connection,
-            can_connect: self.target.connection == TrayPanelConnection::Disconnected,
-            can_retry: self.target.connection == TrayPanelConnection::Failed,
-            stamp,
-            ..TrayPanelView::default()
-        };
-        let live = self.target.connection == TrayPanelConnection::Ready;
-        if !matches!(
-            self.target.connection,
-            TrayPanelConnection::Connecting | TrayPanelConnection::NoDevice
-        ) && let Some(confirmed) = self
-            .target
-            .devices
-            .confirmed
-            .filter(|state| state.model == entry.model)
-        {
-            let (name, art) = crate::app::tray_panel::state_name_art(&confirmed);
-            view.device_name = name;
-            view.art = art;
-            view.batteries = crate::app::tray_panel::batteries_from_state(&confirmed);
-            let (modes, mode_index) = crate::app::tray_panel::modes_from_state(&confirmed, live);
-            view.modes = modes;
-            view.mode_index = mode_index;
-            view.presets = self.library.tray_presets(entry.model);
-        }
-        let (pending_mode, notice, mode_sequence) = self.modes.tray_feedback();
-        let progress = self.library.tray_preset_progress();
-        let preset_sequence = progress.sequence();
-        view.pending_mode = pending_mode;
-        view.pending_preset = progress.pending().map(str::to_owned);
-        view.preset_skipped = progress.skipped();
-        view.preset_result = progress.result().cloned();
-        // Both notice producers stamp their changes from the one shared clock. The later sequence owns the
-        // view's single notice slot; a success or a new selection that clears a notice is an event too, so an
-        // older result of the other family cannot come back after it was replaced.
-        let mut mode_owns_notice = false;
-        if preset_sequence > mode_sequence {
-            view.notice_sequence = preset_sequence;
-            if let Some(result) = progress.result() {
-                view.notice = result.notice;
-                view.notice_owner = Some(TrayPanelNoticeOwner::Preset);
-                view.preset_result = Some(result.clone());
-            }
-        } else if mode_sequence > preset_sequence {
-            view.notice_sequence = mode_sequence;
-            if notice != TrayPanelNotice::None {
-                view.notice = notice;
-                view.notice_owner = Some(TrayPanelNoticeOwner::Mode);
-                mode_owns_notice = true;
-            }
-        }
-        crate::app::tray_panel::apply_airplane_mode_visibility(
-            &mut view,
-            self.preferences.settings().tray_items.airplane_mode,
-        );
-        // Ready offers Retry only for the panel's own failed sound-mode selection whose notice is shown and
-        // whose tile is still offered (a hidden Airplane Mode tile has no retryable panel action). A preset
-        // result never offers it. A failed connection keeps its reconnect retry (`can_retry` above).
-        view.can_retry |= live
-            && self.preferences.settings().tray_items.modes
-            && mode_owns_notice
-            && self.modes.tray_retry_key().is_some_and(|key| {
-                view.modes
-                    .iter()
-                    .any(|mode| mode.enabled && mode.key == key)
-            });
-        view
+        super::tray::panel_view(&self.target, &self.modes, &self.library, &self.preferences)
     }
 
     /// Handles a mode choice admitted from the tray panel view.
@@ -1754,19 +1493,8 @@ impl Backend {
             .apply_stored_quick_preset(&window, &preset.name)
     }
 
-    /// Ends the app from the notification area's Quit item: the icon goes, then the event loop, after which [`stop`]
-    /// closes the session and waits for the transport to be released. An explicit quit is not a hide into the
-    /// notification area, so a late tray report cannot bring the window back.
     pub(super) fn quit(&mut self) {
-        if self.exiting {
-            return;
-        }
-        self.exiting = true;
-        self.hidden_to_tray = false;
-        self.release_tray_panel();
-        self.preferences.tray_mut().remove();
-        self.hide_window();
-        (self.end_event_loop)();
+        self.tray.quit(&mut self.preferences);
     }
 
     pub(super) fn shutdown(mut self) {
@@ -1780,40 +1508,12 @@ impl Backend {
                 .global::<AppState>()
                 .set_connection(ConnectionView::Off);
         }
-        self.release_tray_panel();
-        self.preferences.tray_mut().remove();
+        self.tray.shutdown(&mut self.preferences);
         self.target.session.clear();
         // The lifecycle worker closes the session and waits for its transport release; the window's runtime stops
         // after it, so no session task outlives the process's window.
         self.target.lifecycle.shutdown(&self.runtime);
         self.runtime.shutdown_timeout(CLOSE_TIMEOUT);
-    }
-
-    /// Installs a headless panel host whose callbacks route through this backend, for the routing tests.
-    #[cfg(test)]
-    pub(super) fn install_test_tray_panel(
-        &mut self,
-    ) -> std::rc::Rc<crate::app::tray_panel_host::test_support::FakeTrayPanelSurface> {
-        let (host, surface) = crate::app::tray_panel_host::test_support::headless_host_with(
-            Box::new(|action| with_backend(|backend| backend.on_tray_panel_action(action))),
-            Box::new(|| with_backend(Self::show_window)),
-        );
-        self.tray_panel = Some(host);
-        surface
-    }
-
-    /// A strong handle to the headless panel's wrapper so a test can invoke its user callbacks.
-    #[cfg(test)]
-    pub(super) fn tray_panel_window_for_test(
-        &self,
-    ) -> Option<crate::tray_panel_window_ui::TrayPanelWindow> {
-        self.tray_panel.as_ref().map(|host| host.panel())
-    }
-
-    /// A clone of the injected host so a test can invoke the asynchronous W2 callbacks outside the backend borrow.
-    #[cfg(test)]
-    pub(super) fn tray_panel_host_for_test(&self) -> Option<TrayPanelHost> {
-        self.tray_panel.clone()
     }
 }
 
@@ -2039,28 +1739,6 @@ pub(super) fn install_actions(window: &AppWindow, clipboard: app_transfer::Clipb
             backend.render_tray();
         });
     });
-}
-
-/// The native menu's one battery line, in the window's language and the same slot words the release window uses.
-/// Unknown readings keep the shared dash, so a real 0 % is still shown as `0%`.
-fn battery_line(view: &TrayPanelView, window: &AppWindow) -> String {
-    let strings = window.global::<Strings>();
-    view.batteries
-        .iter()
-        .map(|battery| {
-            let label = match battery.slot {
-                crate::app::tray_panel::TrayBatterySlot::Left => strings.get_left_battery(),
-                crate::app::tray_panel::TrayBatterySlot::Right => strings.get_right_battery(),
-                crate::app::tray_panel::TrayBatterySlot::Case => strings.get_case_battery(),
-                crate::app::tray_panel::TrayBatterySlot::Device => strings.get_device_battery(),
-            };
-            let value = battery
-                .percent
-                .map_or_else(|| "—".to_owned(), |percent| format!("{percent}%"));
-            format!("{label} {value}")
-        })
-        .collect::<Vec<_>>()
-        .join(" · ")
 }
 
 /// The tray panel's connection stage for a session view. A session that lost its link keeps its last confirmed

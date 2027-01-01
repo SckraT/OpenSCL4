@@ -102,10 +102,7 @@ use crate::{
     AppState, AppWindow, Battery, BlockKind, Connection as ConnectionView, DeviceCard,
     DeviceUnavailable, FailureKind, LayoutBlock, LocalizedText, OverviewBlockData, OverviewRow,
     Page, QuickToggle, SettingsPanel,
-    app::{
-        tray::{TrayBinding, TrayHandlers, TrayNoticeClock, TrayPanelConnection},
-        tray_panel_host::TrayPanelHost,
-    },
+    app::tray::{TrayBinding, TrayHandlers, TrayNoticeClock},
     config::Config,
     equalizer::Numbers,
     model::{device_art::EarbudsColor, overview::OverviewBlock},
@@ -117,6 +114,9 @@ mod backend;
 #[path = "window_session.rs"]
 mod session;
 use session::WindowSession;
+#[path = "window_tray.rs"]
+mod tray;
+use tray::TrayWindows;
 
 thread_local! {
     static BACKEND: std::cell::RefCell<Option<Backend>> = const { std::cell::RefCell::new(None) };
@@ -287,8 +287,7 @@ pub fn run() -> anyhow::Result<()> {
                 toggle: Box::new(toggle_tray_from_click),
                 quit: Box::new(quit_from_tray),
                 connect: Some(Box::new(reconnect_from_tray)),
-                choose_mode: Some(Box::new(tray_choose_menu_mode)),
-                apply_stored_quick_preset: Some(Box::new(tray_apply_stored_quick_preset_menu)),
+                perform: Some(Box::new(perform_menu_action)),
                 set_ldac: Some(Box::new(tray_set_ldac_menu)),
             },
             #[cfg(windows)]
@@ -536,14 +535,7 @@ fn start(
         preferences,
         overview_fingerprint: String::new(),
         panels_fingerprint: String::new(),
-        end_event_loop,
-        present,
-        exiting: false,
-        hidden_to_tray: false,
-        tray_panel: None,
-        tray_menu_modes: Vec::new(),
-        #[cfg(test)]
-        tray_menu_presets: Vec::new(),
+        tray: TrayWindows::new(window, end_event_loop, present),
         pending_forget: None,
         runtime,
     };
@@ -597,12 +589,8 @@ fn toggle_tray_from_click() {
     }
 }
 
-fn tray_choose_menu_mode(index: i32) {
-    with_backend(|backend| backend.tray_menu_choose_mode(index));
-}
-
-fn tray_apply_stored_quick_preset_menu(name: &str) {
-    with_backend(|backend| backend.tray_menu_apply_stored_quick_preset(name));
+fn perform_menu_action(request: crate::app::tray::TrayPanelRequest) {
+    with_backend(|backend| backend.perform_menu_action(request));
 }
 
 fn tray_set_ldac_menu(on: bool) {
@@ -897,9 +885,6 @@ enum CardTarget {
     Unavailable(usize),
 }
 
-#[cfg(test)]
-type TrayMenuPresetSnapshot = (String, bool, bool);
-
 /// Everything the release-window backend keeps between callbacks; it lives on the UI thread.
 struct Backend {
     window: slint::Weak<AppWindow>,
@@ -920,24 +905,7 @@ struct Backend {
     overview_fingerprint: String,
     /// The shape of the panels last published, for the same reason: a row keeps its focus while a write confirms.
     panels_fingerprint: String,
-    /// Ends the Slint event loop. The production one calls `slint::quit_event_loop`; the tests record the request.
-    end_event_loop: Box<dyn Fn()>,
-    /// Shows and raises the window once the app restores it from the notification area.
-    present: Box<dyn Fn(&AppWindow)>,
-    /// The event loop has been asked to end; a late tray report must not show the window again.
-    exiting: bool,
-    /// Whether the window is off screen because the user closed it while a notification-area host showed the icon.
-    hidden_to_tray: bool,
-    /// The one tray panel window host, created from the first hosted Windows tray icon (before the first click, so
-    /// its layout is settled) and reused for the lifetime of the backend. Tests inject a headless host.
-    tray_panel: Option<TrayPanelHost>,
-    /// The stable mode keys the native menu last offered, in menu order. A menu click resolves its index through
-    /// this snapshot and admits the resolved key from a fresh view, so a changed list never picks another mode by an
-    /// old position.
-    tray_menu_modes: Vec<String>,
-    /// Test-only snapshot of the preset names, enabled flags and applied marks the native menu last published.
-    #[cfg(test)]
-    tray_menu_presets: Vec<TrayMenuPresetSnapshot>,
+    tray: TrayWindows,
     /// The saved record whose session the worker is releasing before its catalog write; the record is removed from
     /// the catalog only when the worker confirms the release.
     pending_forget: Option<RedactedMac>,
@@ -1532,8 +1500,9 @@ mod tests {
     use crate::DeviceText;
     use crate::LocalizedText;
     use crate::app::tray::{
-        TrayBatterySlot, TrayPanelAction, TrayPanelBattery, TrayPanelNotice, TrayPanelNoticeOwner,
-        TrayPanelRequest, TrayPanelView, TrayPresetState, TrayPresetStopReason,
+        TrayBatterySlot, TrayPanelAction, TrayPanelBattery, TrayPanelConnection, TrayPanelNotice,
+        TrayPanelNoticeOwner, TrayPanelRequest, TrayPanelView, TrayPresetState,
+        TrayPresetStopReason,
     };
     use crate::bindings::banner::{self, RetryAction, tone_of_outcome};
     use crate::bindings::migration::fixture::{PRESET, PRESET_GAINS, PROFILE};
@@ -14422,7 +14391,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         wait_for_connected(&window, &events);
         use crate::app::tray::TrayStatus;
 
-        let surface = backend_value(|backend| backend.install_test_tray_panel());
+        let surface = backend_value(|backend| backend.tray.install_test_tray_panel());
         with_backend(|backend| {
             backend.preferences.tray_mut().apply(TrayStatus {
                 host: true,
@@ -14464,7 +14433,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         }
 
         // A user callback from the panel's own Slint unit reaches the backend through the host's dispatch.
-        let panel = backend_value(|backend| backend.tray_panel_window_for_test())
+        let panel = backend_value(|backend| backend.tray.tray_panel_window_for_test())
             .expect("the injected panel window has a strong handle");
         panel.invoke_choose_mode("Normal".into());
         wait(
@@ -14496,7 +14465,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         panel.invoke_quit();
         assert_eq!(1, seams.end_requests(), "Quit ends the event loop");
         assert!(
-            backend_value(|backend| backend.tray_panel_window_for_test()).is_none(),
+            backend_value(|backend| backend.tray.tray_panel_window_for_test()).is_none(),
             "Quit releases the panel host"
         );
         assert!(!surface.is_fake_open());
@@ -14531,7 +14500,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
         if !windows_tray {
             assert!(
-                backend_value(|backend| backend.tray_menu_modes.is_empty()),
+                backend_value(|backend| backend.preferences.tray().published_modes().is_empty()),
                 "the Linux desktop keeps no newly wired native menu mode section"
             );
             let view = tray_panel_view();
@@ -14545,7 +14514,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 visibility,
                 "the Linux desktop menu keeps its previous hidden optional sections"
             );
-            with_backend(|backend| backend.tray_menu_choose_mode(0));
+            assert!(backend_value(|backend| backend.preferences.tray().mode_request(0)).is_none());
             assert!(
                 tray_panel_view().pending_mode.is_none(),
                 "a native menu action cannot select a mode when the Linux menu has no wired modes"
@@ -14560,18 +14529,22 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             .filter(|mode| mode.enabled)
             .map(|mode| mode.key.clone())
             .collect();
-        let published = backend_value(|backend| backend.tray_menu_modes.clone());
+        let published = backend_value(|backend| backend.preferences.tray().published_modes());
         assert_eq!(
             expected, published,
             "the menu published the enabled keys in order"
         );
         assert_eq!(Some("Normal"), expected.first().map(String::as_str));
         assert!(published.contains(&"Transparency".to_owned()));
-        // The old menu's index 0 resolves through the published key snapshot to Transparency; a fresh-list lookup
-        // would pick the first mode (Normal) instead.
-        with_backend(|backend| backend.tray_menu_modes = vec!["Transparency".to_owned()]);
+        let index = published
+            .iter()
+            .position(|key| key == "Transparency")
+            .unwrap();
+        let request =
+            backend_value(|backend| backend.preferences.tray().mode_request(index as i32))
+                .expect("Transparency is published");
         let release = ledger.hold_next_mode_reply();
-        with_backend(|backend| backend.tray_menu_choose_mode(0));
+        super::perform_menu_action(request.clone());
         let pending = tray_panel_view();
         assert_eq!(
             Some("Transparency".to_owned()),
@@ -14580,7 +14553,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
         assert!(pending.busy());
         assert!(
-            backend_value(|backend| backend.tray_menu_modes.is_empty()),
+            backend_value(|backend| backend.preferences.tray().published_modes().is_empty()),
             "a pending mode hides the menu modes"
         );
         release
@@ -14593,18 +14566,20 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     .mode_index
                     .and_then(|index| view.modes.get(index))
                     .is_some_and(|mode| mode.key == "Transparency")
-                && !backend_value(|backend| backend.tray_menu_modes.is_empty())
+                && !backend_value(|backend| backend.preferences.tray().published_modes().is_empty())
         });
         assert!(
-            !backend_value(|backend| backend.tray_menu_modes.is_empty()),
+            !backend_value(|backend| backend.preferences.tray().published_modes().is_empty()),
             "the menu modes return after the confirmation"
         );
 
         // The section switches are saved live and the visibility flags follow them and the platform rule.
         window.global::<Actions>().invoke_set_tray_item(1, false);
         assert!(!state.get_tray_modes());
+        super::perform_menu_action(request);
+        assert!(tray_panel_view().pending_mode.is_none());
         assert!(
-            backend_value(|backend| backend.tray_menu_modes.is_empty()),
+            backend_value(|backend| backend.preferences.tray().published_modes().is_empty()),
             "turning modes off removes them from the published menu"
         );
         with_backend(|backend| {
@@ -14680,8 +14655,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
         let events = start_for_test_with(&window, opener.clone(), setup);
         wait_for_connected(&window, &events);
-        let _surface = backend_value(|backend| backend.install_test_tray_panel());
-        let host = backend_value(|backend| backend.tray_panel_host_for_test())
+        let _surface = backend_value(|backend| backend.tray.install_test_tray_panel());
+        let host = backend_value(|backend| backend.tray.tray_panel_host_for_test())
             .expect("the injected host has a strong handle");
         host.handle_hidden(TrayHideReason::LayoutFailed);
         assert_eq!(
@@ -14727,7 +14702,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 "the Linux desktop does not offer the Windows tray composition switches"
             );
             assert!(
-                backend_value(|backend| backend.tray_menu_modes.is_empty()),
+                backend_value(|backend| backend.preferences.tray().published_modes().is_empty()),
                 "the Linux desktop native menu has no newly wired optional mode section"
             );
             super::stop();
@@ -14742,45 +14717,69 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 .any(|preset| preset.name == "Work")
                 && backend_value(|backend| {
                     backend
-                        .tray_menu_presets
+                        .preferences
+                        .tray()
+                        .published_presets()
                         .iter()
                         .any(|(name, enabled, applied)| name == "Work" && *enabled && !*applied)
                 })
         });
         assert!(backend_value(|backend| backend
-            .tray_menu_presets
+            .preferences
+            .tray()
+            .published_presets()
             .iter()
             .any(|(name, enabled, applied)| name == "Work"
                 && *enabled
                 && !*applied)));
 
         let release = ledger.hold_next_reply();
-        with_backend(|backend| backend.tray_menu_apply_stored_quick_preset("Work"));
+        let request = backend_value(|backend| backend.preferences.tray().preset_request("Work"))
+            .expect("Work is published");
+        super::perform_menu_action(request);
         let pending = tray_panel_view();
         assert_eq!(Some("Work".to_owned()), pending.pending_preset);
         assert!(pending.busy());
-        assert!(backend_value(|backend| backend.tray_menu_modes.is_empty()));
         assert!(backend_value(|backend| backend
-            .tray_menu_presets
+            .preferences
+            .tray()
+            .published_modes()
+            .is_empty()));
+        assert!(backend_value(|backend| backend
+            .preferences
+            .tray()
+            .published_presets()
             .iter()
             .all(|(_, enabled, _)| !*enabled)));
-        assert!(backend_value(|backend| backend.tray_menu_modes.is_empty()));
+        assert!(backend_value(|backend| backend
+            .preferences
+            .tray()
+            .published_modes()
+            .is_empty()));
         release
             .send(())
             .expect("the held preset reply is released for its confirmation");
         wait(&window, &events, "the menu preset settles", |_| {
             tray_panel_view().pending_preset.is_none()
-                && !backend_value(|backend| backend.tray_menu_modes.is_empty())
+                && !backend_value(|backend| backend.preferences.tray().published_modes().is_empty())
                 && backend_value(|backend| {
                     backend
-                        .tray_menu_presets
+                        .preferences
+                        .tray()
+                        .published_presets()
                         .iter()
                         .any(|(name, enabled, applied)| name == "Work" && *enabled && *applied)
                 })
         });
-        assert!(!backend_value(|backend| backend.tray_menu_modes.is_empty()));
+        assert!(!backend_value(|backend| backend
+            .preferences
+            .tray()
+            .published_modes()
+            .is_empty()));
         assert!(backend_value(|backend| backend
-            .tray_menu_presets
+            .preferences
+            .tray()
+            .published_presets()
             .iter()
             .any(|(name, enabled, applied)| name == "Work"
                 && *enabled
@@ -14804,7 +14803,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     .is_some_and(|preset| preset.state == TrayPresetState::NotApplied)
                 && backend_value(|backend| {
                     backend
-                        .tray_menu_presets
+                        .preferences
+                        .tray()
+                        .published_presets()
                         .iter()
                         .any(|(name, enabled, applied)| name == "Work" && *enabled && !*applied)
                 })
@@ -14819,7 +14820,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 .map(|preset| preset.state)
         );
         assert!(backend_value(|backend| backend
-            .tray_menu_presets
+            .preferences
+            .tray()
+            .published_presets()
             .iter()
             .any(|(name, enabled, applied)| name == "Work"
                 && *enabled
@@ -14838,7 +14841,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
         assert!(
             backend_value(|backend| backend
-                .tray_menu_presets
+                .preferences
+                .tray()
+                .published_presets()
                 .iter()
                 .any(|(name, enabled, applied)| name == "Work" && *enabled && !*applied)),
             "Load republishes the menu's cleared applied mark immediately"
@@ -14856,14 +14861,18 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     .all(|preset| preset.name != "Work")
                     && backend_value(|backend| {
                         backend
-                            .tray_menu_presets
+                            .preferences
+                            .tray()
+                            .published_presets()
                             .iter()
                             .all(|(name, _, _)| name != "Work")
                     })
             },
         );
         assert!(backend_value(|backend| backend
-            .tray_menu_presets
+            .preferences
+            .tray()
+            .published_presets()
             .iter()
             .all(|(name, _, _)| name != "Work")));
         super::stop();
@@ -15129,7 +15138,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
-        let _surface = backend_value(|backend| backend.install_test_tray_panel());
+        let _surface = backend_value(|backend| backend.tray.install_test_tray_panel());
         with_backend(|backend| {
             backend.preferences.tray_mut().apply(TrayStatus {
                 host: true,
@@ -15137,9 +15146,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             });
         });
         window.global::<Actions>().invoke_set_tray_item(0, true);
-        let host_before = backend_value(|backend| backend.tray_panel_host_for_test())
+        let host_before = backend_value(|backend| backend.tray.tray_panel_host_for_test())
             .expect("the injected host has a strong handle");
-        let name_before = backend_value(|backend| backend.tray_panel_window_for_test())
+        let name_before = backend_value(|backend| backend.tray.tray_panel_window_for_test())
             .expect("the injected window has a strong handle")
             .get_device_name();
         assert_eq!("Liberty 4 Pro", name_before.as_str());
@@ -15156,10 +15165,10 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     && window.global::<AppState>().get_device_name() == "Space One Pro"
             },
         );
-        let host_after = backend_value(|backend| backend.tray_panel_host_for_test())
+        let host_after = backend_value(|backend| backend.tray.tray_panel_host_for_test())
             .expect("the host stays alive across the switch");
         assert!(host_before.same_host(&host_after));
-        let name_after = backend_value(|backend| backend.tray_panel_window_for_test())
+        let name_after = backend_value(|backend| backend.tray.tray_panel_window_for_test())
             .expect("the window stays alive across the switch")
             .get_device_name();
         assert_eq!("Space One Pro", name_after.as_str());
@@ -15188,7 +15197,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
         let events = start_for_test_with(&window, opener.clone(), setup);
         wait_for_connected(&window, &events);
-        let surface = backend_value(|backend| backend.install_test_tray_panel());
+        let surface = backend_value(|backend| backend.tray.install_test_tray_panel());
         with_backend(|backend| {
             backend.preferences.tray_mut().apply(TrayStatus {
                 host: true,
@@ -15238,7 +15247,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         });
         let events = start_for_test_with(&window, opener.clone(), setup);
         wait_for_connected(&window, &events);
-        let surface = backend_value(|backend| backend.install_test_tray_panel());
+        let surface = backend_value(|backend| backend.tray.install_test_tray_panel());
         with_backend(|backend| {
             backend.preferences.tray_mut().apply(TrayStatus {
                 host: true,
@@ -15266,12 +15275,12 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             !window.window().is_visible(),
             "a hosted tray hides the main window on close"
         );
-        assert!(backend_value(|backend| backend.hidden_to_tray));
-        let host = backend_value(|backend| backend.tray_panel_host_for_test())
+        assert!(backend_value(|backend| backend.tray.hidden_to_tray));
+        let host = backend_value(|backend| backend.tray.tray_panel_host_for_test())
             .expect("the injected host has a strong handle");
         let _ = host.toggle_at_cursor().expect("the fake panel shows");
         assert!(surface.is_fake_open());
-        let panel = backend_value(|backend| backend.tray_panel_window_for_test())
+        let panel = backend_value(|backend| backend.tray.tray_panel_window_for_test())
             .expect("the injected panel window has a strong handle");
         panel.invoke_open();
         assert!(
@@ -15279,14 +15288,14 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             "the panel's Open button presents the hidden main window"
         );
         assert!(!surface.is_fake_open(), "Open hides the panel first");
-        assert!(!backend_value(|backend| backend.hidden_to_tray));
+        assert!(!backend_value(|backend| backend.tray.hidden_to_tray));
         assert_eq!(1, seams.presentations());
         assert_eq!(opened, opener.opens(), "Open opens no second session");
 
         // The main window is hidden into the tray again while the panel is open; a second launch restores it.
         with_backend(Backend::close_requested);
         assert!(!window.window().is_visible());
-        assert!(backend_value(|backend| backend.hidden_to_tray));
+        assert!(backend_value(|backend| backend.tray.hidden_to_tray));
         let _ = host.toggle_at_cursor().expect("the fake panel shows again");
         assert!(surface.is_fake_open());
         super::show_from_elsewhere();
@@ -15295,7 +15304,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             "the second launch presents the hidden main window"
         );
         assert!(!surface.is_fake_open(), "the second launch hides the panel");
-        assert!(!backend_value(|backend| backend.hidden_to_tray));
+        assert!(!backend_value(|backend| backend.tray.hidden_to_tray));
         assert_eq!(2, seams.presentations());
         assert_eq!(
             opened,
@@ -18349,14 +18358,14 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         let library = preset_library(directory.path(), false);
         let (_directory, window, events, opener, ledger) = recording_tray_window(library);
-        backend_value(|backend| backend.install_test_tray_panel());
+        backend_value(|backend| backend.tray.install_test_tray_panel());
         fail_tray_mode(&window, &events, &ledger, "Normal");
         assert_eq!(1, ledger.mode_frames().len());
         let release = ledger.hold_next_reply();
         assert!(tray_apply_stored_quick_preset(PRESET));
         window.global::<Actions>().invoke_retry();
         assert_eq!(Some("Normal"), tray_panel_view().pending_mode.as_deref());
-        let host = backend_value(|backend| backend.tray_panel_host_for_test())
+        let host = backend_value(|backend| backend.tray.tray_panel_host_for_test())
             .expect("the test tray host is installed");
         assert_eq!(
             "Normal",
@@ -18604,7 +18613,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         ));
         let library = crate::bindings::open_library(directory.path());
         let (_directory, window, _events, _opener, ledger) = recording_tray_window(library);
-        backend_value(|backend| backend.install_test_tray_panel());
+        backend_value(|backend| backend.tray.install_test_tray_panel());
         let release = ledger.hold_next_reply();
         window
             .global::<Actions>()
@@ -18630,7 +18639,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 && !view.accepts(&TrayPanelAction::ApplyStoredQuickPreset(preset.key.clone())),
             "the tray must not offer a quick preset it cannot admit while the profile apply is in flight"
         );
-        let host = backend_value(|backend| backend.tray_panel_host_for_test())
+        let host = backend_value(|backend| backend.tray.tray_panel_host_for_test())
             .expect("the test tray panel host is installed");
         let rendered = host.panel().get_presets();
         let rendered_preset = (0..rendered.row_count())

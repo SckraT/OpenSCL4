@@ -52,7 +52,7 @@ slint::include_modules!();
 mod tray_ui {
     include!(concat!(env!("OUT_DIR"), "/tray.rs"));
 }
-pub use tray_ui::{Tray, TrayPreset};
+pub use tray_ui::{Tray, TrayMenuItem};
 
 // The compact tray panel (#441) is a root component of its own: its theme, content scale and language are that
 // compilation unit's globals, separate from the window's. W7 places it through the separate `tray_panel_window_ui`

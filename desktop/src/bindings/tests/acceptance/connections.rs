@@ -98,14 +98,14 @@ fn host_loss_only_restores_a_tray_hidden_window_and_quit_releases_its_link() {
         status(true);
     }
     with_backend(Backend::close_requested);
-    assert!(backend_value(|backend| backend.hidden_to_tray));
+    assert!(backend_value(|backend| backend.tray.hidden_to_tray));
     assert_eq!(0, seams.end_requests());
     assert!(choose_tray_mode("Normal"));
     wait(&window, &events, "confirmed mode while hidden", |w| {
         w.global::<AppState>().get_scale_position() == SCALE_NORMAL
     });
     show_from_elsewhere();
-    assert!(!backend_value(|backend| backend.hidden_to_tray));
+    assert!(!backend_value(|backend| backend.tray.hidden_to_tray));
     assert_eq!(1, seams.presentations());
     assert_eq!(
         SCALE_NORMAL,

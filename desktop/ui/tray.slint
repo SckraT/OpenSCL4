@@ -1,10 +1,11 @@
 // The icon in the notification area and its menu: the device, its battery, its sound mode, quick presets and LDAC,
 // opening the window and quitting. Rust (src/app/tray.rs) fills it; it has its own copy of every global, so it gets
 // all it shows through its own properties.
-export struct TrayPreset {
-    name: string,
-    applied: bool,
-    enabled: bool,
+export struct TrayMenuItem {
+    label: string,
+    selected: bool,
+    // Opaque ID of the request published with this row. Zero disables it.
+    command: int,
 }
 
 export component Tray inherits SystemTrayIcon {
@@ -13,11 +14,14 @@ export component Tray inherits SystemTrayIcon {
     in property <string> device-name;
     in property <bool> connected;
     in property <bool> connecting;
+    // Slint's Linux backend queues a flat menu position. Keep Open and Quit in fixed slots
+    // across connection changes, with Connect disabled when unavailable.
+    in property <bool> keep-connect-slot;
+    private property <bool> can-connect: root.has-device && !root.connected && !root.connecting;
     // such as "Left 97% · Right 76% · Case 60%"
     in property <string> battery;
-    in property <[string]> modes;
-    in property <int> mode-index: -1;
-    in property <[TrayPreset]> presets;
+    in property <[TrayMenuItem]> modes;
+    in property <[TrayMenuItem]> presets;
     in property <bool> has-ldac;
     in property <bool> ldac;
     // what the menu shows, as chosen in the settings
@@ -32,8 +36,7 @@ export component Tray inherits SystemTrayIcon {
     callback toggle();
     callback quit();
     callback connect();
-    callback choose-mode(int);
-    callback apply-stored-quick-preset(string);
+    callback perform(int);
     callback set-ldac(bool);
 
     icon: root.app-icon;
@@ -56,16 +59,18 @@ export component Tray inherits SystemTrayIcon {
             title: root.battery;
             enabled: false;
         }
-        if root.has-device && !root.connected && !root.connecting: MenuItem {
+        if root.keep-connect-slot || root.can-connect: MenuItem {
             title: @tr("Connect");
-            activated => { root.connect(); }
+            enabled: root.can-connect;
+            activated => { if root.can-connect { root.connect(); } }
         }
         if root.connected && root.show-modes && root.modes.length > 0: MenuSeparator { }
         if root.connected && root.show-modes && root.modes.length > 0: Menu {
             title: @tr("Sound mode");
-            for mode[index] in root.modes: MenuItem {
-                title: (index == root.mode-index ? "✓ " : "") + mode;
-                activated => { root.choose-mode(index); }
+            for mode in root.modes: MenuItem {
+                title: (mode.selected ? "✓ " : "") + mode.label;
+                enabled: mode.command != 0;
+                activated => { root.perform(mode.command); }
             }
         }
         if root.connected && root.show-presets: Menu {
@@ -75,9 +80,9 @@ export component Tray inherits SystemTrayIcon {
                 enabled: false;
             }
             for preset in root.presets: MenuItem {
-                title: (preset.applied ? "✓ " : "") + preset.name;
-                enabled: preset.enabled;
-                activated => { root.apply-stored-quick-preset(preset.name); }
+                title: (preset.selected ? "✓ " : "") + preset.label;
+                enabled: preset.command != 0;
+                activated => { root.perform(preset.command); }
             }
         }
         if root.connected && root.show-ldac && root.has-ldac: MenuItem {
