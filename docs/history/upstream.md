@@ -155,7 +155,7 @@ this section.
   Easy Chat's wait time ("5 seconds", "10 seconds", "15 seconds"). The Russian wording of a setting name matches the
   library catalog it replaces, so the window keeps its current English and Russian text;
 - the donor's own branch set is not copied: the branches are the OpenSCL4 setting catalog and the option values this
-  client produces. The retired two-argument protocol-code table (`PilotText.setting-option(setting, option)`) is
+  client produces. The retired two-argument protocol-code table is
   replaced by the catalogue, and the new catalog strings need only the maintained Russian translation under the
   #314 rule.
 
@@ -182,9 +182,8 @@ The #319 wave finished the donor's state migration started in #317. OpenSCL4 ada
   error text reaches the window;
 - the probe-status keys (`diagnostics.probe.done/no-answer/empty-reply/unexpected/bad-checksum/waiting`) are the
   catalog seam #319 added for #333's typed probe result and #320's page; #320 consumes them, so a probe's state is a
-  model-sourced catalog phrase rather than page copy. The About page's local diagnostics panel is gone: the page and
-  its sidebar entry exist only in the modular window, and the legacy release path keeps the diagnostics panel of its
-  Settings page;
+  model-sourced catalog phrase rather than page copy. The dedicated diagnostics page and sidebar entry
+  replaced the About page's local panel.
 - the translation rule is unchanged in shape: the catalog's new sources need the maintained Russian translation
   only, the retired fallback entries are removed from every language document, the model keys keep a catalog branch
   and a non-empty Russian translation, and an empty translation is now rejected like a missing one. The visible
@@ -200,9 +199,8 @@ copy and backend (`desktop/src/bindings/app_diagnostics.rs`), built on the primi
 earlier waves (`StatusIcon`, `ProgressBar`, `TextField`, `Stack`/`Row`, `BodyText`/`CaptionText`/`CodeText`) and on the
 message catalog's probe-status branches. Its device flow is the OpenSCL4 core's own: the three read-only probes
 (`01 01`, `01 03`, `01 04`), the generation guard, the redaction and the report/issue URL are the core API from #333
-(ADR-0005), and the session capture is the same sanitized `WireTap` the About panel used. The page and its sidebar
-entry are gated by `AppState.modular`, so the legacy release path keeps its own Settings panel; the compact Settings
-row and the page's own Copy logs action are likewise this project's copy.
+(ADR-0005), and the session capture is the same sanitized `WireTap` the About panel used. The compact Settings row and the page's Copy logs
+action also belong to OpenSCL4.
 
 ### Overview hero, quick toggles, grids and the home-screen editor (#321, #322)
 
@@ -287,4 +285,4 @@ Report fork problems to [OpenSCL4 Issues](https://github.com/SckraT/OpenSCL4/iss
 
 ## Documentation snapshots
 
-The [accepted plan](../cross-platform-release-plan.md) and [implementation log](../implementation-status-2026-10-19.md) retain earlier observations and measurements as dated history. Read their status notes and latest sections; older paragraphs about source state, signing preparation or unbuilt packages are not claims about the current checkout. The current operational instructions are [the release guide](../build-release.md) and its platform guides.
+The [project archive](archive.md#plans) links the original plans and dated measurements to their Git revisions. The [release guide](../build-release.md) and its platform guides describe current builds.

@@ -46,6 +46,6 @@ The installer and application have their own OpenSCL4 identity. Initial Windows 
 
 ## Data and testing
 
-The default data directory is `%APPDATA%/openscl4`; `OPENSCL4_CONFIG_DIR` overrides it for isolated tests. The Slint settings file is `openscl4-config.toml`, alongside `database.sqlite`. No automatic import from OpenSCQ30 is performed.
+The default data directory is `%APPDATA%/openscl4`; `OPENSCL4_CONFIG_DIR` overrides it for isolated tests. The Slint settings file is `openscl4-config.toml`, alongside `database.sqlite`. Data from the [upstream application](history/upstream.md) stays separate.
 
 The release CI uses a Windows runner and tests the Rust library and current desktop client. A successful build does not establish physical headphone behavior or installer upgrade compatibility; record these separately before a stable release.

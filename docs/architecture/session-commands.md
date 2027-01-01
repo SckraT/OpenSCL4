@@ -1,6 +1,6 @@
 # Session command routes
 
-The [glossary](../../GLOSSARY.md) names the operation. Input events, queue submission and frame transmission have separate names. Each operation below uses the client's existing [session](../../core/crates/session/src/runner.rs). The pending command supplies its own completion. The view stream publishes confirmed state and may skip intermediate revisions.
+The [glossary](../../GLOSSARY.md) names the operation. Input events, queue submission and frame transmission have separate names. Each operation below uses the client's existing [session](../../core/crates/session/src/runner.rs). The pending command supplies its own completion. The view stream publishes confirmed state and may skip intermediate revisions. Read `SessionHandle::latest_view()` for the latest snapshot without creating another subscription.
 
 ## Sound mode
 
@@ -28,13 +28,14 @@ The catalog translates a device value into a typed session command. The session 
 
 ## Which identity to compare
 
-| Value              | Meaning                                                                                                                                                                                                                            |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sessionToken`     | Android's Kotlin token carries `openId`. The selected session owns its native token passed to UniFFI. Compare each token in its own layer. A new open invalidates the old token even if snapshot numbers match.                    |
-| `generation`       | Connection attempt within a session. A reconnect can change it without a new open. Desktop dispatches against the shown generation.                                                                                                |
-| `snapshotRevision` | Android's `ModularSessionView.revision`, including service-local updates. The bridge also checks the underlying raw view. Desktop compares `snapshot_revision` on completions against the latest accepted view in that generation. |
-| `presetRevision`   | Version of the stored record selected under a model and name. A same-name replacement invalidates the selection.                                                                                                                   |
-| `commandId`        | The session's `PendingCommand::id()` correlates the submission and completion. A retry gets a new ID. Desktop's banner ID may survive a retry. Android's pending batch ID can cover several commands.                              |
+| Value                 | Meaning                                                                                                                                                                                                                            |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sessionToken`        | Android's Kotlin token carries `openId`. The selected session owns its native token passed to UniFFI. Compare each token in its own layer. A new open invalidates the old token even if snapshot numbers match.                    |
+| `generation`          | Connection attempt within a session. A reconnect can change it without a new open. Desktop dispatches against the shown generation.                                                                                                |
+| `snapshotRevision`    | Android's `ModularSessionView.revision`, including service-local updates. The bridge also checks the underlying raw view. Desktop compares `snapshot_revision` on completions against the latest accepted view in that generation. |
+| `sound_mode_revision` | The session revision of the last confirmed sound mode or scale position change. Desktop compares it with the completion snapshot so a change and return between deliveries can retire a stale retry.                               |
+| `presetRevision`      | Version of the stored record selected under a model and name. A same-name replacement invalidates the selection.                                                                                                                   |
+| `commandId`           | The session's `PendingCommand::id()` correlates the submission and completion. A retry gets a new ID. Desktop's banner ID may survive a retry. Android's pending batch ID can cover several commands.                              |
 
 A stale selection is rejected before dispatch. A late result belongs to an earlier submission or target and cannot replace a newer snapshot or remove a newer pending mark. Android surface `sequence` orders the publications used by the coordinator. Widget storage retains the JSON keys `sessionTokenGeneration` and `viewRevision` for `openId` and `snapshotRevision`. Existing intent keys and URI field order remain stable.
 

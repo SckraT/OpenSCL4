@@ -77,7 +77,7 @@ All Linux packages use the same data folder, described below, so a running copy 
 
 A working tray is optional. Without a registered tray, closing the window exits. Hiding is allowed only when the tray is available; losing it restores a hidden window. This behavior is covered by the supported session checks. GNOME may need an AppIndicator extension to provide a tray host; it is not required for windowed operation.
 
-Data is kept in the system configuration directory under `openscl4/`, separately from OpenSCQ30. Use `OPENSCL4_CONFIG_DIR` for an isolated test.
+Data is kept in the system configuration directory under `openscl4/`, separate from the [upstream application](history/upstream.md). Use `OPENSCL4_CONFIG_DIR` for an isolated test.
 
 Starting the app again for the same data directory asks the running window to show and then exits; a different data directory runs beside it. This uses a name on the D-Bus session bus, which the bus releases when the app exits or crashes, so there is no stale lock. If no session bus is available, the app still starts and single-instance enforcement is skipped. No tray icon is required.
 
