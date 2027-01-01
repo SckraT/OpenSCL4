@@ -235,9 +235,9 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
   failed typed completions of the request — an unconfirmed write, a read-back mismatch, a lost acknowledgement, a
   timeout, `Disconnected`, or a session end or read timeout before the write was attempted. It deliberately does not
   say the frame was sent: the typed result `Disconnected` and a session error may arrive before transmission as well
-  as after it. In the modular path a snapshot never settles, drops or fails an unfinished tray selection — not a
-  `Reconnecting` snapshot, a new generation, another offered mode or a list without the key — and never produces
-  `ModeUnconfirmed`; that notice comes only from the request's own failed typed completion. Notice 1 stays the
+  as after it. Within the current connection generation, a snapshot leaves the pending selection alone,
+  including a `Reconnecting` snapshot, a different confirmed mode or a list without the key. Only the request's
+  own failed typed completion can produce `ModeUnconfirmed`. Notice 1 stays the
   generic command/preset failure (“The command did not complete. Try again.”) and notice 2 the partial preset.
   Neither notice changes the confirmed mode or sends a repeat; Retry is only the explicit action.
 - The modular tray wait is held until that request's own typed result. Its identity is the admitted request/stamp
@@ -249,10 +249,10 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
   request's own success clears pending, notice and the retry key; its own failure clears pending, records the key for
   explicit Retry and shows the notice for its tone (`ModeUnconfirmed`, or `ModeRejected` for a refusal before a write
   frame). A pre-dispatch refusal (`fail_tray`, for example no session handle or a synchronous `DispatchError`) clears
-  the matching pending and shows `ModeRejected` with the retry key. Only an explicit target/attempt/open reset clears
-  the wait without its own completion: `clear_tray` drops pending, notice, retry and the per-generation memory when
-  the attempt or target changes, and `reset_for_open` resets the page and its notice slot on a rejected open
-  attempt. Once no pending selection exists, a newer confirmed snapshot whose confirmed mode changed clears an older
+  the matching pending and shows `ModeRejected` with the retry key. Switching device,
+  starting another attempt or advancing to a new connection generation retires the old command, its notice,
+  retry and remembered strengths. A late result from that connection has no effect on either surface.
+  Once no pending selection exists, a newer confirmed snapshot whose confirmed mode changed clears an older
   failure notice and its retry key (the notice no longer describes the device state).
 - The main window's Retry belongs to the banner token, not to whichever tray notice currently owns the tray
   notice slot. A newer successful preset of another area leaves the failed mode's banner active; pressing its
@@ -262,11 +262,11 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
   result of an older submission cannot restore them); a mode already confirmed, hidden or no longer offered, or
   a stale connection generation, is dismissed without a frame. A second Retry while the first command is pending
   sends nothing, and a late result of an older submission cannot replace the newer Retry's confirmation.
-  A pending preset does not own the failed mode's Retry: the click is shown behind it as a deferred pending
-  mode on both surfaces, which stay busy, and a second click sends nothing. The retry is not submitted until
-  the preset's typed end confirms its outcome; it is then revalidated against that confirmed state, so a
-  preset that already confirmed the target or changed the confirmed mode dismisses it without a frame, while
-  an EQ-only success submits exactly one retry write.
+  During a preset application, a mode Retry changes the banner's button to the disabled “Waiting for
+  confirmation” state and marks the requested mode as pending in the panel. A second click sends nothing.
+  The preset's typed result triggers another check of the confirmed mode, generation and availability.
+  If the preset already confirmed the requested mode or changed the confirmed mode, the wait ends without a
+  duplicate frame. An EQ-only success or a refusal that leaves the request valid sends one retry write.
   A new main-window mode command immediately displaces a waiting deferred Retry and its rendered pending state and
   failure banner, so the newer choice is not overwritten when the preset settles.
 - W7's additive preset detail is drawn only while `notice != 0`: the existing “The device confirmed these settings
