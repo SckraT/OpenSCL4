@@ -138,36 +138,40 @@ component DeviceSummary inherits Rectangle {
     }
 }
 
-// One row of the probe list: the catalog's name, its typed end as the model's own catalog word, and the tone mark.
-component ProbeRow inherits Rectangle {
+// Keep the mark and name on the heading grid. Only the result consumes spare width.
+component ProbeRow inherits HorizontalLayout {
     in property <DiagnosticProbe> probe;
-    min-height: Theme.control-height;
-    HorizontalLayout {
-        padding-top: Theme.space-1;
-        padding-bottom: Theme.space-1;
-        spacing: Theme.space-3;
-        alignment: center;
-        StatusIcon { status: DiagnosticsText.probe-tone(root.probe.state); }
-        Text {
-            text: DiagnosticsText.probe-name(root.probe.name);
-            color: Theme.text;
-            font-size: Theme.font-body;
-            vertical-alignment: center;
-            horizontal-stretch: 1;
-        }
-        Text {
-            text: Messages.text(root.probe.status);
-            color: root.probe.state == ProbeState.done ? Theme.green
-                : root.probe.state == ProbeState.waiting ? Theme.muted : Theme.error;
-            font-size: Theme.font-small;
-            vertical-alignment: center;
-        }
+    in property <length> title-inset;
+    padding-top: Theme.space-1;
+    padding-bottom: Theme.space-1;
+    spacing: max(0px, root.title-inset - Theme.icon-medium);
+    cross-axis-alignment: center;
+    StatusIcon { status: DiagnosticsText.probe-tone(root.probe.state); }
+    Text {
+        text: DiagnosticsText.probe-name(root.probe.name);
+        color: Theme.text;
+        font-size: Theme.font-body;
+        width: min(112px * Theme.content-scale, root.width / 3);
+        min-height: Theme.control-height - 2 * Theme.space-1;
+        wrap: word-wrap;
+        vertical-alignment: center;
+    }
+    Text {
+        text: Messages.text(root.probe.status);
+        color: root.probe.state == ProbeState.done ? Theme.green
+            : root.probe.state == ProbeState.waiting ? Theme.muted : Theme.error;
+        font-size: Theme.font-small;
+        wrap: word-wrap;
+        horizontal-stretch: 1;
     }
 }
 
 component ProbeList inherits VerticalLayout {
-    spacing: 0px;
-    for probe in AppState.diagnostic-probes: ProbeRow { probe: probe; }
+    in property <length> title-inset;
+    for probe in AppState.diagnostic-probes: ProbeRow {
+        probe: probe;
+        title-inset: root.title-inset;
+    }
 }
 
 // The step the user starts in: what runs, what is written, and where the archive goes.
@@ -272,7 +276,7 @@ component ReadOnlyStep inherits VerticalLayout {
 
 // The capture in progress: how many probes have finished, the probe rows as they settle, and Cancel.
 component CaptureStep inherits Panel {
-    PanelHeading {
+    heading := PanelHeading {
         text: @tr("Capture");
         icon: Icons.shield;
     }
@@ -289,7 +293,7 @@ component CaptureStep inherits Panel {
         CaptionText {
             text: @tr("Recording frames…");
         }
-        ProbeList { }
+        ProbeList { title-inset: heading.title-inset; }
         HorizontalLayout {
             alignment: start;
             Button {
@@ -310,11 +314,11 @@ component ReviewStep inherits VerticalLayout {
         text: DiagnosticsText.failure(AppState.diagnostic-failure);
     }
     if AppState.diagnostic-probes.length > 0 && AppState.diagnostic-failure != DiagnosticFailure.unidentified: Panel {
-        PanelHeading {
+        heading := PanelHeading {
             text: @tr("Probes");
             icon: Icons.shield;
         }
-        ProbeList { }
+        ProbeList { title-inset: heading.title-inset; }
     }
     if AppState.diagnostic-failure != DiagnosticFailure.connection-changed && AppState.diagnostic-failure != DiagnosticFailure.not-ready: Panel {
         PanelHeading {
