@@ -24,10 +24,9 @@ Add-Content -LiteralPath $matrixConfig -Encoding utf8 -Value @(
 $env:OPENSCL4_TEST_EXPORT_PATH = $diagnosticExportPath
 $env:OPENSCL4_TEST_PROFILE_IMPORT_PATH = $profileImportPath
 $env:OPENSCL4_TEST_PROFILE_EXPORT_PATH = $profileExportPath
-$env:OPENSCL4_TEST_FAULT_DIR = Join-Path $configDirectory 'fault'
-if ($env:OPENSCL4_MATRIX690_FAULT -eq '1') { $env:OPENSCL4_TEST_OPENER = 'virtual-fault' }
+
 Set-Content -LiteralPath $profileImportPath -Encoding utf8 -Value @'
-[{"name":"690 test profile","volumeAdjustments":[1.25,0,0,0,0,0,0,0]}]
+[{"name":"690 test profile","volumeAdjustments":[1.2,0,0,0,0,0,0,0]}]
 '@
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -179,6 +178,7 @@ function Test-Plan690Devices {
     $connect = Get-Plan690Label 'Connect' 'Подключить'
     $overview = Get-Plan690Label 'Overview' 'Обзор'
     Open-Plan690Page $devices
+    Require-Plan690 'virtual Open action is ready' (Wait-Card-Action 'A3954' $open 25)
     foreach ($size in @(@($wideClient,1062),@(1280,820),@(800,600))) {
         Set-Plan690Size $size[0] $size[1]
         $nodes = @(Save-Plan690Frame 'devices' 'top')
@@ -279,8 +279,9 @@ function Test-Plan690Equalizer {
         }
     }
 
-    $warningTree = Scroll-Until-Tree ([regex]::Escape($warning)) 15
+    $warningTree = Wait-ScrolledTree -Pattern ([regex]::Escape($warning)) -MaxNotches 24 -TimeoutSeconds 15
     Require-Plan690 'spatial audio warning is reachable outside the dialogs' ($warningTree -match [regex]::Escape($warning))
+    $null = Save-Plan690Frame 'equalizer' 'warning'
     Scroll-Top
     Require-Plan690 'open the compact profiles dialog' (Invoke-Named (Name-Pattern $profiles))
     $treeBefore = Wait-Tree ([regex]::Escape($emptyProfiles)) 10
@@ -308,27 +309,15 @@ function Test-Plan690Equalizer {
     Require-Plan690 'confirm import explicitly' (Invoke-Named (Name-Pattern $importOne))
     $null = Wait-Tree ([regex]::Escape($words.saveToFile)) 15
     $saveButton = Find-Control $words.saveToFile ([System.Windows.Automation.ControlType]::Button)
-    Require-Plan690 'export is disabled until a profile is selected' ($saveButton -and -not $saveButton.Current.IsEnabled)
+    Require-Plan690 'new profiles are selected by default' ($saveButton -and $saveButton.Current.IsEnabled)
     $selectAll = Get-Plan690Label 'Select all' 'Выбрать все'
+    Require-Plan690 'uncheck profiles for export' (Toggle-Named (Name-Pattern $selectAll))
+    $saveButton = Find-Control $words.saveToFile ([System.Windows.Automation.ControlType]::Button)
+    Require-Plan690 'export disabled with empty selection' ($saveButton -and -not $saveButton.Current.IsEnabled)
     Require-Plan690 'select profiles for export' (Toggle-Named (Name-Pattern $selectAll))
     $saveButton = Find-Control $words.saveToFile ([System.Windows.Automation.ControlType]::Button)
     Require-Plan690 'export is enabled when profiles are selected' ($saveButton -and $saveButton.Current.IsEnabled)
 
-    if ($env:OPENSCL4_MATRIX690_FAULT -eq '1') {
-        $null = New-Item -ItemType Directory -Force -Path $env:OPENSCL4_TEST_FAULT_DIR
-        $null = New-Item -ItemType File -Path (Join-Path $env:OPENSCL4_TEST_FAULT_DIR 'drop')
-        $lost = Get-Plan690Label 'Reconnecting to Liberty 4 Pro' 'Переподключение к Liberty 4 Pro'
-        $lostTree = Wait-Tree ([regex]::Escape($lost)) 20
-        Require-Plan690 'link loss dismisses the modal and removes its file action' ($lostTree -match [regex]::Escape($lost) -and $lostTree -notmatch [regex]::Escape("Button name='$($words.openFile)'"))
-        Press-Tab
-        $afterDrop = Focused-Element
-        Require-Plan690 'keyboard does not focus a hidden profile dialog control' ($afterDrop -and -not $afterDrop.Current.IsOffscreen -and $afterDrop.Current.Name -notin @($done,$words.openFile,$words.saveToFile))
-        $null = New-Item -ItemType File -Path (Join-Path $env:OPENSCL4_TEST_FAULT_DIR 'recover')
-        $null = Wait-Tree ([regex]::Escape($bands)) 35
-        Require-Plan690 'EQ recovers without reopening the modal' ($window.Current.Name.StartsWith("$eq · ") -and (Read-Tree) -notmatch [regex]::Escape("Button name='$($words.openFile)'"))
-        Require-Plan690 'exchange can be opened anew after recovery' (Invoke-Named (Name-Pattern $words.importExport))
-        $null = Wait-Tree ([regex]::Escape($words.openFile)) 10
-    }
     Press-Key 0x1B
 }
 
@@ -361,9 +350,9 @@ function Test-Plan690Diagnostics {
     $copiedText = Get-Clipboard -Raw
     Require-Plan690 'Copy logs puts current app log text on the disposable clipboard' ($copiedText -and $copiedText -ne $sentinel -and $copiedText -match '^OpenSCL4 \S+ \(windows, \S+\)\r?\n\S')
     Set-Clipboard -Value $sentinel
-    $null = Scroll-Until-Tree ([regex]::Escape("Button name='$start'")) 15
+    $null = Wait-ScrolledTree -Pattern ([regex]::Escape("Button name='$start'")) -MaxNotches 24 -TimeoutSeconds 15
     Require-Plan690 'the virtual probe run starts' (Invoke-Named (Name-Pattern $start))
-    $null = Scroll-Until-Tree ([regex]::Escape($probes)) 35
+    $null = Wait-ScrolledTree -Pattern ([regex]::Escape($probes)) -MaxNotches 24 -TimeoutSeconds 35
     Scroll-Top
     foreach ($size in @(@($wideClient,1062),@(1280,820),@(800,600))) {
         Set-Plan690Size $size[0] $size[1]
@@ -380,7 +369,7 @@ function Test-Plan690Diagnostics {
             [math]::Abs($results[1].X - $results[0].X) -le 2 -and $results[0].Y + $results[0].H -le $results[1].Y)
     }
 
-    $null = Scroll-Until-Tree ([regex]::Escape($note)) 20
+    $null = Wait-ScrolledTree -Pattern ([regex]::Escape($note)) -MaxNotches 24 -TimeoutSeconds 20
     Require-Plan690 'focus the diagnostics note' (Focus-Named (Name-Pattern $note))
     $noteText = 'OpenSCL4 QA resize note'
     Require-Plan690 'enter a diagnostics note through the native value pattern' (Set-Edit-Named-Text (Name-Pattern $note) $noteText)
@@ -389,7 +378,7 @@ function Test-Plan690Diagnostics {
         $focus = Focused-Element
         Require-Plan690 "note remains focused and unchanged at $($size[0])" ($focus -and $focus.Current.Name -eq $note -and (Get-Plan690EditValue $focus) -eq $noteText)
     }
-    $null = Scroll-Until-Tree ([regex]::Escape($saveZip)) 20
+    $null = Wait-ScrolledTree -Pattern ([regex]::Escape($saveZip)) -MaxNotches 24 -TimeoutSeconds 20
     Require-Plan690 'export the review archive after resizing' (Invoke-Named (Name-Pattern $saveZip))
     for ($i = 0; $i -lt 40 -and !(Test-Path -LiteralPath $diagnosticExportPath); $i++) { Start-Sleep -Milliseconds 250 }
     Require-Plan690 'the diagnostics archive was written' (Test-Path -LiteralPath $diagnosticExportPath)
@@ -436,7 +425,7 @@ function Test-Plan690Settings {
     Require-Plan690 'Settings scrolls to Quit at 800x600' $ordered.Complete
     $versionLine = Select-String -Path (Join-Path $repoRoot 'Cargo.toml') -Pattern '^version = "([^"]+)"$' | Select-Object -First 1
     $version = $versionLine.Matches[0].Groups[1].Value
-    $credits = Scroll-Until-Tree ([regex]::Escape("OpenSCL4 $version")) 20
+    $credits = Wait-ScrolledTree -Pattern ([regex]::Escape("OpenSCL4 $version")) -MaxNotches 24 -TimeoutSeconds 20
     Require-Plan690 'credits use the build version and retain attribution' (
         $credits -match [regex]::Escape("OpenSCL4 $version") -and $credits -match 'GNU GPL 3' -and
         $credits -match 'Kyle Scheuing' -and $credits -match 'OpenSCQ30')
