@@ -47,15 +47,15 @@ param(
 #      times: the scale returns to 11 and names the noise-canceling strength;
 #   7. focus the sidebar's Equalizer entry and press Space: the existing Equalizer page opens in the same window;
 #   7a. read the sidebar's SOUND and DEVICE order and check the sidebar groups (#358): SOUND holds
-#      Sound mode, Equalizer, Sound and effects and Quick presets, and DEVICE holds Controls, Comfort, Power and
-#      prompts, Connections, Case and About the device; then open Quick presets from the sidebar itself, so the
+#      Sound and effects, Equalizer and Quick presets, and DEVICE holds Controls, Comfort and power,
+#      Connections, Case and About the device; then open Quick presets from the sidebar itself, so the
 #      entry that used to be reachable only through the Overview is a real sidebar navigation;
 #   8. check the page shows the confirmed eight-band curve, the range and the wired saved-profile panel with the
 #      Save profile action; take the page and band screenshots;
 #   8a. open each wired device page in the same window and check its rows: Controls (gestures, earbud side, Reset),
 #      Connections (multipoint, remembered sources), Case (four features, prompt language, the
-#      read-back status), Sound and effects (LDAC, spatial audio), Comfort (the high-volume limiter, wearing
-#      detection, Easy Chat, sound leak compensation) and Power (auto power off, the low battery prompt), About the
+#      read-back status), Sound and effects (LDAC, spatial audio), Comfort and power (the high-volume limiter,
+#      wearing detection, Easy Chat, sound leak compensation, auto power off, the low battery prompt), About the
 #      device (confirmed firmware, no diagnostics panel any more); take a screenshot of each page;
 #   8b. the diagnostics page (#320): the modular Settings page offers one compact "Open diagnostics" row instead of
 #      the old diagnostics panel, and that row opens the page. The page starts at its device step; Start capture runs
@@ -842,8 +842,12 @@ function Outside-Window-Elements {
     }
     return ($problems -join '; ')
 }
-# A setting row as a flow: its switch keeps its label beside it inside the window instead of being pushed out by a
-# wrapped translation, and the label text does not run over the switch.
+# A narrow column may place a switch below its translated label (ControlRowRules.stacked).
+function Test-SettingRowPlacement($bounds, $label, $switch) {
+    return ($label.Left -ge $bounds.Left -and $label.Right -le $bounds.Right -and
+        $switch.Left -ge $bounds.Left -and $switch.Right -le $bounds.Right - 8 -and
+        ($label.Right -le $switch.Left -or $label.Bottom -le $switch.Top))
+}
 function Row-Flow-Violations {
     $rectangle = Window-Rectangle
     $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
@@ -867,8 +871,8 @@ function Row-Flow-Violations {
             continue
         }
         $text = $labelText.Current.BoundingRectangle
-        if (-not $text.IsEmpty -and $text.Right -gt $action.Left) {
-            $problems.Add("${label}: the label runs under the switch")
+        if (-not $text.IsEmpty -and -not (Test-SettingRowPlacement $rectangle $text $action)) {
+            $problems.Add("${label}: the label overlaps the switch or the row leaves the window")
         }
     }
     return ($problems -join '; ')
@@ -1683,6 +1687,7 @@ function Invoke-WindowLayoutScenario {
     $releaseEffectsName = if ($Language -eq 'ru') { 'Звук и эффекты' } else { 'Sound and effects' }
     $releasePresetsName = if ($Language -eq 'ru') { 'Быстрые пресеты' } else { 'Quick presets' }
     $releaseControlsName = if ($Language -eq 'ru') { 'Управление' } else { 'Controls' }
+    $releaseComfortPower = if ($Language -eq 'ru') { 'Комфорт и питание' } else { 'Comfort and power' }
     $releaseComfortName = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
     $releasePowerName = if ($Language -eq 'ru') { 'Питание и подсказки' } else { 'Power and prompts' }
     $releaseConnectionsName = if ($Language -eq 'ru') { 'Подключения' } else { 'Connections' }
@@ -1700,12 +1705,15 @@ function Invoke-WindowLayoutScenario {
             "TabItem name='$releasePresetsName'",
             "Text name='$releaseDeviceGroup'"
         ))
-    Check 'the release window groups Controls, Comfort, Power and prompts, Connections, Case and About under DEVICE (#358)' (
+    Check 'one combined comfort and power tab and no standalone tabs (#683)' (
+        ([regex]::Matches($releaseSidebarTree, [regex]::Escape("TabItem name='$releaseComfortPower'")).Count -eq 1) -and
+        ($releaseSidebarTree -notmatch [regex]::Escape("TabItem name='$releaseComfortName'")) -and
+        ($releaseSidebarTree -notmatch [regex]::Escape("TabItem name='$releasePowerName'")))
+    Check 'the release window sidebar groups Controls, Comfort and power, Connections, Case and About under DEVICE (#683)' (
         Sidebar-In-Order $releaseSidebarTree @(
             "Text name='$releaseDeviceGroup'",
             "TabItem name='$releaseControlsName'",
-            "TabItem name='$releaseComfortName'",
-            "TabItem name='$releasePowerName'",
+            "TabItem name='$releaseComfortPower'",
             "TabItem name='$releaseConnectionsName'",
             "TabItem name='$releaseCaseName'",
             "TabItem name='$releaseAboutName'"
@@ -2071,7 +2079,7 @@ closeToTray = false
         $handle = Initialize-AppWindow $releasePageProcess.Id
         $windowProcessId = $releasePageProcess.Id
         $window = Get-AppAutomationElement $handle $windowProcessId
-        $comfortPage = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
+        $comfortPage = $releaseComfortPower
         $wearingTitle = if ($Language -eq 'ru') { 'Обнаружение наушника в ухе' } else { 'Wearing Detection' }
         Open-ReleasePage $comfortPage
         $pageTree = Wait-Tree ([regex]::Escape($wearingTitle)) 30
@@ -2657,6 +2665,7 @@ try {
     $effectsName = if ($Language -eq 'ru') { 'Звук и эффекты' } else { 'Sound and effects' }
     $presetsName = if ($Language -eq 'ru') { 'Быстрые пресеты' } else { 'Quick presets' }
     $controlsName = if ($Language -eq 'ru') { 'Управление' } else { 'Controls' }
+    $comfortPower = if ($Language -eq 'ru') { 'Комфорт и питание' } else { 'Comfort and power' }
     $comfortName = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
     $powerName = if ($Language -eq 'ru') { 'Питание и подсказки' } else { 'Power and prompts' }
     $connectionsName = if ($Language -eq 'ru') { 'Подключения' } else { 'Connections' }
@@ -2674,12 +2683,15 @@ try {
             "TabItem name='$presetsName'",
             "Text name='$deviceGroup'"
         ))
-    Check 'the sidebar groups Controls, Comfort, Power and prompts, Connections, Case and About under DEVICE (#358)' (
+    Check 'one combined comfort and power tab and no standalone tabs (#683)' (
+        ([regex]::Matches($sidebarTree, [regex]::Escape("TabItem name='$comfortPower'")).Count -eq 1) -and
+        ($sidebarTree -notmatch [regex]::Escape("TabItem name='$comfortName'")) -and
+        ($sidebarTree -notmatch [regex]::Escape("TabItem name='$powerName'")))
+    Check 'the sidebar groups Controls, Comfort and power, Connections, Case and About under DEVICE (#683)' (
         Sidebar-In-Order $sidebarTree @(
             "Text name='$deviceGroup'",
             "TabItem name='$controlsName'",
-            "TabItem name='$comfortName'",
-            "TabItem name='$powerName'",
+            "TabItem name='$comfortPower'",
             "TabItem name='$connectionsName'",
             "TabItem name='$caseName'",
             "TabItem name='$aboutName'"
@@ -2698,8 +2710,7 @@ try {
         connections = @{ title = 'Подключения|Connections'; marker = 'Многоточечное подключение|Multipoint' }
         case = @{ title = 'Кейс|Case'; marker = 'Язык кейса|Case Language' }
         effects = @{ title = 'Звук и эффекты|Sound and effects'; marker = 'LDAC' }
-        comfort = @{ title = 'Комфорт|Comfort'; marker = 'Безопасный уровень громкости|Limit High Volume' }
-        power = @{ title = 'Питание и подсказки|Power and prompts'; marker = 'Автовыключение|Auto Power Off' }
+        comfort = @{ title = 'Комфорт и питание|Comfort and power'; marker = 'Ношение и разговор|Wearing and conversation' }
         about = @{ title = 'Об устройстве|About the device'; marker = 'Версия прошивки|Firmware Version' }
     }
     $leftSide = if ($Language -eq 'ru') { 'Левый наушник' } else { 'Left earbud' }
@@ -2715,7 +2726,7 @@ try {
     $lowBattery = if ($Language -eq 'ru') { 'Уведомление о низком заряде' } else { 'Low Battery Prompt' }
     $caseStatus = if ($Language -eq 'ru') { 'Версия прошивки кейса' } else { 'Case Firmware Version' }
     $spatial = if ($Language -eq 'ru') { 'Пространственный звук' } else { 'Spatial Audio' }
-    foreach ($name in @('controls', 'connections', 'case', 'effects', 'comfort', 'power', 'about')) {
+    foreach ($name in @('controls', 'connections', 'case', 'effects', 'comfort', 'about')) {
         $page = $pageText[$name]
         Check "the sidebar offers the wired $name page" ($null -ne (Find-Element "^($($page.title))$"))
         Check "the $name page entry can be focused with the keyboard" (Focus-Named "^($($page.title))$")
@@ -2733,11 +2744,9 @@ try {
             if ($tree -notmatch $resetButton) { $tree = Scroll-Tree $resetButton }
             Check 'the Controls page offers the acknowledged button reset' ($tree -match $resetButton)
         }
-        if (@('case', 'effects', 'comfort', 'power') -contains $name) {
-            # The row is a flow: its switch stays beside its label inside the window, so a wrapped translation does
-            # not push the action out of the row.
+        if (@('case', 'effects', 'comfort') -contains $name) {
             $rowFlow = Row-Flow-Violations
-            Check "the $name page settings rows keep their actions beside their labels inside the window" ($rowFlow -eq '')
+            Check "the $name page places switches beside or below their labels inside the window" ($rowFlow -eq '')
             if ($rowFlow -ne '') { $log.Add("row flow problems on the ${name} page: $rowFlow") }
         }
         if ($name -eq 'connections') {
@@ -2760,9 +2769,12 @@ try {
             foreach ($comfortRow in @($wearing, $easyChat, $leak)) {
                 Check "the Comfort page shows the $comfortRow row" ($tree -match [regex]::Escape($comfortRow))
             }
-        }
-        if ($name -eq 'power') {
-            Check 'the Power page shows the low battery prompt row' ($tree -match [regex]::Escape($lowBattery))
+            foreach ($pattern in @('Безопасный уровень громкости|Limit High Volume', [regex]::Escape($lowBattery), 'Автовыключение|Auto Power Off')) {
+                if ($tree -notmatch $pattern) { $tree = Scroll-Tree $pattern 20 }
+                Check "the combined page includes $pattern" ($tree -match $pattern)
+            }
+            Check 'the power settings keep their actions inside the window' ((Row-Flow-Violations) -eq '')
+            Save-Screenshot 'power'
         }
         if ($name -eq 'about') {
             # The About page's read-only information rows (#372). Each check quotes the
@@ -3796,8 +3808,8 @@ $gridSeededToggles
     $scaleThemeDark = if ($Language -eq 'ru') { 'Тёмная' } else { 'Dark' }
     $scaleDeviceBlack = if ($Language -eq 'ru') { 'Чёрный' } else { 'Black' }
     $scaleProfilesTitle = if ($Language -eq 'ru') { 'Мои профили' } else { 'My profiles' }
-    $scaleSectionName = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
-    $scaleSectionAside = if ($Language -eq 'ru') { 'Маленькие детали' } else { 'Small details' }
+    $scaleSectionName = $comfortPower
+    $scaleSectionAside = $powerName
     $scalePresetName = '341 preset'
     $scaleWords = New-Library-Words
     foreach ($scaleRun in @(
@@ -3961,7 +3973,7 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
             }
             Save-Screenshot "presets-125-$scaleTheme" $scaleHandle
 
-            # A device section page: the Comfort page's showcase is the same aside, below its settings in one column.
+            # A device section page: the power group follows the volume limits in a single column.
             Check "the sidebar opens the Comfort page at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($scaleSectionName))$")
             Start-Sleep -Milliseconds 700
             Scroll-Top

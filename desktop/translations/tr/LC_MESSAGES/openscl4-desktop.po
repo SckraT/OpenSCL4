@@ -26,6 +26,12 @@ msgstr "Hızlı ön ayarlar"
 msgid "Controls"
 msgstr "Kontroller"
 
+msgid "Comfort and power"
+msgstr "Konfor ve güç"
+
+msgid "Wearing and conversation"
+msgstr "Takma ve konuşma"
+
 msgid "Comfort"
 msgstr "Konfor"
 
@@ -90,9 +96,6 @@ msgstr "Bir dokunuş. Kontrol sizde."
 msgid "Comfortable listening. Every day."
 msgstr "Rahat dinleme. Her gün."
 
-msgid "Always ready."
-msgstr "Her zaman hazır."
-
 msgid "Stay connected. To two at once."
 msgstr "Bağlı kalın. Aynı anda iki cihaza."
 
@@ -128,9 +131,6 @@ msgstr "Kulaklıklarınızı alışkanlıklarınıza uyduran ayarlar."
 
 msgid "Settings that adapt your speaker to your habits."
 msgstr "Hoparlörünüzü alışkanlıklarınıza uyduran ayarlar."
-
-msgid "When the device turns off and what it tells you."
-msgstr "Cihazın ne zaman kapandığı ve size neler söylediği."
 
 msgid "Switch between your phone and computer."
 msgstr "Telefonunuzla bilgisayarınız arasında geçiş yapın."
@@ -478,9 +478,6 @@ msgstr "Müzik ve video için daha geniş bir ses sahnesi"
 msgid "Connect to up to two devices at once"
 msgstr "Aynı anda en fazla iki cihaza bağlanın"
 
-msgid "When the device is not in use"
-msgstr "Cihaz kullanılmadığında"
-
 msgid "A voice prompt when the battery runs low"
 msgstr "Pil azaldığında sesli uyarı"
 
@@ -573,15 +570,6 @@ msgstr "Bu eylemleri cihazın kendisi yapar. Windows medya tuşları her zamanki
 
 msgid "The device carries out these actions itself. Media keys work as usual."
 msgstr "Bu eylemleri cihazın kendisi yapar. Medya tuşları her zamanki gibi çalışır."
-
-msgid "Small details. More comfort."
-msgstr "Küçük ayrıntılar. Daha fazla konfor."
-
-msgid "Let your earbuds adapt to you."
-msgstr "Kulaklığınız size uysun."
-
-msgid "Let your speaker adapt to you."
-msgstr "Hoparlörünüz size uysun."
 
 msgid "These settings are stored in the device and work with any sound source."
 msgstr "Bu ayarlar cihazda saklanır ve her ses kaynağıyla çalışır."

@@ -26,6 +26,12 @@ msgstr "الإعدادات السريعة"
 msgid "Controls"
 msgstr "التحكم"
 
+msgid "Comfort and power"
+msgstr "الراحة والطاقة"
+
+msgid "Wearing and conversation"
+msgstr "اللبس والمحادثة"
+
 msgid "Comfort"
 msgstr "الراحة"
 
@@ -90,9 +96,6 @@ msgstr "لمسة واحدة. والتحكم في إيدك."
 msgid "Comfortable listening. Every day."
 msgstr "سماع مريح. كل يوم."
 
-msgid "Always ready."
-msgstr "جاهز دايمًا."
-
 msgid "Stay connected. To two at once."
 msgstr "خليك متصل. باتنين في نفس الوقت."
 
@@ -128,9 +131,6 @@ msgstr "إعدادات بتظبط سماعاتك على عاداتك."
 
 msgid "Settings that adapt your speaker to your habits."
 msgstr "إعدادات بتظبط السماعة الخارجية على عاداتك."
-
-msgid "When the device turns off and what it tells you."
-msgstr "الجهاز بيقفل إمتى وبيقولك إيه."
 
 msgid "Switch between your phone and computer."
 msgstr "بدّل بين الموبايل والكمبيوتر."
@@ -478,9 +478,6 @@ msgstr "مساحة صوت أوسع للمزيكا والفيديو"
 msgid "Connect to up to two devices at once"
 msgstr "اتصل بجهازين في نفس الوقت"
 
-msgid "When the device is not in use"
-msgstr "لما الجهاز ميكونش مستخدم"
-
 msgid "A voice prompt when the battery runs low"
 msgstr "تنبيه صوتي لما البطارية تقرّب تخلص"
 
@@ -573,15 +570,6 @@ msgstr "الجهاز بيعمل الإجراءات دي بنفسه. زراير �
 
 msgid "The device carries out these actions itself. Media keys work as usual."
 msgstr "الجهاز بيعمل الإجراءات دي بنفسه. زراير الميديا شغالة عادي."
-
-msgid "Small details. More comfort."
-msgstr "تفاصيل صغيرة. راحة أكتر."
-
-msgid "Let your earbuds adapt to you."
-msgstr "خلّي سماعاتك تتأقلم عليك."
-
-msgid "Let your speaker adapt to you."
-msgstr "خلّي السماعة الخارجية تتأقلم عليك."
 
 msgid "These settings are stored in the device and work with any sound source."
 msgstr "الإعدادات دي بتتحفظ في الجهاز وبتشتغل مع أي مصدر صوت."

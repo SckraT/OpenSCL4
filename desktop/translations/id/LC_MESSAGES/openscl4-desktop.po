@@ -26,6 +26,12 @@ msgstr "Preset cepat"
 msgid "Controls"
 msgstr "Kontrol"
 
+msgid "Comfort and power"
+msgstr "Kenyamanan dan daya"
+
+msgid "Wearing and conversation"
+msgstr "Pemakaian dan percakapan"
+
 msgid "Comfort"
 msgstr "Kenyamanan"
 
@@ -90,9 +96,6 @@ msgstr "Satu sentuhan. Kamu yang mengendalikan."
 msgid "Comfortable listening. Every day."
 msgstr "Mendengarkan dengan nyaman. Setiap hari."
 
-msgid "Always ready."
-msgstr "Selalu siap."
-
 msgid "Stay connected. To two at once."
 msgstr "Tetap terhubung. Ke dua perangkat sekaligus."
 
@@ -128,9 +131,6 @@ msgstr "Pengaturan yang menyesuaikan earbud dengan kebiasaanmu."
 
 msgid "Settings that adapt your speaker to your habits."
 msgstr "Pengaturan yang menyesuaikan speaker dengan kebiasaanmu."
-
-msgid "When the device turns off and what it tells you."
-msgstr "Kapan perangkat mati dan apa yang diberitahukannya."
 
 msgid "Switch between your phone and computer."
 msgstr "Beralih antara ponsel dan komputer."
@@ -478,9 +478,6 @@ msgstr "Panggung suara lebih luas untuk musik dan video"
 msgid "Connect to up to two devices at once"
 msgstr "Terhubung ke hingga dua perangkat sekaligus"
 
-msgid "When the device is not in use"
-msgstr "Saat perangkat tidak digunakan"
-
 msgid "A voice prompt when the battery runs low"
 msgstr "Pemberitahuan suara saat baterai hampir habis"
 
@@ -573,15 +570,6 @@ msgstr "Perangkat menjalankan aksi ini sendiri. Tombol media Windows berfungsi s
 
 msgid "The device carries out these actions itself. Media keys work as usual."
 msgstr "Perangkat menjalankan aksi ini sendiri. Tombol media berfungsi seperti biasa."
-
-msgid "Small details. More comfort."
-msgstr "Detail kecil. Lebih nyaman."
-
-msgid "Let your earbuds adapt to you."
-msgstr "Biarkan earbud menyesuaikan diri denganmu."
-
-msgid "Let your speaker adapt to you."
-msgstr "Biarkan speaker menyesuaikan diri denganmu."
 
 msgid "These settings are stored in the device and work with any sound source."
 msgstr "Pengaturan ini disimpan di perangkat dan berlaku untuk sumber suara apa pun."

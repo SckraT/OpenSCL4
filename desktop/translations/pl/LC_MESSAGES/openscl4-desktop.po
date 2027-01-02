@@ -26,6 +26,12 @@ msgstr "Szybkie ustawienia"
 msgid "Controls"
 msgstr "Sterowanie"
 
+msgid "Comfort and power"
+msgstr "Komfort i zasilanie"
+
+msgid "Wearing and conversation"
+msgstr "Noszenie i rozmowa"
+
 msgid "Comfort"
 msgstr "Komfort"
 
@@ -90,9 +96,6 @@ msgstr "Jedno dotknięcie. I masz kontrolę."
 msgid "Comfortable listening. Every day."
 msgstr "Wygodne słuchanie. Każdego dnia."
 
-msgid "Always ready."
-msgstr "Zawsze gotowe."
-
 msgid "Stay connected. To two at once."
 msgstr "Bądź w kontakcie. Z dwoma naraz."
 
@@ -128,9 +131,6 @@ msgstr "Ustawienia, które dopasowują słuchawki do twoich nawyków."
 
 msgid "Settings that adapt your speaker to your habits."
 msgstr "Ustawienia, które dopasowują głośnik do twoich nawyków."
-
-msgid "When the device turns off and what it tells you."
-msgstr "Kiedy urządzenie się wyłącza i co ci komunikuje."
 
 msgid "Switch between your phone and computer."
 msgstr "Przełączaj się między telefonem a komputerem."
@@ -478,9 +478,6 @@ msgstr "Szersza scena dźwiękowa dla muzyki i filmów"
 msgid "Connect to up to two devices at once"
 msgstr "Łącz się z maksymalnie dwoma urządzeniami naraz"
 
-msgid "When the device is not in use"
-msgstr "Gdy urządzenie nie jest używane"
-
 msgid "A voice prompt when the battery runs low"
 msgstr "Komunikat głosowy przy niskim poziomie baterii"
 
@@ -573,15 +570,6 @@ msgstr "Urządzenie samo wykonuje te akcje. Klawisze multimedialne systemu Windo
 
 msgid "The device carries out these actions itself. Media keys work as usual."
 msgstr "Urządzenie samo wykonuje te akcje. Klawisze multimedialne działają jak zwykle."
-
-msgid "Small details. More comfort."
-msgstr "Drobne szczegóły. Więcej komfortu."
-
-msgid "Let your earbuds adapt to you."
-msgstr "Pozwól słuchawkom dopasować się do ciebie."
-
-msgid "Let your speaker adapt to you."
-msgstr "Pozwól głośnikowi dopasować się do ciebie."
 
 msgid "These settings are stored in the device and work with any sound source."
 msgstr "Te ustawienia są zapisywane w urządzeniu i działają z każdym źródłem dźwięku."

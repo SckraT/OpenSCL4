@@ -26,6 +26,12 @@ msgstr "Preimpostazioni rapide"
 msgid "Controls"
 msgstr "Controlli"
 
+msgid "Comfort and power"
+msgstr "Comfort e alimentazione"
+
+msgid "Wearing and conversation"
+msgstr "Utilizzo e conversazione"
+
 msgid "Comfort"
 msgstr "Comfort"
 
@@ -90,9 +96,6 @@ msgstr "Un tocco. E hai il controllo."
 msgid "Comfortable listening. Every day."
 msgstr "Ascolto confortevole. Ogni giorno."
 
-msgid "Always ready."
-msgstr "Sempre pronto."
-
 msgid "Stay connected. To two at once."
 msgstr "Resta connesso. A due dispositivi insieme."
 
@@ -128,9 +131,6 @@ msgstr "Impostazioni che adattano gli auricolari alle tue abitudini."
 
 msgid "Settings that adapt your speaker to your habits."
 msgstr "Impostazioni che adattano l’altoparlante alle tue abitudini."
-
-msgid "When the device turns off and what it tells you."
-msgstr "Quando il dispositivo si spegne e cosa ti comunica."
 
 msgid "Switch between your phone and computer."
 msgstr "Passa dal telefono al computer."
@@ -478,9 +478,6 @@ msgstr "Una scena sonora più ampia per musica e video"
 msgid "Connect to up to two devices at once"
 msgstr "Connettiti a due dispositivi contemporaneamente"
 
-msgid "When the device is not in use"
-msgstr "Quando il dispositivo non è in uso"
-
 msgid "A voice prompt when the battery runs low"
 msgstr "Un avviso vocale quando la batteria si scarica"
 
@@ -573,15 +570,6 @@ msgstr "Il dispositivo esegue queste azioni da solo. I tasti multimediali di Win
 
 msgid "The device carries out these actions itself. Media keys work as usual."
 msgstr "Il dispositivo esegue queste azioni da solo. I tasti multimediali funzionano come sempre."
-
-msgid "Small details. More comfort."
-msgstr "Piccoli dettagli. Più comfort."
-
-msgid "Let your earbuds adapt to you."
-msgstr "Lascia che gli auricolari si adattino a te."
-
-msgid "Let your speaker adapt to you."
-msgstr "Lascia che l’altoparlante si adatti a te."
 
 msgid "These settings are stored in the device and work with any sound source."
 msgstr "Queste impostazioni sono salvate nel dispositivo e valgono con qualsiasi sorgente audio."

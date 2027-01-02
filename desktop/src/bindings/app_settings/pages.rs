@@ -148,7 +148,17 @@ pub(super) fn split_catalog_panels(page: Page, rows: Vec<SettingRow>) -> Vec<Set
                 .into_iter()
                 .partition(|row| LIMIT_HIGH_VOLUME_IDS.contains(&row.id.as_str()));
             [
-                panel(PanelKind::Plain, plain),
+                panel(
+                    if plain
+                        .iter()
+                        .any(|row| matches!(row.id.as_str(), "wearingDetection" | "easyChat"))
+                    {
+                        PanelKind::Wearing
+                    } else {
+                        PanelKind::Plain
+                    },
+                    plain,
+                ),
                 panel(PanelKind::Volume, volume),
             ]
             .into_iter()
@@ -156,15 +166,11 @@ pub(super) fn split_catalog_panels(page: Page, rows: Vec<SettingRow>) -> Vec<Set
             .collect()
         }
         Page::Power => {
-            let (power_off, plain): (Vec<_>, Vec<_>) =
+            // Keep the destructive power action last, including on speakers with voice prompts.
+            let (power_off, mut settings): (Vec<_>, Vec<_>) =
                 rows.into_iter().partition(|row| row.id == "powerOff");
-            [
-                panel(PanelKind::Plain, plain),
-                panel(PanelKind::PowerOff, power_off),
-            ]
-            .into_iter()
-            .flatten()
-            .collect()
+            settings.extend(power_off);
+            panel(PanelKind::Power, settings).into_iter().collect()
         }
         Page::Controls => {
             let (presses, rest): (Vec<_>, Vec<_>) = rows

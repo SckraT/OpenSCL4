@@ -2945,7 +2945,7 @@ mod tests {
         super::stop();
     }
 
-    /// Full A3954 sidebar order, including the combined Sound and effects destination (#682).
+    /// Full A3954 sidebar order, including the combined Sound and Comfort destinations (#682, #683).
     /// Keep these ordered lists independent of the modular page builder.
     #[test]
     fn the_window_matches_the_recorded_liberty_4_pro_navigation() {
@@ -2967,7 +2967,6 @@ mod tests {
             vec![
                 Page::Controls,
                 Page::Comfort,
-                Page::Power,
                 Page::Connections,
                 Page::Case,
                 Page::About
@@ -4571,9 +4570,8 @@ mod tests {
             .get_device_pages()
             .iter()
             .collect();
-        for page in [Page::Comfort, Page::Power] {
-            assert!(pages.contains(&page), "{page:?} is offered: {pages:?}");
-        }
+        assert!(pages.contains(&Page::Comfort));
+        assert!(!pages.contains(&Page::Power));
 
         // The A3954 reports the comfort settings the session can confirm: the high-volume limiter, wearing
         // detection, sound leak compensation and Easy Chat with its wait time.
@@ -4605,8 +4603,24 @@ mod tests {
         assert_eq!(75, limiter.minimum);
         assert_eq!(100, limiter.maximum);
 
-        // The power page names the confirmed auto power off choice and the low battery prompt.
+        // Both destinations retain the same three groups and their original setting ids.
         let power = page_row_ids(&window, Page::Power);
+        assert_eq!(power, comfort);
+        let state = window.global::<AppState>();
+        assert_eq!(state.get_page(), Page::Comfort);
+        assert_eq!(state.get_page_target(), Page::Power);
+        assert_eq!(
+            state
+                .get_panels()
+                .iter()
+                .map(|panel| panel.kind)
+                .collect::<Vec<_>>(),
+            [
+                crate::PanelKind::Wearing,
+                crate::PanelKind::Volume,
+                crate::PanelKind::Power
+            ]
+        );
         for id in ["autoPowerOff", "lowBatteryPrompt"] {
             assert!(
                 power.iter().any(|known| known == id),
@@ -4831,7 +4845,8 @@ mod tests {
             .get_device_pages()
             .iter()
             .collect();
-        for page in [Page::Sleep, Page::Alarms, Page::Power, Page::Controls] {
+        assert!(!pages.contains(&Page::Power));
+        for page in [Page::Sleep, Page::Alarms, Page::Comfort, Page::Controls] {
             assert!(pages.contains(&page), "{page:?} is offered: {pages:?}");
         }
 
@@ -4850,6 +4865,11 @@ mod tests {
             );
         }
         let power = page_row_ids(&window, Page::Power);
+        assert_eq!(power, page_row_ids(&window, Page::Comfort));
+        assert_eq!(window.global::<AppState>().get_page_target(), Page::Power);
+        let panels = window.global::<AppState>().get_panels();
+        assert_eq!(panels.row_count(), 1);
+        assert_eq!(panels.row_data(0).unwrap().kind, crate::PanelKind::Power);
         for id in [
             "lowBatteryPrompt",
             "autoPowerOffPrompt",
@@ -5151,6 +5171,15 @@ mod tests {
         assert_eq!(16, volume.maximum);
         let power = page_row_ids(&window, Page::Power);
         assert_eq!(window.global::<AppState>().get_page_target(), Page::Power);
+        assert_eq!(power, page_row_ids(&window, Page::Comfort));
+        assert_eq!(power.last().map(String::as_str), Some("powerOff"));
+        assert!(
+            !window
+                .global::<AppState>()
+                .get_panels()
+                .iter()
+                .any(|panel| panel.kind == crate::PanelKind::Wearing)
+        );
         for id in ["powerOff", "autoPowerOff", "voicePrompt"] {
             assert!(
                 power.iter().any(|known| known == id),

@@ -351,13 +351,14 @@ impl SettingsBinding {
     /// The panels of one page; called when the page changes and after every confirmed snapshot.
     pub(super) fn panels(&self, window: &AppWindow, page: Page) -> Vec<SettingsPanel> {
         match page {
-            Page::Controls
-            | Page::Comfort
-            | Page::Power
-            | Page::Sleep
-            | Page::Lights
-            | Page::Alarms
-            | Page::Other => self.catalog_page_panels(window, page, &[]),
+            Page::Comfort | Page::Power => {
+                let mut groups = self.catalog_page_panels(window, Page::Comfort, &[]);
+                groups.extend(self.catalog_page_panels(window, Page::Power, &[]));
+                groups
+            }
+            Page::Controls | Page::Sleep | Page::Lights | Page::Alarms | Page::Other => {
+                self.catalog_page_panels(window, page, &[])
+            }
             Page::Connections => self.connection_panels(window),
             Page::Case => self.case_panels(window),
             Page::SoundModes | Page::Effects => self.effect_panels(window),

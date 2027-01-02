@@ -392,7 +392,13 @@ mod tests {
             let effects = row("Spatial control");
             let guide = row("How modes work");
             let codec = row("LDAC control");
-            assert!(mode.3 < effects.1 && guide.3 < codec.1 && codec.3 < row(windows).1);
+            let title = row("Codec");
+            assert!(
+                mode.3 < effects.1
+                    && guide.3 < title.1
+                    && title.3 < codec.1
+                    && codec.3 < row(windows).1
+            );
             if paired {
                 assert!(mode.2 < guide.0 && effects.2 < codec.0);
             } else {
@@ -495,19 +501,120 @@ mod tests {
         }
     }
 
+    #[test]
+    fn comfort_keeps_the_power_selector_focused_across_a_column_change() {
+        use std::{cell::RefCell, rc::Rc};
+        platform();
+        let window = shown_window(1546., PROBE_HEIGHT, 1., Page::Comfort, 0);
+        let state = window.global::<AppState>();
+        let panel = |kind, row| SettingsPanel {
+            kind,
+            rows: ModelRc::new(VecModel::from(vec![row])),
+        };
+        let timer = SettingRow {
+            id: "autoPowerOff".into(),
+            label: "Auto power off".into(),
+            kind: RowKind::Select,
+            enabled: true,
+            options: ModelRc::new(VecModel::from(vec![
+                "10 minutes".into(),
+                "20 minutes".into(),
+            ])),
+            ..Default::default()
+        };
+        let power = panel(PanelKind::Power, timer);
+        let volume = panel(PanelKind::Volume, mode_row("Limit"));
+        state.set_panels(ModelRc::new(VecModel::from(vec![
+            panel(PanelKind::Wearing, mode_row("Wearing")),
+            volume.clone(),
+            power.clone(),
+        ])));
+        i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let target = calls.clone();
+        window
+            .global::<Actions>()
+            .on_set_option(move |id, index| target.borrow_mut().push((id.to_string(), index)));
+        let down = || {
+            key(
+                &window,
+                slint::SharedString::from(slint::platform::Key::DownArrow).as_str(),
+            )
+        };
+        for _ in 0..40 {
+            key(&window, "\t");
+            down();
+            if !calls.borrow().is_empty() {
+                break;
+            }
+        }
+        let assert_focused = || {
+            assert_eq!(calls.take(), [("autoPowerOff".to_owned(), 1)]);
+        };
+        assert_focused();
+        let row = |label| rectangle(&text(&window, label));
+        let storage = "These settings are stored in the device and work with any sound source.";
+        for (locale, dark) in [("en", false), ("ru", true)] {
+            slint::select_bundled_translation(locale).unwrap();
+            window.global::<Theme>().set_dark(dark);
+            for (width, scale, paired) in [
+                (1546., 1., true),
+                (1126., 1.25, false),
+                (1280., 1.1, true),
+                (800., 1.25, false),
+            ] {
+                window.global::<Theme>().set_content_scale(scale);
+                window
+                    .window()
+                    .set_size(LogicalSize::new(width, PROBE_HEIGHT));
+                i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+                down();
+                assert_focused();
+                let section = rectangle(&one(&window, "ComfortSection"));
+                let first = row("Wearing");
+                let second = row("Limit");
+                let last = rectangle(&one(&window, "Select"));
+                let note = row(if locale == "ru" {
+                    "Эти настройки хранятся в самом устройстве и работают с любым источником звука."
+                } else {
+                    storage
+                });
+                assert!(first.3 < second.1 && last.3 < note.1);
+                for rect in [first, second, last, note] {
+                    assert!(inside(rect, section), "{rect:?} in {section:?}");
+                }
+                if paired {
+                    assert!(second.2 < last.0 && second.2 < note.0);
+                } else {
+                    assert!(second.3 < last.1);
+                }
+            }
+        }
+        slint::select_bundled_translation("en").unwrap();
+        for single in [power, volume] {
+            state.set_panels(ModelRc::new(VecModel::from(vec![single])));
+            window
+                .window()
+                .set_size(LogicalSize::new(1546., PROBE_HEIGHT));
+            i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+            let section = rectangle(&one(&window, "ComfortSection"));
+            let settings = rectangle(&one(&window, "SettingsPanelView"));
+            assert!((settings.2 - section.2).abs() <= TOLERANCE);
+            assert!(
+                ElementHandle::find_by_accessible_label(&window, "Wearing and conversation")
+                    .next()
+                    .is_none()
+            );
+            assert!(settings.3 < row(storage).1);
+        }
+    }
+
     /// The other device section pages share the arrangement and keep their aside text inside the column: the change
-    /// that lets Sound mode's card grow must not let another page's aside run out of its column. Decorative shapes a
-    /// card clips itself (the Comfort showcase's circle) are not text and are left out by their missing label.
+    /// that lets Sound mode's card grow must not let another page's aside run out of its column.
     #[test]
     fn the_other_section_pages_keep_their_aside_text_inside_the_column() {
         platform();
-        let pages = [
-            Page::Controls,
-            Page::Comfort,
-            Page::Power,
-            Page::Case,
-            Page::About,
-        ];
+        let pages = [Page::Controls, Page::Case, Page::About];
         for (width, content_scale) in [
             (1280.0, 1.0),
             (1280.0, 1.1),

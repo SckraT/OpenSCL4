@@ -26,6 +26,12 @@ msgstr "Schnellvoreinstellungen"
 msgid "Controls"
 msgstr "Steuerung"
 
+msgid "Comfort and power"
+msgstr "Komfort und Energie"
+
+msgid "Wearing and conversation"
+msgstr "Tragen und Sprechen"
+
 msgid "Comfort"
 msgstr "Komfort"
 
@@ -90,9 +96,6 @@ msgstr "Eine Berührung. Und du hast die Kontrolle."
 msgid "Comfortable listening. Every day."
 msgstr "Angenehm hören. Jeden Tag."
 
-msgid "Always ready."
-msgstr "Immer bereit."
-
 msgid "Stay connected. To two at once."
 msgstr "Verbunden bleiben. Mit zwei Geräten zugleich."
 
@@ -128,9 +131,6 @@ msgstr "Einstellungen, die deine Ohrhörer an deine Gewohnheiten anpassen."
 
 msgid "Settings that adapt your speaker to your habits."
 msgstr "Einstellungen, die deinen Lautsprecher an deine Gewohnheiten anpassen."
-
-msgid "When the device turns off and what it tells you."
-msgstr "Wann sich das Gerät ausschaltet und was es dir ansagt."
 
 msgid "Switch between your phone and computer."
 msgstr "Wechsle zwischen Smartphone und Computer."
@@ -478,9 +478,6 @@ msgstr "Eine breitere Klangbühne für Musik und Videos"
 msgid "Connect to up to two devices at once"
 msgstr "Mit bis zu zwei Geräten gleichzeitig verbinden"
 
-msgid "When the device is not in use"
-msgstr "Wenn das Gerät nicht benutzt wird"
-
 msgid "A voice prompt when the battery runs low"
 msgstr "Eine Sprachansage, wenn der Akku schwach wird"
 
@@ -573,15 +570,6 @@ msgstr "Das Gerät führt diese Aktionen selbst aus. Die Medientasten von Window
 
 msgid "The device carries out these actions itself. Media keys work as usual."
 msgstr "Das Gerät führt diese Aktionen selbst aus. Die Medientasten funktionieren wie gewohnt."
-
-msgid "Small details. More comfort."
-msgstr "Kleine Details. Mehr Komfort."
-
-msgid "Let your earbuds adapt to you."
-msgstr "Lass deine Ohrhörer sich an dich anpassen."
-
-msgid "Let your speaker adapt to you."
-msgstr "Lass deinen Lautsprecher sich an dich anpassen."
 
 msgid "These settings are stored in the device and work with any sound source."
 msgstr "Diese Einstellungen werden im Gerät gespeichert und gelten für jede Klangquelle."

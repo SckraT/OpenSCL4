@@ -26,6 +26,12 @@ msgstr "দ্রুত প্রিসেট"
 msgid "Controls"
 msgstr "নিয়ন্ত্রণ"
 
+msgid "Comfort and power"
+msgstr "স্বাচ্ছন্দ্য ও পাওয়ার"
+
+msgid "Wearing and conversation"
+msgstr "পরিধান ও কথোপকথন"
+
 msgid "Comfort"
 msgstr "আরাম"
 
@@ -90,9 +96,6 @@ msgstr "একটি স্পর্শ। নিয়ন্ত্রণ আপ
 msgid "Comfortable listening. Every day."
 msgstr "আরামদায়ক শোনা। প্রতিদিন।"
 
-msgid "Always ready."
-msgstr "সবসময় প্রস্তুত।"
-
 msgid "Stay connected. To two at once."
 msgstr "সংযুক্ত থাকুন। একসাথে দুটির সাথে।"
 
@@ -128,9 +131,6 @@ msgstr "যে সেটিংস আপনার ইয়ারবাডকে
 
 msgid "Settings that adapt your speaker to your habits."
 msgstr "যে সেটিংস আপনার স্পিকারকে আপনার অভ্যাসের সাথে মানিয়ে নেয়।"
-
-msgid "When the device turns off and what it tells you."
-msgstr "ডিভাইস কখন বন্ধ হয় এবং আপনাকে কী জানায়।"
 
 msgid "Switch between your phone and computer."
 msgstr "ফোন আর কম্পিউটারের মধ্যে বদল করুন।"
@@ -478,9 +478,6 @@ msgstr "গান ও ভিডিওর জন্য আরও প্রশস�
 msgid "Connect to up to two devices at once"
 msgstr "একসাথে দুটি পর্যন্ত ডিভাইসের সাথে সংযোগ"
 
-msgid "When the device is not in use"
-msgstr "যখন ডিভাইস ব্যবহার হচ্ছে না"
-
 msgid "A voice prompt when the battery runs low"
 msgstr "ব্যাটারি কমে গেলে ভয়েস ঘোষণা"
 
@@ -573,15 +570,6 @@ msgstr "ডিভাইস নিজেই এই অ্যাকশনগুল
 
 msgid "The device carries out these actions itself. Media keys work as usual."
 msgstr "ডিভাইস নিজেই এই অ্যাকশনগুলো করে। মিডিয়া কী আগের মতোই কাজ করে।"
-
-msgid "Small details. More comfort."
-msgstr "ছোট ছোট খুঁটিনাটি। আরও আরাম।"
-
-msgid "Let your earbuds adapt to you."
-msgstr "ইয়ারবাডকে আপনার সাথে মানিয়ে নিতে দিন।"
-
-msgid "Let your speaker adapt to you."
-msgstr "স্পিকারকে আপনার সাথে মানিয়ে নিতে দিন।"
 
 msgid "These settings are stored in the device and work with any sound source."
 msgstr "এই সেটিংস ডিভাইসে সংরক্ষিত থাকে এবং যেকোনো সাউন্ড উৎসের সাথে কাজ করে।"

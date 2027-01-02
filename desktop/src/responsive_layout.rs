@@ -122,18 +122,34 @@ mod tests {
         move |state| match page {
             Page::Presets => state.set_preset_cards(two_presets()),
             Page::Equalizer => state.set_has_saved_profiles(true),
-            // A section without settings gives its help the full width.
             Page::Comfort => {
-                state.set_panels(ModelRc::new(VecModel::from(vec![crate::SettingsPanel {
-                    kind: crate::PanelKind::Plain,
+                let panel = |kind, id: &str, label: &str| crate::SettingsPanel {
+                    kind,
                     rows: ModelRc::new(VecModel::from(vec![crate::SettingRow {
-                        id: "wearingDetection".into(),
+                        id: id.into(),
                         kind: crate::RowKind::Toggle,
-                        label: "Wearing detection".into(),
+                        label: label.into(),
                         enabled: true,
                         ..Default::default()
                     }])),
-                }])));
+                };
+                state.set_panels(ModelRc::new(VecModel::from(vec![
+                    panel(
+                        crate::PanelKind::Wearing,
+                        "wearingDetection",
+                        "Wearing detection",
+                    ),
+                    panel(
+                        crate::PanelKind::Volume,
+                        "limitHighVolume",
+                        "Limit high volume",
+                    ),
+                    panel(
+                        crate::PanelKind::Power,
+                        "lowBatteryPrompt",
+                        "Low battery prompt",
+                    ),
+                ])));
             }
             _ => {}
         }
@@ -145,13 +161,12 @@ mod tests {
             Page::Settings => aside_arrangement(window, width, "Home screen"),
             Page::Equalizer => aside_arrangement(window, width, "My profiles"),
             Page::Presets => preset_arrangement(window),
-            // The device section pages share the 860 px breakpoint; Comfort draws the aside's showcase.
-            _ => aside_arrangement(window, width, "Small details. More comfort."),
+            _ => aside_arrangement(window, width, "Power and prompts"),
         }
     }
 
     /// The pages the shell decides for: Settings, Equalizer, Quick presets and the device section pages (read on the
-    /// Comfort page, whose aside draws a showcase).
+    /// Comfort page, whose second column contains power settings).
     const PAGES: [Page; 4] = [
         Page::Settings,
         Page::Equalizer,
@@ -281,6 +296,21 @@ mod tests {
                     delta_y: -400.0,
                 });
             i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(200));
+        }
+    }
+
+    #[test]
+    fn scrolling_reaches_the_last_power_setting_and_storage_note() {
+        platform();
+        let window = shown_window(800., 1.25, Page::Comfort, page_state(Page::Comfort));
+        set_window_size(&window, 800., 600.);
+        scroll_to_end(&window);
+        let view = viewport(&window);
+        for label in [
+            "Low battery prompt",
+            "These settings are stored in the device and work with any sound source.",
+        ] {
+            assert_inside(bounds(&text(&window, label)), view, label);
         }
     }
 
