@@ -100,6 +100,9 @@ For example, Controls puts the selected earbud and its `Segmented` choice in a s
 `SectionHeader` above the settings. About uses the same component without an action.
 Pass the image and caption from the page. Put each extra group inside the header as a
 child so it can wrap as a unit. Omit the entire header when there is nothing to show.
+For case readings, keep each label and its confirmed value in the same `SettingRow`.
+Pass them to `CopyValue` as `name` and `value`. The catalog owns units and precision.
+Test missing readings as well as a reported zero and keep the settings stable when a value changes.
 
 Put independent actions such as the Connections system links before `MainColumn` and
 explanations in `AsideColumn` after it. Use the same controls for both widths and

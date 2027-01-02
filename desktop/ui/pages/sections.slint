@@ -1,14 +1,70 @@
 // Device sections keep context above the settings and place actions and help on either side of the reading order.
 import { Theme } from "../theme.slint";
 import { GridRules } from "../layout_rules.slint";
-import { Strings } from "../strings.slint";
+import { CopyValue } from "../components/copy_value.slint";
 import { Icons } from "../icons.slint";
-import { AppState, Actions, ControlSide, Page, PanelKind, SystemPage } from "../types.slint";
-import { Icon, Button, ButtonKind, Panel, PanelHeading, Note, Stack, Row } from "../components/basics.slint";
+import { AppState, Actions, ControlSide, Page, PanelKind, SettingRow, SystemPage } from "../types.slint";
+import { Icon, Button, ButtonKind, Panel, PanelHeading, Note, Stack, Row, CaptionText } from "../components/basics.slint";
 import { SectionHeader } from "../components/section_header.slint";
 import { SettingsPanelView, Segmented } from "../components/settings.slint";
 import { ModesPanel } from "../components/modes.slint";
 import { PageHeading } from "../shell.slint";
+
+// The value is read with its label. Only the copy affordance participates in Tab navigation.
+component CaseReading inherits Stack {
+    in property <SettingRow> reading;
+    in property <image> icon;
+    gap: Theme.space-1;
+    min-width: 196px * Theme.content-scale;
+    preferred-width: self.min-width;
+    horizontal-stretch: 1;
+    CaptionText {
+        text: root.reading.label;
+        color: Theme.on-sage;
+        accessible-role: none;
+    }
+    Row {
+        alignment: start;
+        gap: Theme.space-2;
+        cross-axis-alignment: center;
+        Icon {
+            source: root.icon;
+            tint: Theme.on-sage;
+            accessible-role: none;
+            width: Theme.icon-medium;
+            height: self.width;
+        }
+        Text {
+            text: root.reading.text;
+            accessible-role: text;
+            accessible-label: root.reading.label + ": " + root.reading.text;
+            color: Theme.on-sage;
+            font-size: Theme.font-metric;
+            font-weight: 600;
+            wrap: char-wrap;
+        }
+        CopyValue {
+            name: root.reading.label;
+            value: root.reading.text;
+            tint: Theme.on-sage;
+        }
+    }
+}
+
+component CaseHeader inherits SectionHeader {
+    if AppState.case-readings.battery.text != "": CaseReading {
+        reading: AppState.case-readings.battery;
+        icon: Icons.battery;
+    }
+    if AppState.case-readings.firmware.text != "": CaseReading {
+        reading: AppState.case-readings.firmware;
+        icon: Icons.info;
+    }
+    if AppState.case-readings.pressure.text != "": CaseReading {
+        reading: AppState.case-readings.pressure;
+        icon: Icons.case;
+    }
+}
 
 component MainColumn inherits Stack {
     in property <Page> page;
@@ -276,9 +332,6 @@ export component SectionPage inherits VerticalLayout {
         if page == Page.power {
             return @tr("Auto power off works while the device plays no sound.");
         }
-        if page == Page.case {
-            return @tr("Choose the features available on your case screen. The case language is independent of the app language.");
-        }
         if page == Page.about {
             return @tr("The serial number and firmware version help when you contact support.");
         }
@@ -324,25 +377,8 @@ export component SectionPage inherits VerticalLayout {
             title: AppState.device-name;
             description: @tr("The device reports these itself and keeps them up to date.");
         }
-        if root.page == Page.case && AppState.case-battery != "": SectionHeader {
-            Row {
-                cross-axis-alignment: center;
-                Icon {
-                    source: Icons.battery;
-                    accessible-role: none;
-                    tint: Theme.on-sage;
-                    width: Theme.icon-large;
-                    height: Theme.icon-large;
-                }
-                Text {
-                    text: AppState.case-battery;
-                    accessible-role: text;
-                    accessible-label: Strings.case-battery + ": " + AppState.case-battery;
-                    color: Theme.on-sage;
-                    font-size: Theme.font-metric;
-                }
-            }
-        }
+        if root.page == Page.case && (AppState.case-readings.battery.text != ""
+            || AppState.case-readings.firmware.text != "" || AppState.case-readings.pressure.text != ""): CaseHeader { }
         // Keep all three slots in reading order. An empty slot has no width or gap. Static
         // flex children keep their focus and let the window measure wrapped text (#355).
         if root.page == Page.sound-modes: SoundSection {

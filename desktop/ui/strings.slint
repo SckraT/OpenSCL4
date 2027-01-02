@@ -71,7 +71,7 @@ export global Strings {
         }
         if page == Page.power { return @tr("When the device turns off and what it tells you."); }
         if page == Page.connections { return @tr("Switch between your phone and computer."); }
-        if page == Page.case { return @tr("The case screen’s features and how the case is doing."); }
+        if page == Page.case { return AppState.panels.length > 0 ? @tr("Choose the features on the case screen and the menu language.") : ""; }
         if page == Page.about { return @tr("Battery, firmware and serial numbers."); }
         if page == Page.devices { return @tr("Saved headphones and speakers."); }
         if page == Page.settings { return @tr("An app that feels comfortable to use."); }

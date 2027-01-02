@@ -135,8 +135,11 @@ msgstr "기기가 꺼지는 시점과 음성 안내."
 msgid "Switch between your phone and computer."
 msgstr "휴대폰과 컴퓨터 사이를 전환하세요."
 
-msgid "The case screen’s features and how the case is doing."
-msgstr "케이스 화면 기능과 케이스 상태."
+msgid "Choose the features on the case screen and the menu language."
+msgstr "케이스 화면의 기능과 메뉴 언어를 선택하세요."
+
+msgid "Show air pressure"
+msgstr "기압 표시"
 
 msgid "Battery, firmware and serial numbers."
 msgstr "배터리, 펌웨어, 일련번호."
@@ -502,6 +505,9 @@ msgstr "버튼 동작을 처음 상태로 되돌립니다"
 msgid "dB"
 msgstr "dB"
 
+msgid "Copy “{}”"
+msgstr "‘{}’ 복사"
+
 msgid "Copy"
 msgstr "복사"
 
@@ -528,9 +534,6 @@ msgstr "모드 전환"
 
 msgid "Case screen"
 msgstr "케이스 화면"
-
-msgid "Status"
-msgstr "상태"
 
 msgid "Sources"
 msgstr "소스"
@@ -603,9 +606,6 @@ msgstr "Windows는 LDAC 없이 소리를 재생합니다. 이 설정은 휴대�
 
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "Liberty 4 Pro에서는 이퀄라이저를 바꾸면 공간 음향이 꺼집니다. 여기서 다시 켤 수 있습니다."
-
-msgid "Choose the features available on your case screen. The case language is independent of the app language."
-msgstr "케이스 화면에서 사용할 기능을 선택하세요. 케이스 언어는 앱 언어와 별개입니다."
 
 msgid "The device reports these itself and keeps them up to date."
 msgstr "기기가 이 정보를 직접 알려 주고 최신 상태로 유지합니다."
