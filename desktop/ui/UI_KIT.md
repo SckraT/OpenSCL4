@@ -353,6 +353,8 @@ Visible states:
 - `SectionHeader` groups existing content. Decorative art has no action or separate announcement.
   The controls inside keep their own names, checked states and focus rings. Tab visits the side choice
   before the settings and the reset action. Resizing preserves the focused instance and the current choice.
+  On Controls the header names the selected earbud and holds one `Segmented` with both choices. A
+  device without a choice shows its name instead. Side changes only select a group of assignments.
 
 ## 5. Responsive layout and content scale
 
@@ -403,6 +405,9 @@ Rules:
   eyebrow, description or additional controls leave no gap. After `space-5` padding on each side,
   the identity reserves up to 320 logical px × scale before another group can share the row.
   Groups wrap inside the header with a `space-4` gap. A reading can occupy the header on its own.
+  On Controls the switch wraps inside the header. When the section is wide and has at least 900 logical px
+  free after margins, gestures and common actions sit side by side. Otherwise Tab follows the same order
+  down the page. A device without a gesture panel keeps its controls in the main column.
 - In a narrow section the system actions precede the settings and explanatory notes follow them.
   In a wide section the secondary group uses the right column. With only one group present it takes
   the full inner width. The layout changes direction in place and leaves scrolling to the window.
@@ -503,7 +508,7 @@ The sidebar groups the sound pages under **SOUND** and the rest under **DEVICE**
 | Equalizer                                                | factory preset chips, the band chart and sliders, the result line, the saved-profile panel and the import/export panel                                                                                                                                                                                                                             |
 | Sound and effects                                        | the settings panels the model reports (for example LDAC, spatial audio) and the page notes                                                                                                                                                                                                                                                         |
 | Quick presets                                            | preset cards, the unavailable/partial notes, and the create/edit/load/delete dialogs                                                                                                                                                                                                                                                               |
-| Controls                                                 | the device header with a side choice when the model has sides, then the press and gesture panels                                                                                                                                                                                                                                                   |
+| Controls                                                 | the selected earbud above its press and slide assignments, with mode cycling, device-wide reset and the platform media-key note in the secondary group                                                                                                                                                                                             |
 | Comfort, Power and prompts, Sleep, Lights, Alarms, Other | the settings panels the shared catalog places on the page, plus the page's own note or showcase                                                                                                                                                                                                                                                    |
 | Connections                                              | the multipoint setting and remembered sources with system Bluetooth and sound links on the right or above the settings                                                                                                                                                                                                                             |
 | Case                                                     | the reported charge in a header above case screen features, language and status rows                                                                                                                                                                                                                                                               |
