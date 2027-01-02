@@ -1077,12 +1077,6 @@ msgstr "Pokazuj, gdy połączona jest tylko jedna słuchawka"
 msgid "App language"
 msgstr "Język aplikacji"
 
-msgid "Your color.\nYour mood."
-msgstr "Twój kolor.\nTwój nastrój."
-
-msgid "A familiar character. A new space."
-msgstr "Znajomy charakter. Nowa przestrzeń."
-
 msgid "Home screen"
 msgstr "Ekran główny"
 

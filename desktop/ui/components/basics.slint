@@ -442,6 +442,7 @@ export component Panel inherits Rectangle {
 }
 
 export component PanelHeading inherits HorizontalLayout {
+    in property <bool> wrap-title;
     in property <string> text;
     in property <image> icon;
     spacing: 9px;
@@ -457,6 +458,7 @@ export component PanelHeading inherits HorizontalLayout {
     }
     Text {
         text: root.text;
+        wrap: root.wrap-title ? word-wrap : no-wrap;
         color: Theme.primary;
         font-size: Theme.font-title;
         font-weight: 600;
@@ -608,6 +610,7 @@ export component MenuItem inherits Rectangle {
 
 export component CheckRow inherits Rectangle {
     in property <string> text;
+    in property <bool> wrap-label;
     in property <bool> checked;
     callback toggled(bool);
     min-height: 32px;
@@ -653,7 +656,8 @@ export component CheckRow inherits Rectangle {
             text: root.text;
             color: Theme.text;
             vertical-alignment: center;
-            overflow: elide;
+            wrap: root.wrap-label ? word-wrap : no-wrap;
+            overflow: root.wrap-label ? clip : elide;
             horizontal-stretch: 1;
         }
     }

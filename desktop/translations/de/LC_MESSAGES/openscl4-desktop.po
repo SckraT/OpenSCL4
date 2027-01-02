@@ -1074,12 +1074,6 @@ msgstr "Anzeigen, wenn nur ein Ohrhörer verbunden ist"
 msgid "App language"
 msgstr "App-Sprache"
 
-msgid "Your color.\nYour mood."
-msgstr "Deine Farbe.\nDeine Stimmung."
-
-msgid "A familiar character. A new space."
-msgstr "Vertrauter Charakter. Neuer Raum."
-
 msgid "Home screen"
 msgstr "Startbildschirm"
 

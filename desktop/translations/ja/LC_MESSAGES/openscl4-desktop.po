@@ -1071,12 +1071,6 @@ msgstr "イヤホンが1つだけ接続されているときに表示"
 msgid "App language"
 msgstr "アプリの言語"
 
-msgid "Your color.\nYour mood."
-msgstr "あなたの色。\nあなたの気分。"
-
-msgid "A familiar character. A new space."
-msgstr "おなじみの個性。新しい空間。"
-
 msgid "Home screen"
 msgstr "ホーム画面"
 

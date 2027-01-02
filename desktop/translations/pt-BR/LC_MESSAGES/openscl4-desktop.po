@@ -1074,12 +1074,6 @@ msgstr "Mostrar quando só um fone está conectado"
 msgid "App language"
 msgstr "Idioma do app"
 
-msgid "Your color.\nYour mood."
-msgstr "Sua cor.\nSeu humor."
-
-msgid "A familiar character. A new space."
-msgstr "Um caráter familiar. Um espaço novo."
-
 msgid "Home screen"
 msgstr "Tela inicial"
 

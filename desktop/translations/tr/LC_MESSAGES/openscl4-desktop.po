@@ -1074,12 +1074,6 @@ msgstr "Yalnızca bir kulaklık bağlıyken göster"
 msgid "App language"
 msgstr "Uygulama dili"
 
-msgid "Your color.\nYour mood."
-msgstr "Sizin renginiz.\nSizin ruh haliniz."
-
-msgid "A familiar character. A new space."
-msgstr "Tanıdık bir karakter. Yeni bir alan."
-
 msgid "Home screen"
 msgstr "Ana ekran"
 

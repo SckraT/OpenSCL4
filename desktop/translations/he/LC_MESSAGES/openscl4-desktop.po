@@ -1074,12 +1074,6 @@ msgstr "להציג כשרק אוזנייה אחת מחוברת"
 msgid "App language"
 msgstr "שפת האפליקציה"
 
-msgid "Your color.\nYour mood."
-msgstr "הצבע שלך.\nמצב הרוח שלך."
-
-msgid "A familiar character. A new space."
-msgstr "אופי מוכר. מרחב חדש."
-
 msgid "Home screen"
 msgstr "מסך הבית"
 

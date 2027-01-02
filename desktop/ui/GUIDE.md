@@ -26,8 +26,8 @@ you are changing.
 | a user-visible sentence the window writes itself                    | the page or component, as a `@tr` source                                                                                 |
 
 Reference consumers: **Overview** for configurable content, grids and quick toggles; **Diagnostics** for a step flow,
-progress, status and a review; **Settings** for panels and asides; **My devices** for a grid with empty and
-connection states.
+progress, status and a review; **Settings** for shortcuts above desktop controls and a full-width About strip;
+**My devices** for a grid with empty and connection states.
 
 ## 2. Add or change a shared component
 

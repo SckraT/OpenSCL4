@@ -1,40 +1,57 @@
 // The app's own settings: how it looks and speaks, the home screen, and help with problems.
 import { Select } from "../components/select.slint";
-import { GridRules } from "../layout_rules.slint";
-import { Theme, PaletteChoice } from "../theme.slint";
+import { ControlRowRules, GridRules } from "../layout_rules.slint";
+import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { AppState, Actions, Page, Connection } from "../types.slint";
 import { Icon, Button, ButtonKind, Toggle, CheckRow, Panel, PanelHeading, Divider } from "../components/basics.slint";
 import { Segmented } from "../components/settings.slint";
 import { PageHeading } from "../shell.slint";
-import { Showcase } from "sections.slint";
 
 // a setting's name and what it does, with its control on the right
-component SettingLine inherits HorizontalLayout {
+component SettingLine inherits GridLayout {
+    in property <image> icon;
     in property <string> title;
     in property <string> text;
-    spacing: 16px;
-    padding-top: 12px;
-    padding-bottom: 12px;
-    VerticalLayout {
-        alignment: center;
+    private property <bool> stacked: ControlRowRules.stacked(self.width, 128px * Theme.content-scale, field.preferred-width);
+    spacing: stacked ? ControlRowRules.stacked-gap : Theme.space-3;
+    padding-top: Theme.space-3;
+    padding-bottom: Theme.space-3;
+    HorizontalLayout {
+        row: 0;
+        col: 0;
         horizontal-stretch: 1;
-        spacing: 2px;
-        Text {
-            text: root.title;
-            color: Theme.text;
-            font-weight: 500;
-            wrap: word-wrap;
+        cross-axis-alignment: center;
+        spacing: Theme.space-2;
+        if root.icon.width > 0: Icon {
+            source: root.icon;
+            tint: Theme.primary;
+            width: Theme.icon-medium;
+            height: Theme.icon-medium;
+            accessible-role: none;
         }
-        if root.text != "": Text {
-            text: root.text;
-            color: Theme.muted;
-            font-size: Theme.font-small;
-            wrap: word-wrap;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-weight: 500;
+                wrap: word-wrap;
+            }
+            if root.text != "": Text {
+                text: root.text;
+                color: Theme.muted;
+                font-size: Theme.font-small;
+                wrap: word-wrap;
+            }
         }
     }
-    VerticalLayout {
-        alignment: center;
+    field := HorizontalLayout {
+        row: root.stacked ? 1 : 0;
+        col: root.stacked ? 0 : 1;
+        alignment: end;
+        cross-axis-alignment: center;
         @children
     }
 }
@@ -76,6 +93,13 @@ component Swatch inherits Rectangle {
         height: 22px;
         border-radius: 11px;
         background: root.tint;
+        if root.selected: Icon {
+            source: Icons.check;
+            tint: Theme.on-primary;
+            width: Theme.icon-small;
+            height: Theme.icon-small;
+            accessible-role: none;
+        }
     }
     TouchArea {
         mouse-cursor: pointer;
@@ -186,6 +210,7 @@ component TrayPanel inherits Panel {
     PanelHeading {
         text: @tr("Desktop and quick access");
         icon: Icons.tray;
+        wrap-title: true;
     }
     SettingLine {
         title: @tr("Notification area icon");
@@ -196,26 +221,42 @@ component TrayPanel inherits Panel {
         }
     }
     if AppState.app-tray && AppState.app-tray-items-available: VerticalLayout {
-        padding-bottom: 12px;
-        CheckRow {
-            text: @tr("Battery");
-            checked: AppState.tray-battery;
-            toggled(on) => { Actions.set-tray-item(0, on); }
-        }
-        CheckRow {
-            text: @tr("Sound mode");
-            checked: AppState.tray-modes;
-            toggled(on) => { Actions.set-tray-item(1, on); }
-        }
-        CheckRow {
-            text: @tr("Airplane Mode");
-            checked: AppState.tray-airplane-mode;
-            toggled(on) => { Actions.set-tray-item(4, on); }
-        }
-        CheckRow {
-            text: @tr("Quick presets");
-            checked: AppState.tray-presets;
-            toggled(on) => { Actions.set-tray-item(2, on); }
+        padding-bottom: Theme.space-3;
+        GridLayout {
+            private property <int> columns: GridRules.columns-for(2, self.width, self.spacing, 144px * Theme.content-scale);
+            spacing: Theme.space-2;
+            CheckRow {
+                row: 0;
+                col: 0;
+                wrap-label: true;
+                text: @tr("Battery");
+                checked: AppState.tray-battery;
+                toggled(on) => { Actions.set-tray-item(0, on); }
+            }
+            CheckRow {
+                row: parent.columns == 2 ? 0 : 1;
+                col: parent.columns - 1;
+                wrap-label: true;
+                text: @tr("Sound mode");
+                checked: AppState.tray-modes;
+                toggled(on) => { Actions.set-tray-item(1, on); }
+            }
+            CheckRow {
+                row: parent.columns == 2 ? 1 : 2;
+                col: 0;
+                wrap-label: true;
+                text: @tr("Airplane Mode");
+                checked: AppState.tray-airplane-mode;
+                toggled(on) => { Actions.set-tray-item(4, on); }
+            }
+            CheckRow {
+                row: parent.columns == 2 ? 1 : 3;
+                col: parent.columns - 1;
+                wrap-label: true;
+                text: @tr("Quick presets");
+                checked: AppState.tray-presets;
+                toggled(on) => { Actions.set-tray-item(2, on); }
+            }
         }
         // LDAC stays on the device's own page on every platform; Windows excludes it from the tray settings.
         if AppState.app-tray-ldac-available: CheckRow {
@@ -227,7 +268,7 @@ component TrayPanel inherits Panel {
     Divider { }
     SettingLine {
         title: @tr("Close to notification area");
-        text: AppState.app-tray && !AppState.app-tray-available
+        text: !AppState.app-tray-available
             ? @tr("The notification area icon is unavailable. Closing the window quits the app.")
             : @tr("Keep running when the window is closed");
         Toggle {
@@ -239,7 +280,7 @@ component TrayPanel inherits Panel {
     }
     Divider { }
     HorizontalLayout {
-        padding-top: 16px;
+        padding-top: Theme.space-4;
         alignment: start;
         Button {
             text: @tr("Quit OpenSCL4");
@@ -250,41 +291,15 @@ component TrayPanel inherits Panel {
     }
 }
 
-component AsidePanel inherits Panel {
-    in property <string> title;
-    in property <image> icon;
-    in property <string> text;
-    PanelHeading {
-        text: root.title;
-        icon: root.icon;
-    }
-    Text {
-        text: root.text;
-        color: Theme.muted;
-        font-size: Theme.font-small;
-        wrap: word-wrap;
-    }
-    HorizontalLayout {
-        padding-top: 14px;
-        alignment: start;
-        @children
-    }
-}
-
-component AsideColumn inherits VerticalLayout {
-    private property <string> upstream-name: "“OpenSCQ30”";
-    spacing: 16px;
-    alignment: start;
-    Showcase {
-        title: @tr("Your color.\nYour mood.");
-        text: @tr("A familiar character. A new space.");
-    }
-    AsidePanel {
-        title: @tr("Home screen");
+component ShortcutsPanel inherits Panel {
+    inner-padding: Theme.space-4;
+    SettingLine {
         icon: Icons.home;
-        text: @tr("Keep the blocks you need and put them in the order you like.");
+        title: @tr("Home screen");
         Button {
-            text: @tr("Edit home screen");
+            text: @tr("Edit");
+            accessible-label: @tr("Edit home screen");
+            accessible-description: @tr("Keep the blocks you need and put them in the order you like.");
             kind: ButtonKind.soft;
             has-icon: true;
             icon: Icons.edit;
@@ -292,49 +307,53 @@ component AsideColumn inherits VerticalLayout {
             clicked => { Actions.edit-layout(); }
         }
     }
-    Panel {
-        inner-padding: Theme.space-4;
-        HorizontalLayout {
-            spacing: 11px;
-            cross-axis-alignment: start;
-            Icon {
-                source: Icons.shield;
-                tint: Theme.primary;
-                width: 19px;
-                height: 19px;
-            }
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: 2px;
-                Text {
-                    text: @tr("Diagnostics");
-                    color: Theme.text;
-                    font-weight: 500;
-                }
-                Text {
-                    text: @tr("Collect connection data and save an archive to send to support.");
-                    color: Theme.muted;
-                    font-size: Theme.font-caption;
-                    wrap: word-wrap;
-                }
-                HorizontalLayout {
-                    padding-top: Theme.space-2;
-                    alignment: start;
-                    Button {
-                        text: @tr("Open diagnostics");
-                        kind: ButtonKind.soft;
-                        clicked => { Actions.navigate(Page.diagnostics); }
-                    }
-                }
-            }
+    Divider { }
+    SettingLine {
+        icon: Icons.shield;
+        title: @tr("Diagnostics");
+        Button {
+            text: @tr("Open");
+            accessible-label: @tr("Open diagnostics");
+            accessible-description: @tr("Collect connection data and save an archive to send to support.");
+            has-icon: true;
+            icon: Icons.chevron;
+            clicked => { Actions.navigate(Page.diagnostics); }
         }
     }
-    AsidePanel {
-        title: @tr("About");
-        icon: Icons.info;
-        text: @tr("OpenSCL4 {} · free software under the GNU GPL 3.", AppState.app-version)
-            + "\n" + @tr("Based on {} by Kyle Scheuing and contributors.", root.upstream-name);
-        VerticalLayout {
+}
+
+component AboutPanel inherits Panel {
+    private property <string> upstream-name: "“OpenSCQ30”";
+    accessible-role: region;
+    accessible-label: @tr("About");
+    GridLayout {
+        private property <bool> stacked: self.width < 760px * Theme.content-scale;
+        spacing: Theme.space-3;
+        HorizontalLayout {
+            row: 0;
+            col: 0;
+            horizontal-stretch: 1;
+            cross-axis-alignment: center;
+            spacing: Theme.space-3;
+            Image {
+                source: @image-url("../icons/app.svg");
+                width: Theme.control-height;
+                height: Theme.control-height;
+                accessible-role: none;
+            }
+            Text {
+                text: @tr("OpenSCL4 {} · free software under the GNU GPL 3.", AppState.app-version)
+                    + "\n" + @tr("Based on {} by Kyle Scheuing and contributors.", root.upstream-name);
+                color: Theme.muted;
+                font-size: Theme.font-small;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+        }
+        HorizontalLayout {
+            row: parent.stacked ? 1 : 0;
+            col: parent.stacked ? 0 : 1;
+            alignment: start;
             spacing: Theme.space-2;
             Button {
                 text: "OpenSCL4";
@@ -356,23 +375,26 @@ export component SettingsPage inherits VerticalLayout {
     in property <bool> wide;
     spacing: 0px;
     PageHeading { page: Page.settings; }
-    // set widths, so that the wrapped texts know how tall they are
-    // Moving the aside must not replace the main column's focused control.
-    GridLayout {
-        spacing: root.wide ? 20px : 16px;
-        VerticalLayout {
-            row: 0;
-            col: 0;
-            alignment: start;
-            spacing: 16px;
-            width: root.wide ? GridRules.main-width(parent.width, parent.spacing, aside.width) : parent.width;
-            AppearancePanel { }
-            TrayPanel { }
+    VerticalLayout {
+        spacing: Theme.space-4;
+        // Move the existing controls on resize or scale change to retain keyboard focus.
+        GridLayout {
+            spacing: Theme.space-4;
+            AppearancePanel {
+                row: 0;
+                col: 0;
+                width: root.wide ? GridRules.main-width(parent.width, parent.spacing, aside.width) : parent.width;
+            }
+            aside := VerticalLayout {
+                row: root.wide ? 0 : 1;
+                col: root.wide ? 1 : 0;
+                width: root.wide ? GridRules.aside-width(parent.width - parent.spacing, 320px * Theme.content-scale,
+                    540px * Theme.content-scale, 0.41) : parent.width;
+                spacing: Theme.space-4;
+                ShortcutsPanel { }
+                TrayPanel { }
+            }
         }
-        aside := AsideColumn {
-            row: root.wide ? 0 : 1;
-            col: root.wide ? 1 : 0;
-            width: root.wide ? GridRules.aside-width(parent.width, 280px, 380px, 0.34) : parent.width;
-        }
+        AboutPanel { }
     }
 }

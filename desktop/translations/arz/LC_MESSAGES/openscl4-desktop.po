@@ -1086,12 +1086,6 @@ msgstr "اعرضها لما سماعة واحدة بس تكون متصلة"
 msgid "App language"
 msgstr "لغة التطبيق"
 
-msgid "Your color.\nYour mood."
-msgstr "لونك.\nمزاجك."
-
-msgid "A familiar character. A new space."
-msgstr "شخصية مألوفة. مساحة جديدة."
-
 msgid "Home screen"
 msgstr "الشاشة الرئيسية"
 
