@@ -388,8 +388,14 @@ msgstr "שקיפות, עוצמה {}"
 msgid "Noise canceling, strength {}"
 msgstr "סינון רעשים, עוצמה {}"
 
-msgid "Your strength is remembered."
-msgstr "העוצמה שלך נשמרת."
+msgid "How modes work"
+msgstr "איך המצבים פועלים"
+
+msgid "Codec"
+msgstr "מקודד"
+
+msgid "Adjust ambient sound, the codec and spatial audio."
+msgstr "הגדרת צלילי הסביבה, המקודד והשמע המרחבי."
 
 msgid "Back in noise canceling or transparency, the last strength of that mode is used."
 msgstr "בחזרה לסינון רעשים או לשקיפות, נעשה שימוש בעוצמה האחרונה של אותו מצב."

@@ -542,13 +542,9 @@ impl Backend {
         sections.select(window, state.get_page_target(), &sound);
     }
 
-    /// Overview already embeds the sound-mode controls. Other links keep their original group.
+    /// Shortcuts keep their own group, including those that share a sidebar entry.
     fn shortcut_targets(&self) -> Vec<Page> {
-        self.section_targets()
-            .into_iter()
-            .flatten()
-            .filter(|target| *target != Page::SoundModes)
-            .collect()
+        self.section_targets().concat()
     }
 
     /// The blocks the layout editor lists, in the saved order: the cards this backend fills, as

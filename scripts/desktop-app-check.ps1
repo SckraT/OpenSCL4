@@ -1689,12 +1689,14 @@ function Invoke-WindowLayoutScenario {
     $releaseCaseName = if ($Language -eq 'ru') { 'Кейс' } else { 'Case' }
     $releaseAboutName = if ($Language -eq 'ru') { 'Об устройстве' } else { 'About the device' }
     $releaseSidebarTree = Read-Tree
-    Check 'the release window groups Sound mode, Equalizer, Sound and effects and Quick presets under SOUND (#358)' (
+    Check 'one combined sound tab and no standalone mode tab (#682)' (
+        ([regex]::Matches($releaseSidebarTree, [regex]::Escape("TabItem name='$releaseEffectsName'")).Count -eq 1) -and
+        ($releaseSidebarTree -notmatch [regex]::Escape("TabItem name='$releaseSoundModeName'")))
+    Check 'the release window groups Sound and effects, Equalizer and Quick presets under SOUND (#682)' (
         Sidebar-In-Order $releaseSidebarTree @(
             "Text name='$releaseSoundGroup'",
-            "TabItem name='$releaseSoundModeName'",
-            "TabItem name='$releaseEqName'",
             "TabItem name='$releaseEffectsName'",
+            "TabItem name='$releaseEqName'",
             "TabItem name='$releasePresetsName'",
             "Text name='$releaseDeviceGroup'"
         ))
@@ -1710,7 +1712,7 @@ function Invoke-WindowLayoutScenario {
         ))
     Check 'the release window sidebar offers Sound and effects in SOUND' (Focus-Named "^$([regex]::Escape($releaseEffectsName))$")
     Press-Key 0x20
-    $releaseEffectsTree = Wait-Tree 'LDAC' 20
+    $releaseEffectsTree = Scroll-Tree "name='LDAC'" 20
     Check 'the release window opens Sound and effects from SOUND (#358)' (
         ($releaseEffectsTree -match [regex]::Escape($releaseEffectsName)) -and ($releaseEffectsTree -match 'LDAC'))
     Save-Screenshot 'release-effects'
@@ -2180,16 +2182,16 @@ closeToTray = false
         $handle = Initialize-AppWindow $releaseSoundProcess.Id
         $windowProcessId = $releaseSoundProcess.Id
         $window = Get-AppAutomationElement $handle $windowProcessId
-        $soundMode = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
+        $soundMode = if ($Language -eq 'ru') { 'Звук и эффекты' } else { 'Sound and effects' }
         Open-ReleasePage $soundMode
-        $soundTitle = if ($Language -eq 'ru') { 'Выбранная сила сохраняется.' } else { 'Your strength is remembered.' }
+        $soundTitle = if ($Language -eq 'ru') { 'Как работают режимы' } else { 'How modes work' }
         $soundExplanation = if ($Language -eq 'ru') { 'При возвращении к шумоподавлению' } else { 'Back in noise canceling' }
         $soundNoise = if ($Language -eq 'ru') { 'Уменьшает окружающий шум.' } else { 'Lowers the noise around you.' }
         $soundTransparency = if ($Language -eq 'ru') { 'Оставляет окружающие звуки слышимыми.' } else { 'Keeps the sounds around you audible.' }
         $soundNormal = if ($Language -eq 'ru') { 'Без обработки окружающего звука.' } else { 'No processing of ambient sound.' }
         $soundLines = @($soundTitle, $soundExplanation, $soundNoise, $soundTransparency, $soundNormal)
         $soundDpi = [DesktopNative]::GetDpiForWindow($handle) / 96.0
-        $soundTree = Wait-Tree ([regex]::Escape($soundTitle)) 30
+        $soundTree = Scroll-Tree ([regex]::Escape($soundTitle)) 20
         $null = Dump-Tree 'Release window: Sound mode page'
         Check 'the release window opens the Sound mode page' (($soundTree -match [regex]::Escape($soundMode)) -and ($soundTree -match [regex]::Escape($soundTitle)))
         $soundWindow = New-Object DesktopNative+Rect
@@ -2643,12 +2645,14 @@ try {
     $caseName = if ($Language -eq 'ru') { 'Кейс' } else { 'Case' }
     $aboutName = if ($Language -eq 'ru') { 'Об устройстве' } else { 'About the device' }
     $sidebarTree = Read-Tree
-    Check 'the sidebar groups Sound mode, Equalizer, Sound and effects and Quick presets under SOUND (#358)' (
+    Check 'one combined sound tab and no standalone mode tab (#682)' (
+        ([regex]::Matches($sidebarTree, [regex]::Escape("TabItem name='$effectsName'")).Count -eq 1) -and
+        ($sidebarTree -notmatch [regex]::Escape("TabItem name='$soundModeName'")))
+    Check 'the sidebar groups Sound and effects, Equalizer and Quick presets under SOUND (#682)' (
         Sidebar-In-Order $sidebarTree @(
             "Text name='$soundGroup'",
-            "TabItem name='$soundModeName'",
-            "TabItem name='$eqName'",
             "TabItem name='$effectsName'",
+            "TabItem name='$eqName'",
             "TabItem name='$presetsName'",
             "Text name='$deviceGroup'"
         ))
@@ -3956,13 +3960,13 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
         }
 
         # --- the Sound mode aside (#355) ---
-        # The right column of the Sound mode page draws its card from its own text: a title, an explanation and the
-        # three mode tips. Every line has to be inside the window, the card has to be the right column while the page
+        # The strength note sits with the mode controls. The guide contains a heading and three tips.
+        # Every line has to be inside the window, the guide has to be the right column while the page
         # keeps two and follow the main column when the page folds into one, and the window's own scroll has to reach
         # the card's last line: the page's height is its content's, not a nested viewport's. The minimum 800 x 700
         # window repeats the scroll at every content scale, because that is the smallest size the ticket names.
-        $scaleSoundMode = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
-        $scaleSoundAsideTitle = if ($Language -eq 'ru') { 'Выбранная сила сохраняется.' } else { 'Your strength is remembered.' }
+        $scaleSoundMode = if ($Language -eq 'ru') { 'Звук и эффекты' } else { 'Sound and effects' }
+        $scaleSoundAsideTitle = if ($Language -eq 'ru') { 'Как работают режимы' } else { 'How modes work' }
         $scaleSoundAsideExplanation = if ($Language -eq 'ru') { 'При возвращении к шумоподавлению' } else { 'Back in noise canceling' }
         $scaleSoundAsideNoise = if ($Language -eq 'ru') { 'Уменьшает окружающий шум.' } else { 'Lowers the noise around you.' }
         $scaleSoundAsideTransparency = if ($Language -eq 'ru') { 'Оставляет окружающие звуки слышимыми.' } else { 'Keeps the sounds around you audible.' }
@@ -3997,11 +4001,15 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
             $scaleSoundTitleLeft = if ($null -eq $scaleSoundTitleRect) { 'absent' } else { [Math]::Round($scaleSoundTitleRect.Left) }
             Check "the Sound mode aside is the right column at $scalePercent % in the $scaleTheme theme (left $scaleSoundTitleLeft of window $([Math]::Round($scaleWindowRight)))" (($null -ne $scaleSoundTitleRect) -and ($scaleSoundTitleRect.Left -gt $scaleWindowLeft + $scaleWindowWidth * 0.5))
         } else {
-            $scaleSoundTitleRect = & $scaleFindScrolledRect ([regex]::Escape($scaleSoundAsideTitle))
+            $null = Scroll-Tree ([regex]::Escape($scaleSoundAsideTitle)) 20
+            $scaleSoundTitleElement = Find-Element ([regex]::Escape($scaleSoundAsideTitle))
+            $scaleSoundTitleRect = if ($null -ne $scaleSoundTitleElement -and -not $scaleSoundTitleElement.Current.IsOffscreen) { & $scaleRectOf $scaleSoundTitleElement }
             $scaleSoundTitleLeft = if ($null -eq $scaleSoundTitleRect) { 'absent' } else { [Math]::Round($scaleSoundTitleRect.Left) }
             Check "the Sound mode aside follows the one-column page at 125 % in the $scaleTheme theme (left $scaleSoundTitleLeft, window centre $([Math]::Round($scaleWindowLeft + $scaleWindowWidth * 0.5)))" (($null -ne $scaleSoundTitleRect) -and ($scaleSoundTitleRect.Left -lt $scaleWindowLeft + $scaleWindowWidth * 0.5))
         }
-        $scaleSoundLastRect = & $scaleFindScrolledRect ([regex]::Escape($scaleSoundAsideNormal))
+        $null = Scroll-Tree ([regex]::Escape($scaleSoundAsideNormal)) 20
+        $scaleSoundLastElement = Find-Element ([regex]::Escape($scaleSoundAsideNormal))
+        $scaleSoundLastRect = if ($null -ne $scaleSoundLastElement -and -not $scaleSoundLastElement.Current.IsOffscreen) { & $scaleRectOf $scaleSoundLastElement }
         $scaleSoundLastBottom = if ($null -eq $scaleSoundLastRect) { 'absent' } else { [Math]::Round($scaleSoundLastRect.Bottom) }
         Check "the Sound mode aside's last line is on screen at $scalePercent % in the $scaleTheme theme (bottom $scaleSoundLastBottom of window $([Math]::Round($scaleSoundWindowBottom)))" (($null -ne $scaleSoundLastRect) -and ($scaleSoundLastRect.Bottom -le $scaleSoundWindowBottom - 4))
         Save-Screenshot "sound-mode-$scalePercent-$scaleTheme" $scaleHandle
@@ -4017,7 +4025,9 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
         $scaleSoundMinTop = $scaleSoundMinWindowRect.Top / $scaleDpi
         $scaleSoundMinBottom = $scaleSoundMinWindowRect.Bottom / $scaleDpi
         Scroll-Top
-        $scaleSoundMinLastRect = & $scaleFindScrolledRect ([regex]::Escape($scaleSoundAsideNormal))
+        $null = Scroll-Tree ([regex]::Escape($scaleSoundAsideNormal)) 20
+        $scaleSoundMinLastElement = Find-Element ([regex]::Escape($scaleSoundAsideNormal))
+        $scaleSoundMinLastRect = if ($null -ne $scaleSoundMinLastElement -and -not $scaleSoundMinLastElement.Current.IsOffscreen) { & $scaleRectOf $scaleSoundMinLastElement }
         $scaleSoundMinLastBottom = if ($null -eq $scaleSoundMinLastRect) { 'absent' } else { [Math]::Round($scaleSoundMinLastRect.Bottom) }
         Check "the minimum window scrolls to the Sound mode aside's last line at $scalePercent % in the $scaleTheme theme (bottom $scaleSoundMinLastBottom of window $([Math]::Round($scaleSoundMinBottom)))" (($null -ne $scaleSoundMinLastRect) -and ($scaleSoundMinLastRect.Top -ge $scaleSoundMinTop - 1) -and ($scaleSoundMinLastRect.Bottom -le $scaleSoundMinBottom - 1))
         $scaleSoundMinMissing = @()
@@ -4513,7 +4523,7 @@ closeToTray = false
         # confirmed that record's own model, so the action is the confirmation the scenario reads.
         Check 'the saved Space One Pro record connects through its own model' (Invoke-Card-Action 'A3062' $connectName)
         Check 'the saved Space One Pro record is the confirmed open card' (Wait-Card-Action 'A3062' $openName)
-        $soundModeName = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
+        $soundModeName = if ($Language -eq 'ru') { 'Звук и эффекты' } else { 'Sound and effects' }
         Check 'the sidebar offers the Sound mode page for the confirmed ambient model' ($null -ne (Find-Element "^$soundModeName$"))
         # The sidebar entries and the mode chips are activated through UI Automation patterns, so the scenario does not
         # depend on which window of the desktop currently holds the keyboard focus.

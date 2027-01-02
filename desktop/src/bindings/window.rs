@@ -2090,12 +2090,7 @@ mod tests {
             );
             assert!(app.get_mode_scale());
             assert_eq!(
-                vec![
-                    Page::SoundModes,
-                    Page::Equalizer,
-                    Page::Effects,
-                    Page::Presets
-                ],
+                vec![Page::SoundModes, Page::Equalizer, Page::Presets],
                 (0..app.get_sound_pages().row_count())
                     .map(|index| app.get_sound_pages().row_data(index).expect("the page"))
                     .collect::<Vec<_>>(),
@@ -2394,12 +2389,7 @@ mod tests {
             assert_eq!(vec!["NoiseCanceling", "Transparency", "Normal"], values);
             assert_eq!(2, app.get_mode_index(), "the confirmed Normal mode");
             assert_eq!(
-                vec![
-                    Page::SoundModes,
-                    Page::Equalizer,
-                    Page::Effects,
-                    Page::Presets
-                ],
+                vec![Page::SoundModes, Page::Equalizer, Page::Presets],
                 (0..app.get_sound_pages().row_count())
                     .map(|index| app.get_sound_pages().row_data(index).expect("the page"))
                     .collect::<Vec<_>>(),
@@ -2574,11 +2564,11 @@ mod tests {
             "the chips stay listed, disabled by the page while one earbud is connected"
         );
         assert_eq!(
-            vec![Page::Equalizer, Page::Effects, Page::Presets],
+            vec![Page::SoundModes, Page::Equalizer, Page::Presets],
             (0..app.get_sound_pages().row_count())
                 .map(|index| app.get_sound_pages().row_data(index).expect("the page"))
                 .collect::<Vec<_>>(),
-            "the A3949 has no sound-mode page; its gaming-mode page and Quick presets stay in SOUND"
+            "the A3949 gaming controls open in Sound and effects before Equalizer and Quick presets"
         );
     }
 
@@ -2861,7 +2851,7 @@ mod tests {
                 (BlockKind::QuickPresets, Page::Presets, true),
                 (BlockKind::Comfort, Page::Comfort, true),
                 (BlockKind::Power, Page::Power, true),
-                (BlockKind::SoundMode, Page::SoundModes, false),
+                (BlockKind::SoundMode, Page::SoundModes, true),
                 (BlockKind::Equalizer, Page::Equalizer, true),
                 (BlockKind::Controls, Page::Controls, true),
                 (BlockKind::Spatial, Page::Effects, true),
@@ -2898,7 +2888,13 @@ mod tests {
         let actions = window.global::<Actions>();
         let state = window.global::<AppState>();
         for _ in 0..2 {
-            for target in [Page::Comfort, Page::Power, Page::Effects, Page::Presets] {
+            for target in [
+                Page::Comfort,
+                Page::Power,
+                Page::SoundModes,
+                Page::Effects,
+                Page::Presets,
+            ] {
                 actions.invoke_navigate(Page::Overview);
                 actions.invoke_navigate(target);
                 assert_eq!(state.get_page_target(), target);
@@ -2910,7 +2906,7 @@ mod tests {
             state
                 .get_sound_pages()
                 .iter()
-                .any(|page| page == Page::Effects)
+                .any(|page| page == Page::SoundModes)
         );
         settle(&events);
         assert_eq!(before, ledger.frames());
@@ -2934,9 +2930,12 @@ mod tests {
         assert_eq!(state.get_page(), Page::Overview);
         assert_eq!(state.get_page_target(), Page::Overview);
         actions.invoke_navigate(Page::SoundModes);
-        assert_eq!(state.get_page(), Page::Overview);
+        assert_eq!(state.get_page(), Page::SoundModes);
+        assert_eq!(state.get_page_target(), Page::Effects);
+        assert!(!state.get_has_sound_modes());
+        assert!(!state.get_mode_scale() && state.get_modes().row_count() == 0);
         actions.invoke_navigate(Page::Effects);
-        assert_eq!(state.get_page(), Page::Effects);
+        assert_eq!(state.get_page(), Page::SoundModes);
         assert_eq!(state.get_page_target(), Page::Effects);
         assert!(
             page_row_ids(&window, Page::Effects)
@@ -2946,8 +2945,7 @@ mod tests {
         super::stop();
     }
 
-    /// SOUND and DEVICE for the A3954 demo, recorded from the release window
-    /// via release_navigation() at f058b716efb30bb132d1306fc4c917aa90b4d1bd (#358).
+    /// Full A3954 sidebar order, including the combined Sound and effects destination (#682).
     /// Keep these ordered lists independent of the modular page builder.
     #[test]
     fn the_window_matches_the_recorded_liberty_4_pro_navigation() {
@@ -2961,12 +2959,7 @@ mod tests {
         let device_pages: Vec<Page> = state.get_device_pages().iter().collect();
 
         assert_eq!(
-            vec![
-                Page::SoundModes,
-                Page::Equalizer,
-                Page::Effects,
-                Page::Presets
-            ],
+            vec![Page::SoundModes, Page::Equalizer, Page::Presets],
             sound_pages,
             "Sound and effects and Quick presets belong to SOUND"
         );

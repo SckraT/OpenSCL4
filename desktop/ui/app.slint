@@ -155,6 +155,10 @@ export component AppWindow inherits Window {
                     if root.device-page && (AppState.connection == Connection.connected || AppState.connection == Connection.recovering) && !root.own-page: SectionPage {
                         page: AppState.page;
                         wide: root.wide-section;
+                        reveal(y) => {
+                            let offset = scroll.content-y + scroll.absolute-position.y - y;
+                            scroll.content-y = clamp(offset, min(0px, scroll.visible-height - scroll.content-height), 0px);
+                        }
                     }
                     if AppState.page == Page.settings: SettingsPage {
                         wide: root.wide-page;

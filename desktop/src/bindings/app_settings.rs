@@ -360,7 +360,7 @@ impl SettingsBinding {
             | Page::Other => self.catalog_page_panels(window, page, &[]),
             Page::Connections => self.connection_panels(window),
             Page::Case => self.case_panels(window),
-            Page::Effects => self.effect_panels(window),
+            Page::SoundModes | Page::Effects => self.effect_panels(window),
             Page::About => self.about_panels(window),
             _ => Vec::new(),
         }
@@ -776,7 +776,7 @@ impl SettingsBinding {
             SettingAvailability::Unavailable { .. } => return None,
         };
         Some(SettingsPanel {
-            kind: PanelKind::Plain,
+            kind: PanelKind::Codec,
             rows: ModelRc::new(VecModel::from(vec![toggle_row(
                 localized,
                 SettingId::Ldac,

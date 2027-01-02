@@ -29,6 +29,9 @@ Reference consumers: **Overview** for configurable content, grids and quick togg
 progress, status and a review; **Settings** for panels and asides; **My devices** for a grid with empty and
 connection states.
 
+Use **Sound and effects** as the reference for a shared menu item with separate Overview targets.
+Exercise each supported target in the minimum window. Check that the corresponding control is visible.
+
 ## 2. Add or change a shared component
 
 1. Search `components/` and `pages/` for an existing equivalent. Reuse it when only the content or the surrounding

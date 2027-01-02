@@ -388,8 +388,14 @@ msgstr "الشفافية، القوة {}"
 msgid "Noise canceling, strength {}"
 msgstr "إلغاء الضوضاء، القوة {}"
 
-msgid "Your strength is remembered."
-msgstr "القوة اللي اخترتها بتتحفظ."
+msgid "How modes work"
+msgstr "إزاي الأوضاع بتشتغل"
+
+msgid "Codec"
+msgstr "برنامج الترميز"
+
+msgid "Adjust ambient sound, the codec and spatial audio."
+msgstr "اضبط الصوت المحيط وبرنامج الترميز والصوت المكاني."
 
 msgid "Back in noise canceling or transparency, the last strength of that mode is used."
 msgstr "لما ترجع لإلغاء الضوضاء أو الشفافية، بتتستخدم آخر قوة للوضع ده."

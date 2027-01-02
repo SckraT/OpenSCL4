@@ -388,8 +388,14 @@ msgstr "স্বচ্ছতা, শক্তি {}"
 msgid "Noise canceling, strength {}"
 msgstr "নয়েজ ক্যান্সেলিং, শক্তি {}"
 
-msgid "Your strength is remembered."
-msgstr "আপনার বেছে নেওয়া শক্তি মনে রাখা হয়।"
+msgid "How modes work"
+msgstr "মোডগুলো যেভাবে কাজ করে"
+
+msgid "Codec"
+msgstr "কোডেক"
+
+msgid "Adjust ambient sound, the codec and spatial audio."
+msgstr "চারপাশের শব্দ, কোডেক ও স্থানিক অডিও ঠিক করুন।"
 
 msgid "Back in noise canceling or transparency, the last strength of that mode is used."
 msgstr "নয়েজ ক্যান্সেলিং বা স্বচ্ছতায় ফিরলে সেই মোডের শেষ শক্তি ব্যবহার হয়।"

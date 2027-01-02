@@ -1365,6 +1365,7 @@ impl ModesBinding {
 pub(super) fn publish_modes(window: &AppWindow, state: &ModesState) {
     let app = window.global::<AppState>();
     let localized = window.global::<LocalizedText>();
+    app.set_has_sound_modes(page_supported(state.confirmed.as_ref()));
     app.set_app_mode_view_applies(state.scale());
     if state.confirmed.is_none() {
         app.set_mode_scale(true);

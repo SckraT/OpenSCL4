@@ -80,6 +80,8 @@ mod tests {
             state.set_page(page);
             state.set_connection(Connection::Connected);
             state.set_mode_scale(true);
+            state.set_has_sound_modes(page == Page::SoundModes);
+            state.set_app_mode_view_applies(true);
             state.set_scale_position(6);
             state.set_normal_label("Normal".into());
             state.set_transparency_label("Transparency".into());
@@ -349,9 +351,8 @@ mod tests {
     }
 
     /// The text the Sound mode aside's card draws, top to bottom.
-    const SOUND_MODE_ASIDE: [&str; 8] = [
-        "Your strength is remembered.",
-        "Back in noise canceling or transparency, the last strength of that mode is used.",
+    const SOUND_MODE_ASIDE: [&str; 7] = [
+        "How modes work",
         "Noise canceling",
         "Lowers the noise around you.",
         "Transparency",
@@ -359,6 +360,74 @@ mod tests {
         "Normal",
         "No processing of ambient sound.",
     ];
+
+    #[test]
+    fn sound_controls_precede_the_guide_and_the_codec_stays_with_its_platform_note() {
+        platform();
+        let window = shown_window(1512., PROBE_HEIGHT, 1., Page::SoundModes, 0);
+        let state = window.global::<AppState>();
+        let panel = |kind, label| SettingsPanel {
+            kind,
+            rows: ModelRc::new(VecModel::from(vec![mode_row(label)])),
+        };
+        let row = |label| rectangle(&text(&window, label));
+        let windows = "Windows plays sound without LDAC. The setting is for your phone and other sources with LDAC.";
+        state.set_linux(false);
+        state.set_panels(ModelRc::new(VecModel::from(vec![
+            panel(PanelKind::Codec, "LDAC control"),
+            panel(PanelKind::Plain, "Spatial control"),
+        ])));
+        for (width, scale, paired) in [
+            (1512., 1., true),
+            (1126., 1., true),
+            (1126., 1.25, false),
+            (800., 1.1, false),
+        ] {
+            window.global::<Theme>().set_content_scale(scale);
+            window
+                .window()
+                .set_size(LogicalSize::new(width, PROBE_HEIGHT));
+            i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+            let mode = row("Mode and strength");
+            let effects = row("Spatial control");
+            let guide = row("How modes work");
+            let codec = row("LDAC control");
+            assert!(mode.3 < effects.1 && guide.3 < codec.1 && codec.3 < row(windows).1);
+            if paired {
+                assert!(mode.2 < guide.0 && effects.2 < codec.0);
+            } else {
+                assert!(effects.3 < guide.1);
+            }
+        }
+        state.set_linux(true);
+        assert!(
+            ElementHandle::find_by_accessible_label(&window, windows)
+                .next()
+                .is_none()
+        );
+        state.set_has_sound_modes(false);
+        state.set_has_spatial(false);
+        state.set_has_ldac(false);
+        state.set_panels(ModelRc::new(VecModel::from(vec![panel(
+            PanelKind::Plain,
+            "Gaming control",
+        )])));
+        window
+            .window()
+            .set_size(LogicalSize::new(1512., PROBE_HEIGHT));
+        i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+        for label in ["How modes work", "Mode and strength", "Codec"] {
+            assert!(
+                ElementHandle::find_by_accessible_label(&window, label)
+                    .next()
+                    .is_none()
+            );
+        }
+        let section = rectangle(&one(&window, "SectionPage"));
+        let settings = rectangle(&one(&window, "SettingsPanelView"));
+        assert!((section.2 - settings.2).abs() <= TOLERANCE);
+        assert!(inside(row("Gaming control"), settings));
+    }
 
     /// The aside card of every arrangement is as tall as the text it draws: neither its own column nor the page's
     /// height clips it, and every line of the card is inside the card. Before #355 the two-column arrangement's page
@@ -433,7 +502,6 @@ mod tests {
     fn the_other_section_pages_keep_their_aside_text_inside_the_column() {
         platform();
         let pages = [
-            Page::Effects,
             Page::Controls,
             Page::Comfort,
             Page::Power,
@@ -570,11 +638,8 @@ mod tests {
                 .expect("the window's scroll area is in the tree");
             let viewport_rectangle = rectangle(&viewport);
 
-            // The card's first lines are on screen when the page opens; its last line is below the viewport.
-            for label in [
-                "Your strength is remembered.",
-                "Back in noise canceling or transparency, the last strength of that mode is used.",
-            ] {
+            // The mode controls precede the guide at the minimum width.
+            for label in ["Mode and strength", "Mode row 1"] {
                 let line = rectangle(&text(&window, label));
                 assert!(
                     inside(line, viewport_rectangle),

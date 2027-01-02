@@ -371,6 +371,7 @@ export component SettingRowView inherits Rectangle {
 
 export global PanelText {
     public pure function title(kind: PanelKind) -> string {
+        if kind == PanelKind.codec { return @tr("Codec"); }
         if kind == PanelKind.volume { return @tr("Volume"); }
         if kind == PanelKind.presses { return @tr("Presses"); }
         if kind == PanelKind.cycle { return @tr("Switching modes"); }
@@ -381,6 +382,7 @@ export global PanelText {
     }
 
     public pure function icon(kind: PanelKind) -> image {
+        if kind == PanelKind.codec { return Icons.bluetooth; }
         if kind == PanelKind.volume { return Icons.shield; }
         if kind == PanelKind.presses { return Icons.hand; }
         if kind == PanelKind.cycle { return Icons.noise; }

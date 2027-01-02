@@ -444,7 +444,19 @@ Rules:
 - Check the minimum window, the default window, both themes and 100/110/125 % content scale with the longest
   translation you can produce. A successful build is not a layout check.
 
+In Sound and effects the first row pairs the mode controls and saved-level note with the mode guide.
+The second pairs the reported effects and their spatial-audio warning with the codec and its Windows note.
+`AppState.has-sound-modes` uses the menu's capability rule. A leading `PanelKind.codec` identifies the
+LDAC controls, including read-only values. All other effects keep the order of the device catalog.
+With one column, mode and effect controls precede the guide and the codec. A device with only one control group
+keeps it at the top. On narrow screens the window owns scrolling. The same controls stay mounted across resizes.
+
 ## 6. Localization
+
+`Strings.title` names the combined sidebar destination. `Strings.target-title` preserves the separate
+mode and effects names for preset groups. The Overview uses its existing block names. Mode labels and values
+come from the confirmed model through `publish_modes`. The guide and the codec heading use translated
+Slint text, and catalog rows keep their localized names and reasons.
 
 The window has three translation sources. Which one a string uses decides where it lives and which languages it
 needs.
@@ -499,9 +511,8 @@ The sidebar groups the sound pages under **SOUND** and the rest under **DEVICE**
 | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | My devices                                               | saved-device cards in a grid, the Add card, the empty state, and the connection state for a device that is not connected                                                                                                                                                                                                                           |
 | Overview                                                 | page heading with **Edit device screen**; device hero (identity, firmware, connected/one-earbud badges, batteries); the quick-toggles panel; the one-earbud banner; the saved block rows — sound mode (tiles or 1–11 scale and the mode rows), equalizer summary and curve, quick presets — and the shortcut card grid                             |
-| Sound mode                                               | `ModesPanel` — the tiles or the scale, and the current mode's rows                                                                                                                                                                                                                                                                                 |
+| Sound and effects                                        | the supported groups from the confirmed device: `ModesPanel` with tiles or the 1–11 scale, mode rows and guide, effects including the spatial-audio settings, and the LDAC codec. Only Windows shows the Windows playback note                                                                                                                     |
 | Equalizer                                                | factory preset chips, the band chart and sliders, the result line, the saved-profile panel and the import/export panel                                                                                                                                                                                                                             |
-| Sound and effects                                        | the settings panels the model reports (for example LDAC, spatial audio) and the page notes                                                                                                                                                                                                                                                         |
 | Quick presets                                            | preset cards, the unavailable/partial notes, and the create/edit/load/delete dialogs                                                                                                                                                                                                                                                               |
 | Controls                                                 | the device header with a side choice when the model has sides, then the press and gesture panels                                                                                                                                                                                                                                                   |
 | Comfort, Power and prompts, Sleep, Lights, Alarms, Other | the settings panels the shared catalog places on the page, plus the page's own note or showcase                                                                                                                                                                                                                                                    |
@@ -532,7 +543,7 @@ Slint unit, exports `Theme` and `PaletteChoice`, and uses the same 15 translatio
 
 ### Navigation
 
-`openscl4.exe` starts `AppWindow` without arguments. For the Liberty 4 Pro, **SOUND** contains Sound mode, Equalizer, Sound and effects
+`openscl4.exe` starts `AppWindow` without arguments. For the Liberty 4 Pro, **SOUND** contains Sound and effects, Equalizer
 and Quick presets. **DEVICE** contains Controls, Comfort, Power and prompts, Connections, Case and About the device.
 The Overview's **All presets** shortcut opens the same Quick presets page as the sidebar.
 The sidebar's **Diagnostics** entry and the **Open diagnostics** row in Settings open the same diagnostics page.
@@ -543,10 +554,10 @@ The sidebar lists the distinct pages that own those destinations. `AppState.page
 `ScrollArea`. Refreshing the same target or resizing the window preserves the scroll position. A disabled setting
 with a reason keeps its destination. On a device switch an old section gives way to Overview.
 
-Both pairs still use separate pages. When a combined page ships, its first identifier owns the menu item.
-`sound-modes` and `effects` then address two blocks of `sound-modes` (#682), and `comfort` and `power` address
-two blocks of `comfort` (#683). A pair with one available block opens that block. With neither present, the
-item is hidden. Overview shortcuts, saved block order and quick preset fields keep their original identifiers.
+The Sound and effects tab owns `sound-modes` and `effects` (#682). The first opens the mode controls and the
+second reveals the effects using `SectionTarget` after layout. Both are reachable from Overview. A pair with one
+available block opens that block. With neither present the item is hidden. Overview shortcuts, saved block order
+and quick preset fields keep their original identifiers. Comfort and Power remain separate until #683.
 
 ## 8. What this kit does not include
 

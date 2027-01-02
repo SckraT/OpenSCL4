@@ -388,8 +388,14 @@ msgstr "外音取り込み、強さ {}"
 msgid "Noise canceling, strength {}"
 msgstr "ノイズキャンセリング、強さ {}"
 
-msgid "Your strength is remembered."
-msgstr "強さは記憶されます。"
+msgid "How modes work"
+msgstr "各モードの仕組み"
+
+msgid "Codec"
+msgstr "コーデック"
+
+msgid "Adjust ambient sound, the codec and spatial audio."
+msgstr "外音、コーデック、空間オーディオを調整します。"
 
 msgid "Back in noise canceling or transparency, the last strength of that mode is used."
 msgstr "ノイズキャンセリングや外音取り込みに戻ると、そのモードで最後に使った強さになります。"

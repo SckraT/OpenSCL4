@@ -5,11 +5,10 @@ use slint::{
     platform::{Key, PointerEventButton, WindowEvent},
 };
 
-const PAGES: [Page; 14] = [
+const PAGES: [Page; 13] = [
     Page::Overview,
     Page::SoundModes,
     Page::Equalizer,
-    Page::Effects,
     Page::Presets,
     Page::Controls,
     Page::Comfort,
@@ -337,10 +336,8 @@ fn navigation_reveals_the_new_target_with_one_selected_menu_item() {
                 .find(|e| e.absolute_position().x > menu.sidebar.size().width)
                 .unwrap_or_else(|| panic!("missing visible section heading {title}"))
         };
-        for (start, next) in [
-            (Page::Comfort, Page::Power),
-            (Page::Effects, Page::SoundModes),
-        ] {
+        {
+            let (start, next) = (Page::Comfort, Page::Power);
             actions.invoke_navigate(start);
             mock_elapsed_time(Duration::from_millis(16));
             // A scrolled-out item disappears from accessible queries. Keep the original handle
@@ -436,4 +433,82 @@ fn the_sidebar_follows_the_connected_device_and_the_active_section() {
     assert_eq!(epoch, current_epoch());
     assert_eq!(1, opener.opens());
     super::super::stop();
+}
+
+#[test]
+fn sound_menu_and_both_overview_destinations_reveal_their_own_controls() {
+    with_a3954(|window| {
+        let state = window.global::<AppState>();
+        let actions = window.global::<Actions>();
+        let menu = Menu::new(window);
+        actions.invoke_set_content_scale(2);
+        actions.invoke_layout_use(2);
+        actions.invoke_set_mode_view(1);
+        let mode = || ElementHandle::find_by_accessible_label(window, "Mode and strength").next();
+        let spatial = || {
+            let spatial = state
+                .get_panels()
+                .iter()
+                .flat_map(|panel| panel.rows.iter().collect::<Vec<_>>())
+                .find(|row| row.id == "spatialAudio")
+                .expect("confirmed spatial audio setting");
+            ElementHandle::find_by_accessible_label(window, &spatial.label)
+                .find(|el| el.accessible_checkable() == Some(true))
+        };
+        for (width, height) in [(800., 600.), (1512., 1062.), (1126., 820.)] {
+            resize(window, width, height);
+            for (target, kind) in [
+                (Page::Effects, BlockKind::Spatial),
+                (Page::SoundModes, BlockKind::SoundMode),
+            ] {
+                actions.invoke_navigate(Page::Overview);
+                let block = state
+                    .get_overview_rows()
+                    .iter()
+                    .flat_map(|row| row.blocks.iter().collect::<Vec<_>>())
+                    .find(|block| block.kind == kind)
+                    .expect("A3954 overview block");
+                assert!(block.wired);
+                assert_eq!(block.page, target);
+                actions.invoke_navigate(block.page);
+                // First materialize the new page, then process its one-shot reveal.
+                mock_elapsed_time(Duration::from_millis(16));
+                mock_elapsed_time(Duration::from_millis(16));
+                assert_eq!(state.get_page_target(), target);
+                assert_eq!(state.get_page(), Page::SoundModes);
+                let tab = menu.tab(Page::SoundModes);
+                assert_eq!(tab.accessible_label().as_deref(), Some("Sound and effects"));
+                assert_eq!(tab.accessible_item_selected(), Some(true));
+                assert_eq!(
+                    menu.sidebar
+                        .query_descendants()
+                        .match_accessible_role(AccessibleRole::Tab)
+                        .find_all()
+                        .into_iter()
+                        .filter(|item| item.accessible_item_selected() == Some(true))
+                        .count(),
+                    1
+                );
+                let item = if target == Page::Effects {
+                    spatial()
+                } else {
+                    mode()
+                }
+                .unwrap_or_else(|| panic!("missing visible {target:?} on {width}"));
+                assert!(
+                    item.absolute_position().y >= 0. && bottom(&item) <= height,
+                    "{target:?} at {:?}, {width} x {height}",
+                    item.absolute_position()
+                );
+            }
+        }
+        actions.invoke_navigate(Page::Effects);
+        mock_elapsed_time(Duration::from_millis(32));
+        assert!(spatial().is_some());
+        menu.tab(Page::SoundModes)
+            .invoke_accessible_default_action();
+        mock_elapsed_time(Duration::from_millis(32));
+        assert_eq!(state.get_page_target(), Page::SoundModes);
+        assert!(mode().is_some());
+    });
 }

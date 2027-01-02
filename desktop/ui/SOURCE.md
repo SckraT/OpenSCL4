@@ -58,6 +58,9 @@ components are OpenSCL4's own changes. They use Slint's runtime layout positions
 The two sidebar widths, compensating margins, compact tooltips and keyboard device switch (#672) are also
 OpenSCL4's own additions to `app.slint` and `shell.slint`.
 
+The combined Sound and effects layout and its block navigation (#682) are OpenSCL4's own additions to
+`pages/sections.slint` and `app.slint`. The mode and setting controls keep their existing sources.
+
 ## What did not cross
 
 - The donor's Rust controller and its model/wiring, its session rules, its demo device and its own `overview.rs`.

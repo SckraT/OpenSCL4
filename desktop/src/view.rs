@@ -126,7 +126,7 @@ pub fn device_section(present: &[SettingGroup]) -> Vec<Page> {
 
 /// Activate each pair with its screen (#682 and #683). Until then every target has its own page.
 pub const SECTIONS: Sections = Sections {
-    sound: false,
+    sound: true,
     comfort: false,
 };
 

@@ -388,8 +388,14 @@ msgstr "Şeffaflık, güç {}"
 msgid "Noise canceling, strength {}"
 msgstr "Gürültü engelleme, güç {}"
 
-msgid "Your strength is remembered."
-msgstr "Seçtiğiniz güç hatırlanır."
+msgid "How modes work"
+msgstr "Modlar nasıl çalışır"
+
+msgid "Codec"
+msgstr "Kodek"
+
+msgid "Adjust ambient sound, the codec and spatial audio."
+msgstr "Ortam sesini, kodeki ve uzamsal sesi ayarlayın."
 
 msgid "Back in noise canceling or transparency, the last strength of that mode is used."
 msgstr "Gürültü engellemeye veya şeffaflığa dönüldüğünde o modun son gücü kullanılır."

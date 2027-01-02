@@ -3,7 +3,7 @@ import { Theme } from "../theme.slint";
 import { GridRules } from "../layout_rules.slint";
 import { Strings } from "../strings.slint";
 import { Icons } from "../icons.slint";
-import { AppState, Actions, ControlSide, Page, SystemPage } from "../types.slint";
+import { AppState, Actions, ControlSide, Page, PanelKind, SystemPage } from "../types.slint";
 import { Icon, Button, ButtonKind, Panel, PanelHeading, Note, Stack, Row } from "../components/basics.slint";
 import { SectionHeader } from "../components/section_header.slint";
 import { SettingsPanelView, Segmented } from "../components/settings.slint";
@@ -14,7 +14,6 @@ component MainColumn inherits Stack {
     in property <Page> page;
     gap: Theme.space-4;
     alignment: start;
-    if root.page == Page.sound-modes: ModesPanel { }
     for panel in AppState.panels: SettingsPanelView { data: panel; }
 }
 
@@ -136,26 +135,15 @@ component SystemActions inherits Panel {
 component AsideColumn inherits Stack {
     in property <Page> page;
     in property <string> note;
-    in property <bool> spatial-warning;
     gap: Theme.space-4;
     alignment: start;
-    if root.page == Page.sound-modes: Panel {
-        Text {
-            text: @tr("Your strength is remembered.");
-            color: Theme.text;
-            font-size: 20px;
-            font-weight: 600;
-            wrap: word-wrap;
-        }
-        Text {
-            text: @tr("Back in noise canceling or transparency, the last strength of that mode is used.");
-            color: Theme.muted;
-            font-size: Theme.font-small;
-            wrap: word-wrap;
+    if root.page == Page.sound-modes && AppState.has-sound-modes: Panel {
+        PanelHeading {
+            text: @tr("How modes work");
+            icon: Icons.info;
         }
         VerticalLayout {
-            padding-top: 16px;
-            spacing: 13px;
+            spacing: Theme.space-3;
             Tip {
                 icon: Icons.noise;
                 title: AppState.noise-canceling-label;
@@ -178,9 +166,93 @@ component AsideColumn inherits Stack {
         text: AppState.device-is-speaker ? @tr("Let your speaker adapt to you.") : @tr("Let your earbuds adapt to you.");
     }
     if root.note != "": Note { text: root.note; }
-    if root.spatial-warning: Note {
-        text: @tr("On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here.");
-        warm: true;
+}
+
+// A direct link names a block even when the sidebar represents two destinations. Wait for
+// the newly published rows to be laid out. Resizing or updating values does not navigate.
+component SectionTarget inherits Stack {
+    in property <Page> target;
+    callback reveal(length);
+    private property <bool> selected: AppState.page-target == root.target;
+    init => { if root.selected { reveal-once.restart(); } }
+    changed selected => {
+        if root.selected { reveal-once.restart(); } else { reveal-once.stop(); }
+    }
+    reveal-once := Timer {
+        running: false;
+        interval: 1ms;
+        triggered => {
+            self.stop();
+            if root.selected { root.reveal(root.absolute-position.y); }
+        }
+    }
+}
+
+component CodecColumn inherits Stack {
+    gap: Theme.space-4;
+    SettingsPanelView { data: AppState.panels[0]; }
+    if !AppState.linux: Note {
+        text: @tr("Windows plays sound without LDAC. The setting is for your phone and other sources with LDAC.");
+    }
+}
+
+component SoundSection inherits GridLayout {
+    in property <bool> wide;
+    callback reveal(length);
+    private property <bool> has-codec: AppState.panels.length > 0 && AppState.panels[0].kind == PanelKind.codec;
+    private property <int> effects: AppState.panels.length - (root.has-codec ? 1 : 0);
+    private property <bool> paired: root.wide && (AppState.has-sound-modes || (root.has-codec && root.effects > 0));
+    private property <length> side: root.paired ? GridRules.aside-width(root.width, 280px, 420px, 0.36) : root.width;
+    private property <length> main: root.paired ? GridRules.main-width(root.width, Theme.space-5, root.side) : root.width;
+    spacing: 0px;
+    Stack {
+        row: 0;
+        col: 0;
+        width: root.main;
+        alignment: start;
+        if AppState.has-sound-modes: ModesPanel { }
+        if AppState.has-sound-modes && AppState.app-mode-view-applies: Note {
+            text: @tr("Back in noise canceling or transparency, the last strength of that mode is used.");
+        }
+    }
+    // Place all controls before the guide in reading order. If the codec is the only
+    // effect, the same shortcut reveals it in the main column.
+    SectionTarget {
+        row: 1;
+        col: 0;
+        width: root.main;
+        gap: Theme.space-4;
+        alignment: start;
+        padding-top: AppState.has-sound-modes && AppState.panels.length > 0 ? Theme.space-4 : 0px;
+        target: Page.effects;
+        reveal(y) => { root.reveal(y); }
+        for index in root.effects: SettingsPanelView {
+            data: AppState.panels[index + (root.has-codec ? 1 : 0)];
+        }
+        if AppState.has-spatial && root.effects > 0: Note {
+            text: @tr("On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here.");
+            warm: true;
+        }
+        if root.has-codec && root.effects == 0: CodecColumn { }
+    }
+    AsideColumn {
+        row: root.paired ? 0 : 2;
+        col: root.paired ? 1 : 0;
+        // The modes and their note can be taller than the guide.
+        height: self.preferred-height;
+        width: root.side + self.padding-left;
+        padding-left: root.paired ? Theme.space-5 : 0px;
+        padding-top: !root.paired && AppState.has-sound-modes ? Theme.space-4 : 0px;
+        page: Page.sound-modes;
+    }
+    Stack {
+        row: root.paired ? 1 : 3;
+        col: root.paired ? 1 : 0;
+        width: root.side + self.padding-left;
+        padding-left: root.paired ? Theme.space-5 : 0px;
+        padding-top: root.has-codec && root.effects > 0 && (AppState.has-sound-modes || !root.paired) ? Theme.space-4 : 0px;
+        alignment: start;
+        if root.has-codec && root.effects > 0: CodecColumn { }
     }
 }
 
@@ -188,11 +260,9 @@ export component SectionPage inherits VerticalLayout {
     in property <Page> page;
     in property <bool> wide;
 
-    // Whether Linux plays LDAC depends on its audio setup, so only Windows gets the note.
+    callback reveal(length);
+
     pure function note-for(page: Page) -> string {
-        if page == Page.effects && AppState.has-ldac && !AppState.linux {
-            return @tr("Windows plays sound without LDAC. The setting is for your phone and other sources with LDAC.");
-        }
         if page == Page.controls {
             return AppState.linux ? @tr("The device carries out these actions itself. Media keys work as usual.")
                 : @tr("The device carries out these actions itself. Windows media keys work as usual.");
@@ -216,9 +286,8 @@ export component SectionPage inherits VerticalLayout {
     // right column on wide pages. A missing group must not reserve a column or a gap.
     private property <bool> has-actions: root.page == Page.connections && AppState.system-settings-available;
     private property <string> note: root.note-for(root.page);
-    private property <bool> spatial-warning: root.page == Page.effects && AppState.has-spatial;
-    private property <bool> has-help: root.page == Page.sound-modes || root.note != "" || root.spatial-warning;
-    private property <bool> has-settings: root.page == Page.sound-modes || AppState.panels.length > 0;
+    private property <bool> has-help: root.note != "";
+    private property <bool> has-settings: AppState.panels.length > 0;
     private property <bool> paired: root.has-settings && (root.has-actions || root.has-help);
     private property <bool> two-columns: root.wide && root.paired;
     private property <length> side-width: root.two-columns ? GridRules.aside-width(root.width, 280px, 420px, 0.36) : root.width;
@@ -267,7 +336,11 @@ export component SectionPage inherits VerticalLayout {
         }
         // Keep all three slots in reading order. An empty slot has no width or gap. Static
         // flex children keep their focus and let the window measure wrapped text (#355).
-        FlexboxLayout {
+        if root.page == Page.sound-modes: SoundSection {
+            wide: root.wide;
+            reveal(y) => { root.reveal(y); }
+        }
+        if root.page != Page.sound-modes: FlexboxLayout {
             flex-direction: !root.two-columns ? column : root.has-actions ? row-reverse : row;
             flex-wrap: no-wrap;
             spacing: 0px;
@@ -291,7 +364,6 @@ export component SectionPage inherits VerticalLayout {
                 padding-top: root.has-help && root.paired && !root.two-columns ? Theme.space-4 : 0px;
                 page: root.page;
                 note: root.note;
-                spatial-warning: root.spatial-warning;
             }
         }
     }
