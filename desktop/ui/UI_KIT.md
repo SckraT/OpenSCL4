@@ -104,7 +104,7 @@ Rules:
 
 | Component                                         | Responsibility                                                                                                                       | Properties                                                                                                     |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `Panel`, `PanelHeading`                           | standard surface and section heading                                                                                                 | `inner-padding`; heading `text`/`icon`/`wrap-title`                                                            |
+| `Panel`, `PanelHeading`                           | standard surface and section heading                                                                                                 | `inner-padding`; heading `text`/`icon`/`wrap-title` and output `title-inset`                                   |
 | `Banner`                                          | page-level message with optional actions                                                                                             | `text`, `icon`, `error`; child actions                                                                         |
 | `Note`                                            | explanatory note inside a panel                                                                                                      | `text`, `warm`                                                                                                 |
 | `Tag`                                             | compact metadata                                                                                                                     | `text`, `tint`, `fill`                                                                                         |
@@ -533,6 +533,11 @@ The sidebar groups the sound pages under **SOUND** and the rest under **DEVICE**
 | About the device                                         | the device header above the read-only battery, firmware and identifier rows, plus confirmed per-earbud charging, TWS-status and host-device information rows (#372)                                                                                                                                                                                |
 | Settings                                                 | Appearance (theme, content scale, palette swatches, device colour, sound-mode view, one-earbud badge, app language), Home screen → Edit, Diagnostics → Open, Desktop and quick access (tray icon, Windows menu items, close to tray, quit), then About (build version, GNU GPL 3, credit for the original authors and links to both project pages) |
 | Diagnostics                                              | heading with **Copy logs**, the Device → Capture → Review → Done step strip, the three read-only probes with live progress, the optional note, the archive summary and the Save ZIP / Open GitHub issue actions                                                                                                                                    |
+
+On Diagnostics, Capture and Review use the same probe list. Each status mark starts at the heading icon.
+The name starts at `PanelHeading.title-inset` and uses a common bounded column. The localized result takes
+the remaining width and wraps, increasing the row height. Preserve catalog order and the accessible status
+text alongside each `StatusIcon`. Resizing keeps the note and never starts another capture.
 
 Dialogs: Add device (model, then the paired device), Forget confirmation, Edit device screen (the block rows with
 move and visibility controls and the Minimal/Standard/Full sets), Quick toggles, Save profile, Delete profile,
