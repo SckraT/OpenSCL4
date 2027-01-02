@@ -32,7 +32,6 @@ mod tests {
         state.set_sound_pages(ModelRc::new(VecModel::from(vec![
             Page::SoundModes,
             Page::Equalizer,
-            Page::Effects,
             Page::Presets,
         ])));
         state.set_device_pages(ModelRc::new(VecModel::from(vec![

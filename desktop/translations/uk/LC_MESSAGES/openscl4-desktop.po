@@ -388,8 +388,14 @@ msgstr "Прозорість, сила {}"
 msgid "Noise canceling, strength {}"
 msgstr "Шумозаглушення, сила {}"
 
-msgid "Your strength is remembered."
-msgstr "Сила запам’ятовується."
+msgid "How modes work"
+msgstr "Як працюють режими"
+
+msgid "Codec"
+msgstr "Кодек"
+
+msgid "Adjust ambient sound, the codec and spatial audio."
+msgstr "Налаштуйте навколишній звук, кодек і просторове звучання."
 
 msgid "Back in noise canceling or transparency, the last strength of that mode is used."
 msgstr "Після повернення до шумозаглушення чи прозорості використовується остання сила цього режиму."

@@ -388,8 +388,14 @@ msgstr "Transparenz, Stärke {}"
 msgid "Noise canceling, strength {}"
 msgstr "Geräuschunterdrückung, Stärke {}"
 
-msgid "Your strength is remembered."
-msgstr "Deine Stärke wird gemerkt."
+msgid "How modes work"
+msgstr "So funktionieren die Modi"
+
+msgid "Codec"
+msgstr "Codec"
+
+msgid "Adjust ambient sound, the codec and spatial audio."
+msgstr "Umgebungsgeräusche, Codec und räumliches Audio anpassen."
 
 msgid "Back in noise canceling or transparency, the last strength of that mode is used."
 msgstr "Zurück in der Geräuschunterdrückung oder Transparenz gilt die zuletzt gewählte Stärke dieses Modus."

@@ -388,8 +388,14 @@ msgstr "주변음 허용, 강도 {}"
 msgid "Noise canceling, strength {}"
 msgstr "노이즈 캔슬링, 강도 {}"
 
-msgid "Your strength is remembered."
-msgstr "강도가 기억됩니다."
+msgid "How modes work"
+msgstr "모드 작동 방식"
+
+msgid "Codec"
+msgstr "코덱"
+
+msgid "Adjust ambient sound, the codec and spatial audio."
+msgstr "주변 소리, 코덱, 공간 오디오를 조정합니다."
 
 msgid "Back in noise canceling or transparency, the last strength of that mode is used."
 msgstr "노이즈 캔슬링이나 주변음 허용으로 돌아가면 그 모드의 마지막 강도가 사용됩니다."

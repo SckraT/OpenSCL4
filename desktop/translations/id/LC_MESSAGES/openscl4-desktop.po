@@ -388,8 +388,14 @@ msgstr "Transparansi, kekuatan {}"
 msgid "Noise canceling, strength {}"
 msgstr "Peredam kebisingan, kekuatan {}"
 
-msgid "Your strength is remembered."
-msgstr "Kekuatanmu diingat."
+msgid "How modes work"
+msgstr "Cara kerja mode"
+
+msgid "Codec"
+msgstr "Kodek"
+
+msgid "Adjust ambient sound, the codec and spatial audio."
+msgstr "Atur suara sekitar, kodek, dan audio spasial."
 
 msgid "Back in noise canceling or transparency, the last strength of that mode is used."
 msgstr "Saat kembali ke peredam kebisingan atau transparansi, kekuatan terakhir mode itu yang dipakai."

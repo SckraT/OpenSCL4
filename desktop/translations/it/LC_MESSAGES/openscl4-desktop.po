@@ -388,8 +388,14 @@ msgstr "Trasparenza, intensità {}"
 msgid "Noise canceling, strength {}"
 msgstr "Riduzione rumore, intensità {}"
 
-msgid "Your strength is remembered."
-msgstr "La tua intensità viene ricordata."
+msgid "How modes work"
+msgstr "Come funzionano le modalità"
+
+msgid "Codec"
+msgstr "Codec"
+
+msgid "Adjust ambient sound, the codec and spatial audio."
+msgstr "Regola il suono ambientale, il codec e l’audio spaziale."
 
 msgid "Back in noise canceling or transparency, the last strength of that mode is used."
 msgstr "Tornando alla riduzione rumore o alla trasparenza, si usa l’ultima intensità di quella modalità."

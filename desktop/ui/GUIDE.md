@@ -32,6 +32,9 @@ Count the records in `AppState.devices`, including a virtual entry when present.
 row for one and a grid for two or more. Keep Add outside the grid. Check the real component with
 `cargo test --locked -p openscl4-desktop --lib device_cards`.
 
+Use **Sound and effects** as the reference for a shared menu item with separate Overview targets.
+Exercise each supported target in the minimum window. Check that the corresponding control is visible.
+
 ## 2. Add or change a shared component
 
 1. Search `components/` and `pages/` for an existing equivalent. Reuse it when only the content or the surrounding

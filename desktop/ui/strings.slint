@@ -1,5 +1,5 @@
 // Page names, slogans and descriptions, as in the Android app (android/app/src/main/res/values/sound_*_strings.xml).
-import { Page } from "types.slint";
+import { AppState, Page } from "types.slint";
 import { Icons } from "icons.slint";
 
 export global Strings {
@@ -14,11 +14,16 @@ export global Strings {
     out property <string> case-battery: @tr("Case");
     out property <string> device-battery: @tr("Battery");
 
+    // A preset keeps the original setting group when the sidebar combines destinations.
+    public pure function target-title(page: Page) -> string {
+        if page == Page.sound-modes { return @tr("Sound mode"); }
+        return Strings.title(page);
+    }
+
     public pure function title(page: Page) -> string {
         if page == Page.overview { return @tr("Overview"); }
-        if page == Page.sound-modes { return @tr("Sound mode"); }
+        if page == Page.sound-modes || page == Page.effects { return @tr("Sound and effects"); }
         if page == Page.equalizer { return @tr("Equalizer"); }
-        if page == Page.effects { return @tr("Sound and effects"); }
         if page == Page.presets { return @tr("Quick presets"); }
         if page == Page.controls { return @tr("Controls"); }
         if page == Page.comfort { return @tr("Comfort"); }
@@ -36,9 +41,9 @@ export global Strings {
     }
 
     public pure function slogan(page: Page, speaker: bool) -> string {
-        if page == Page.sound-modes { return @tr("Hear what matters."); }
+        if page == Page.sound-modes && AppState.has-sound-modes { return @tr("Hear what matters."); }
         if page == Page.equalizer { return @tr("Your sound, your way."); }
-        if page == Page.effects { return @tr("Inside the sound."); }
+        if page == Page.sound-modes || page == Page.effects { return @tr("Inside the sound."); }
         if page == Page.presets { return @tr("One preset. Your settings."); }
         if page == Page.controls { return @tr("A touch. And you’re in control."); }
         if page == Page.comfort { return @tr("Comfortable listening. Every day."); }
@@ -53,9 +58,12 @@ export global Strings {
     }
 
     public pure function description(page: Page, speaker: bool) -> string {
-        if page == Page.sound-modes { return @tr("Choose how much of the world to let into your sound."); }
+        if page == Page.sound-modes && AppState.has-sound-modes {
+            return AppState.has-ldac && AppState.has-spatial ? @tr("Adjust ambient sound, the codec and spatial audio.")
+                : @tr("Choose how much of the world to let into your sound.");
+        }
         if page == Page.equalizer { return @tr("Pick a profile or tune every frequency."); }
-        if page == Page.effects { return @tr("Codec, latency and how the sound is processed."); }
+        if page == Page.effects || page == Page.sound-modes { return @tr("Codec, latency and how the sound is processed."); }
         if page == Page.presets { return @tr("Save your favourite combinations and return to them with a click."); }
         if page == Page.controls { return @tr("What presses do, and which modes they switch between."); }
         if page == Page.comfort {
