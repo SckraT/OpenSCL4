@@ -298,13 +298,8 @@ fn navigation_reveals_the_new_target_with_one_selected_menu_item() {
                 .global::<crate::Strings>()
                 .invoke_title(state.get_page());
             ElementHandle::find_by_accessible_label(window, &title)
-                .find(|e| {
-                    e.accessible_role() == Some(AccessibleRole::Text)
-                        && e.absolute_position().x > menu.sidebar.size().width
-                })
-                .unwrap_or_else(|| panic!("missing section heading {title}"))
-                .absolute_position()
-                .y
+                .find(|e| e.absolute_position().x > menu.sidebar.size().width)
+                .unwrap_or_else(|| panic!("missing visible section heading {title}"))
         };
         for (start, next) in [
             (Page::Comfort, Page::Power),
@@ -312,7 +307,10 @@ fn navigation_reveals_the_new_target_with_one_selected_menu_item() {
         ] {
             actions.invoke_navigate(start);
             mock_elapsed_time(Duration::from_millis(16));
-            let top = heading();
+            // A scrolled-out item disappears from accessible queries. Keep the original handle
+            // so that we can measure how far the actual content moved.
+            let original = heading();
+            let top = original.absolute_position().y;
             assert!(top >= 0.);
             window
                 .window()
@@ -322,11 +320,17 @@ fn navigation_reveals_the_new_target_with_one_selected_menu_item() {
                     delta_y: -450.,
                 });
             mock_elapsed_time(Duration::from_millis(200));
-            assert!(heading() < top, "{start:?} scrolls in the minimum window");
+            assert!(
+                original.absolute_position().y < top,
+                "{start:?} scrolls in the minimum window"
+            );
             actions.invoke_navigate(next);
             mock_elapsed_time(Duration::from_millis(16));
             assert_eq!(state.get_page_target(), next);
-            assert!((heading() - top).abs() <= 1., "the next heading is visible");
+            assert!(
+                (heading().absolute_position().y - top).abs() <= 1.,
+                "the next heading is visible"
+            );
             let selected: Vec<_> = menu
                 .sidebar
                 .query_descendants()
