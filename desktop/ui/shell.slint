@@ -39,6 +39,7 @@ component NavItem inherits Rectangle {
     background: active ? Theme.primary-container : touch.has-hover ? Theme.hover : transparent;
     accessible-role: tab;
     accessible-label: Strings.title(page);
+    accessible-item-selectable: true;
     accessible-item-selected: active;
     accessible-action-default => { Actions.navigate(page); }
     forward-focus: focus;
