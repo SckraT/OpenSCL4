@@ -83,6 +83,19 @@ Use `text <=> model` only when the model itself is intentionally two-way. For a 
 7. Add or extend a headless component/accessibility test when the change defines a new accessibility binding or a
    layout invariant, and drive the page in the UI Automation scenario when it is a user-visible screen.
 
+### Choose the order of a device section
+
+Use the order in `pages/sections.slint` for the one-column reading and Tab sequence.
+For example, Controls puts the selected earbud and its `Segmented` choice in a single
+`SectionHeader` above the settings. About uses the same component without an action.
+Pass the image and caption from the page. Put each extra group inside the header as a
+child so it can wrap as a unit. Omit the entire header when there is nothing to show.
+
+Put independent actions such as the Connections system links before `MainColumn` and
+explanations in `AsideColumn` after it. Use the same controls for both widths and
+change the layout direction. Check both sides of the wrap threshold and Tab to the
+last action at 800×600. Then remove the optional group and check the remaining width.
+
 ## 4. Change layout, alignment, adaptivity or a token
 
 - Change a token only after searching every consumer: it is a global change.
