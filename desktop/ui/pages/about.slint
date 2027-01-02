@@ -1,0 +1,28 @@
+// The heading copies the same ordered versions as Overview. Each row keeps its own component.
+import { AppState, FirmwareUnit, RowKind } from "../types.slint";
+import { Icons } from "../icons.slint";
+import { Panel, PanelHeading } from "../components/basics.slint";
+import { CopyValue } from "../components/copy_value.slint";
+import { SettingRowView } from "../components/settings.slint";
+
+export component FirmwarePanel inherits Panel {
+    pure function unit-name(unit: FirmwareUnit) -> string {
+        if unit == FirmwareUnit.left { return @tr("Left"); }
+        if unit == FirmwareUnit.right { return @tr("Right"); }
+        if unit == FirmwareUnit.case { return @tr("Case"); }
+        return @tr("Device");
+    }
+    PanelHeading {
+        text: @tr("Firmware Version");
+        icon: Icons.info;
+        if AppState.firmware-parts.length > 1: CopyValue {
+            name: @tr("All firmware versions");
+            value: AppState.device-firmware;
+        }
+    }
+    for part[index] in AppState.firmware-parts: SettingRowView {
+        first: index == 0;
+        copyable: true;
+        setting: { kind: RowKind.info, label: root.unit-name(part.unit), text: part.value, enabled: true };
+    }
+}

@@ -2753,7 +2753,12 @@ try {
                 "Text name='" + [regex]::Escape($label) + "'?\nText name='" + [regex]::Escape($value) + "'"
             }
             $firmwareLabel = if ($Language -eq 'ru') { 'Версия прошивки' } else { 'Firmware Version' }
-            Check 'the About page shows the confirmed firmware row' ($tree -match (& $infoRow $firmwareLabel '04.29 / 04.29 / 01.58'))
+            $firmwareUnits = if ($Language -eq 'ru') { @('Левый', 'Правый', 'Кейс') } else { @('Left', 'Right', 'Case') }
+            Check 'the About page shows the confirmed firmware for each component' (
+                ($tree -match [regex]::Escape($firmwareLabel)) -and
+                ($tree -match (& $infoRow $firmwareUnits[0] '04.29')) -and
+                ($tree -match (& $infoRow $firmwareUnits[1] '04.29')) -and
+                ($tree -match (& $infoRow $firmwareUnits[2] '01.58')))
             $chargingLeft = if ($Language -eq 'ru') { 'Заряжается (левый)' } else { 'Is Charging (Left)' }
             $chargingRight = if ($Language -eq 'ru') { 'Заряжается (правый)' } else { 'Is Charging (Right)' }
             $notCharging = if ($Language -eq 'ru') { 'Не заряжается' } else { 'Not Charging' }

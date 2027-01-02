@@ -138,8 +138,8 @@ msgstr "Telefonunuzla bilgisayarınız arasında geçiş yapın."
 msgid "The case screen’s features and how the case is doing."
 msgstr "Kutu ekranının işlevleri ve kutunun durumu."
 
-msgid "Battery, firmware and serial numbers."
-msgstr "Pil, donanım yazılımı ve seri numaraları."
+msgid "Battery, device status and firmware versions."
+msgstr "Pil, cihaz durumu ve donanım yazılımı sürümleri."
 
 msgid "All your familiar headphones in one place."
 msgstr "Tanıdık tüm kulaklıklarınız tek bir yerde."
@@ -604,11 +604,14 @@ msgstr "Liberty 4 Pro’da ekolayzeri değiştirmek uzamsal sesi kapatır. Burad
 msgid "Choose the features available on your case screen. The case language is independent of the app language."
 msgstr "Kutu ekranında bulunacak işlevleri seçin. Kutunun dili uygulama dilinden bağımsızdır."
 
-msgid "The device reports these itself and keeps them up to date."
-msgstr "Cihaz bu bilgileri kendisi bildirir ve güncel tutar."
+msgid "Firmware Version"
+msgstr "Donanım yazılımı sürümü"
 
-msgid "The serial number and firmware version help when you contact support."
-msgstr "Seri numarası ve donanım yazılımı sürümü desteğe başvururken işe yarar."
+msgid "All firmware versions"
+msgstr "Tüm donanım yazılımı sürümleri"
+
+msgid "When contacting support, include the device model and firmware versions."
+msgstr "Destek ekibiyle iletişime geçerken cihaz modelini ve donanım yazılımı sürümlerini belirtin."
 
 # Overview
 msgid "Presses and slides"

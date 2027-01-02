@@ -138,8 +138,8 @@ msgstr "휴대폰과 컴퓨터 사이를 전환하세요."
 msgid "The case screen’s features and how the case is doing."
 msgstr "케이스 화면 기능과 케이스 상태."
 
-msgid "Battery, firmware and serial numbers."
-msgstr "배터리, 펌웨어, 일련번호."
+msgid "Battery, device status and firmware versions."
+msgstr "배터리, 기기 상태 및 펌웨어 버전."
 
 msgid "All your familiar headphones in one place."
 msgstr "익숙한 모든 헤드폰을 한곳에서."
@@ -604,11 +604,14 @@ msgstr "Liberty 4 Pro에서는 이퀄라이저를 바꾸면 공간 음향이 꺼
 msgid "Choose the features available on your case screen. The case language is independent of the app language."
 msgstr "케이스 화면에서 사용할 기능을 선택하세요. 케이스 언어는 앱 언어와 별개입니다."
 
-msgid "The device reports these itself and keeps them up to date."
-msgstr "기기가 이 정보를 직접 알려 주고 최신 상태로 유지합니다."
+msgid "Firmware Version"
+msgstr "펌웨어 버전"
 
-msgid "The serial number and firmware version help when you contact support."
-msgstr "고객 지원에 문의할 때 일련번호와 펌웨어 버전이 도움이 됩니다."
+msgid "All firmware versions"
+msgstr "모든 펌웨어 버전"
+
+msgid "When contacting support, include the device model and firmware versions."
+msgstr "고객 지원에 문의할 때 기기 모델과 펌웨어 버전을 알려 주세요."
 
 # Overview
 msgid "Presses and slides"

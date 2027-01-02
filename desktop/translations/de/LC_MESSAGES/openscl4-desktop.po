@@ -138,8 +138,8 @@ msgstr "Wechsle zwischen Smartphone und Computer."
 msgid "The case screen’s features and how the case is doing."
 msgstr "Die Funktionen des Case-Displays und der Zustand des Case."
 
-msgid "Battery, firmware and serial numbers."
-msgstr "Akku, Firmware und Seriennummern."
+msgid "Battery, device status and firmware versions."
+msgstr "Akku, Gerätestatus und Firmwareversionen."
 
 msgid "All your familiar headphones in one place."
 msgstr "All deine vertrauten Kopfhörer an einem Ort."
@@ -604,11 +604,14 @@ msgstr "Beim Liberty 4 Pro schaltet eine Änderung des Equalizers den räumliche
 msgid "Choose the features available on your case screen. The case language is independent of the app language."
 msgstr "Wähle die Funktionen, die auf deinem Case-Display verfügbar sind. Die Sprache des Case ist unabhängig von der App-Sprache."
 
-msgid "The device reports these itself and keeps them up to date."
-msgstr "Das Gerät meldet diese Angaben selbst und hält sie aktuell."
+msgid "Firmware Version"
+msgstr "Firmwareversion"
 
-msgid "The serial number and firmware version help when you contact support."
-msgstr "Seriennummer und Firmwareversion helfen, wenn du dich an den Support wendest."
+msgid "All firmware versions"
+msgstr "Alle Firmwareversionen"
+
+msgid "When contacting support, include the device model and firmware versions."
+msgstr "Gib bei Anfragen an den Support das Gerätemodell und die Firmwareversionen an."
 
 # Overview
 msgid "Presses and slides"

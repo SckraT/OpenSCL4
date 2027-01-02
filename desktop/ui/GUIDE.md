@@ -91,9 +91,13 @@ Use `text <=> model` only when the model itself is intentionally two-way. For a 
 
 Use the order in `pages/sections.slint` for the one-column reading and Tab sequence.
 For example, Controls puts the selected earbud and its `Segmented` choice in a single
-`SectionHeader` above the settings. About uses the same component without an action.
+`SectionHeader` above the settings. About groups the confirmed `BatteryTile` readings from Overview beside the identity.
 Pass the image and caption from the page. Put each extra group inside the header as a
 child so it can wrap as a unit. Omit the entire header when there is nothing to show.
+
+For copyable readings use `CopyValue` with a localized name. In About, verify a single firmware
+version and a left/right/case set with matching left and right versions. Copy each value and the
+combined sequence with the keyboard, then switch devices and check for stale readings.
 
 Put independent actions such as the Connections system links before `MainColumn` and
 explanations in `AsideColumn` after it. Use the same controls for both widths and

@@ -191,6 +191,12 @@ export struct Battery {
     known: bool,
 }
 
+export enum FirmwareUnit { left, right, case, device }
+export struct FirmwarePart {
+    unit: FirmwareUnit,
+    value: string,
+}
+
 export struct QuickToggle {
     id: string,
     label: string,
@@ -318,6 +324,7 @@ export global AppState {
     in property <string> device-code;
     // the confirmed firmware versions of the connected device; empty before the first confirmed snapshot
     in property <string> device-firmware;
+    in property <[FirmwarePart]> firmware-parts;
     in property <image> device-art;
     in property <bool> device-is-speaker;
     in property <bool> one-earbud;

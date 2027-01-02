@@ -58,6 +58,11 @@ components are OpenSCL4's own changes. They use Slint's runtime layout positions
 The two sidebar widths, compensating margins, compact tooltips and keyboard device switch (#672) are also
 OpenSCL4's own additions to `app.slint` and `shell.slint`.
 
+About (#680) shares the Overview `BatteryTile` through `components/battery_tile.slint`
+and uses the section `SectionHeader` for identification.
+The firmware panel combines OpenSCL4’s `PanelHeading`, `SettingRowView` and `CopyValue`
+with component versions published from the confirmed session.
+
 ## What did not cross
 
 - The donor's Rust controller and its model/wiring, its session rules, its demo device and its own `overview.rs`.

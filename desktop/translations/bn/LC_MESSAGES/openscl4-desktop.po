@@ -138,8 +138,8 @@ msgstr "ফোন আর কম্পিউটারের মধ্যে ব�
 msgid "The case screen’s features and how the case is doing."
 msgstr "কেসের স্ক্রিনের ফাংশন এবং কেসের অবস্থা।"
 
-msgid "Battery, firmware and serial numbers."
-msgstr "ব্যাটারি, ফার্মওয়্যার এবং সিরিয়াল নম্বর।"
+msgid "Battery, device status and firmware versions."
+msgstr "ব্যাটারি, ডিভাইসের অবস্থা ও ফার্মওয়্যার সংস্করণ।"
 
 msgid "All your familiar headphones in one place."
 msgstr "আপনার পরিচিত সব হেডফোন এক জায়গায়।"
@@ -604,11 +604,14 @@ msgstr "Liberty 4 Pro-তে ইকুয়ালাইজার বদলা�
 msgid "Choose the features available on your case screen. The case language is independent of the app language."
 msgstr "কেসের স্ক্রিনে কোন ফাংশন থাকবে বেছে নিন। কেসের ভাষা অ্যাপের ভাষা থেকে আলাদা।"
 
-msgid "The device reports these itself and keeps them up to date."
-msgstr "ডিভাইস নিজেই এই তথ্য দেয় এবং হালনাগাদ রাখে।"
+msgid "Firmware Version"
+msgstr "ফার্মওয়্যার সংস্করণ"
 
-msgid "The serial number and firmware version help when you contact support."
-msgstr "সহায়তায় যোগাযোগের সময় সিরিয়াল নম্বর ও ফার্মওয়্যার সংস্করণ কাজে আসে।"
+msgid "All firmware versions"
+msgstr "সব ফার্মওয়্যার সংস্করণ"
+
+msgid "When contacting support, include the device model and firmware versions."
+msgstr "সহায়তার জন্য যোগাযোগ করার সময় ডিভাইসের মডেল ও ফার্মওয়্যার সংস্করণ উল্লেখ করুন।"
 
 # Overview
 msgid "Presses and slides"

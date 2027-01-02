@@ -138,8 +138,8 @@ msgstr "Beralih antara ponsel dan komputer."
 msgid "The case screen’s features and how the case is doing."
 msgstr "Fungsi layar casing dan kondisinya."
 
-msgid "Battery, firmware and serial numbers."
-msgstr "Baterai, firmware, dan nomor seri."
+msgid "Battery, device status and firmware versions."
+msgstr "Baterai, status perangkat, dan versi firmware."
 
 msgid "All your familiar headphones in one place."
 msgstr "Semua headphone yang kamu kenal di satu tempat."
@@ -604,11 +604,14 @@ msgstr "Pada Liberty 4 Pro, mengubah equalizer mematikan audio spasial. Kamu bis
 msgid "Choose the features available on your case screen. The case language is independent of the app language."
 msgstr "Pilih fungsi yang tersedia di layar casing. Bahasa casing tidak bergantung pada bahasa aplikasi."
 
-msgid "The device reports these itself and keeps them up to date."
-msgstr "Perangkat melaporkan data ini sendiri dan selalu memperbaruinya."
+msgid "Firmware Version"
+msgstr "Versi firmware"
 
-msgid "The serial number and firmware version help when you contact support."
-msgstr "Nomor seri dan versi firmware membantu saat kamu menghubungi dukungan."
+msgid "All firmware versions"
+msgstr "Semua versi firmware"
+
+msgid "When contacting support, include the device model and firmware versions."
+msgstr "Saat menghubungi dukungan, sertakan model perangkat dan versi firmware."
 
 # Overview
 msgid "Presses and slides"

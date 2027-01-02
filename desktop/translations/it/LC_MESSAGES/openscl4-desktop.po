@@ -138,8 +138,8 @@ msgstr "Passa dal telefono al computer."
 msgid "The case screen’s features and how the case is doing."
 msgstr "Le funzioni dello schermo della custodia e il suo stato."
 
-msgid "Battery, firmware and serial numbers."
-msgstr "Batteria, firmware e numeri di serie."
+msgid "Battery, device status and firmware versions."
+msgstr "Batteria, stato del dispositivo e versioni del firmware."
 
 msgid "All your familiar headphones in one place."
 msgstr "Tutte le tue cuffie di sempre in un solo posto."
@@ -604,11 +604,14 @@ msgstr "Sui Liberty 4 Pro, modificare l’equalizzatore disattiva l’audio spaz
 msgid "Choose the features available on your case screen. The case language is independent of the app language."
 msgstr "Scegli le funzioni disponibili sullo schermo della custodia. La lingua della custodia è indipendente da quella dell’app."
 
-msgid "The device reports these itself and keeps them up to date."
-msgstr "Il dispositivo fornisce questi dati da solo e li mantiene aggiornati."
+msgid "Firmware Version"
+msgstr "Versione del firmware"
 
-msgid "The serial number and firmware version help when you contact support."
-msgstr "Il numero di serie e la versione del firmware aiutano quando contatti l’assistenza."
+msgid "All firmware versions"
+msgstr "Tutte le versioni del firmware"
+
+msgid "When contacting support, include the device model and firmware versions."
+msgstr "Quando contatti l’assistenza, indica il modello del dispositivo e le versioni del firmware."
 
 # Overview
 msgid "Presses and slides"

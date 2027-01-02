@@ -138,8 +138,8 @@ msgstr "Перемикайтеся між телефоном і комп’ют�
 msgid "The case screen’s features and how the case is doing."
 msgstr "Функції екрана кейса та його стан."
 
-msgid "Battery, firmware and serial numbers."
-msgstr "Акумулятор, прошивка та серійні номери."
+msgid "Battery, device status and firmware versions."
+msgstr "Заряд, стан пристрою та версії прошивки."
 
 msgid "All your familiar headphones in one place."
 msgstr "Усі ваші знайомі навушники в одному місці."
@@ -604,11 +604,14 @@ msgstr "На Liberty 4 Pro зміна еквалайзера вимикає пр
 msgid "Choose the features available on your case screen. The case language is independent of the app language."
 msgstr "Виберіть функції, доступні на екрані кейса. Мова кейса не залежить від мови застосунку."
 
-msgid "The device reports these itself and keeps them up to date."
-msgstr "Пристрій сам повідомляє ці дані й оновлює їх."
+msgid "Firmware Version"
+msgstr "Версія прошивки"
 
-msgid "The serial number and firmware version help when you contact support."
-msgstr "Серійний номер і версія прошивки допоможуть під час звернення до підтримки."
+msgid "All firmware versions"
+msgstr "Усі версії прошивки"
+
+msgid "When contacting support, include the device model and firmware versions."
+msgstr "Звертаючись до служби підтримки, вкажіть модель пристрою та версії прошивки."
 
 # Overview
 msgid "Presses and slides"

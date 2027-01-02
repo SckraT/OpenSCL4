@@ -787,25 +787,20 @@ impl SettingsBinding {
         })
     }
 
-    /// The confirmed information rows of the About page: the firmware row and the
-    /// charging, TWS and host-device rows the shared catalog reports.
-    ///
-    /// The catalog decides which of those rows the confirmed state carries, and
-    /// its translated value is the phrase the release window showed, so the page
-    /// never invents a value the device did not report. The firmware row keeps
-    /// the card's own combined `left / right / case / device` order.
+    /// About shows a status panel only for readings the shared catalog reports.
+    /// The identity snapshot carries the separate firmware panel.
     fn about_panels(&self, window: &AppWindow) -> Vec<SettingsPanel> {
         let Some(confirmed) = self.confirmed else {
             return Vec::new();
         };
         let localized = window.global::<LocalizedText>();
+        let rows = information_rows(&confirmed, &self.readout, &localized);
+        if rows.is_empty() {
+            return Vec::new();
+        }
         vec![SettingsPanel {
             kind: PanelKind::Info,
-            rows: ModelRc::new(VecModel::from(information_rows(
-                &confirmed,
-                &self.readout,
-                &localized,
-            ))),
+            rows: ModelRc::new(VecModel::from(rows)),
         }]
     }
 

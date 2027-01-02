@@ -426,6 +426,122 @@ mod tests {
         }
     }
 
+    fn show_single_firmware(window: &AppWindow) {
+        let state = window.global::<AppState>();
+        state.set_firmware_parts(ModelRc::new(VecModel::from(vec![crate::FirmwarePart {
+            unit: crate::FirmwareUnit::Device,
+            value: "06.01".into(),
+        }])));
+        state.set_device_firmware("06.01".into());
+        i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+    }
+
+    #[test]
+    fn about_identifies_each_firmware_copy_and_tracks_the_current_device() {
+        use crate::{FirmwarePart, FirmwareUnit};
+        use std::{cell::RefCell, rc::Rc};
+        platform();
+        let window = shown_window(1512., 1200., 1., Page::About, 0);
+        show_single_firmware(&window);
+        let state = window.global::<AppState>();
+        let copied = Rc::new(RefCell::new(Vec::new()));
+        window.global::<Actions>().on_copy({
+            let copied = copied.clone();
+            move |value| copied.borrow_mut().push(value.to_string())
+        });
+        let copy = |name| {
+            ElementHandle::find_by_accessible_label(&window, name)
+                .next()
+                .unwrap_or_else(|| panic!("missing copy action {name}"))
+                .invoke_accessible_default_action()
+        };
+        copy("Copy “Device”");
+        assert_eq!(copied.take(), ["06.01"]);
+        assert!(
+            ElementHandle::find_by_accessible_label(&window, "Copy “All firmware versions”")
+                .next()
+                .is_none()
+        );
+        state.set_device_firmware("04.29 / 04.27 / 01.58".into());
+        state.set_firmware_parts(ModelRc::new(VecModel::from(vec![
+            FirmwarePart {
+                unit: FirmwareUnit::Left,
+                value: "04.29".into(),
+            },
+            FirmwarePart {
+                unit: FirmwareUnit::Right,
+                value: "04.27".into(),
+            },
+            FirmwarePart {
+                unit: FirmwareUnit::Case,
+                value: "01.58".into(),
+            },
+        ])));
+        for (width, scale, paired) in [
+            (1512., 1., true),
+            (1097., 1.25, false),
+            (800., 1., false),
+            (1280., 1.1, true),
+        ] {
+            window.global::<Theme>().set_content_scale(scale);
+            window
+                .window()
+                .set_size(LogicalSize::new(width, PROBE_HEIGHT));
+            i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+            let header = rectangle(&one(&window, "SectionHeader"));
+            let status = rectangle(&one(&window, "MainColumn"));
+            let firmware = rectangle(&one(&window, "FirmwarePanel"));
+            assert!(header.3 <= status.1 && header.3 <= firmware.1);
+            assert!(if paired {
+                status.2 <= firmware.0
+            } else {
+                status.3 <= firmware.1
+            });
+            for action in [
+                "Copy “Left”",
+                "Copy “Right”",
+                "Copy “Case”",
+                "Copy “All firmware versions”",
+            ] {
+                copy(action);
+            }
+            assert_eq!(
+                copied.take(),
+                ["04.29", "04.27", "01.58", "04.29 / 04.27 / 01.58"]
+            );
+        }
+        // On this fixture all other controls have no callbacks. Enter triggers only a focused
+        // CopyValue, so the first observed value identifies the keyboard entry point.
+        for _ in 0..40 {
+            key(&window, "\t");
+            key(&window, "\n");
+            if !copied.borrow().is_empty() {
+                break;
+            }
+        }
+        assert_eq!(copied.take(), ["04.29 / 04.27 / 01.58"]);
+        window.window().set_size(LogicalSize::new(800., 600.));
+        i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+        for expected in ["04.29", "04.27", "01.58"] {
+            key(&window, "\t");
+            key(&window, " ");
+            assert_eq!(copied.take(), [expected]);
+        }
+        state.set_firmware_parts(ModelRc::default());
+        state.set_device_firmware("".into());
+        i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+        assert!(
+            ElementHandle::find_by_element_type_name(&window, "FirmwarePanel")
+                .next()
+                .is_none()
+        );
+        assert!(
+            ElementHandle::find_by_accessible_label(&window, "Copy “Left”")
+                .next()
+                .is_none()
+        );
+    }
+
     /// The other device section pages share the arrangement and keep their aside text inside the column: the change
     /// that lets Sound mode's card grow must not let another page's aside run out of its column. Decorative shapes a
     /// card clips itself (the Comfort showcase's circle) are not text and are left out by their missing label.
@@ -451,6 +567,9 @@ mod tests {
             for page in pages {
                 let window =
                     shown_window(width, PROBE_HEIGHT * content_scale, content_scale, page, 0);
+                if page == Page::About {
+                    show_single_firmware(&window);
+                }
                 let aside = aside(&window);
                 let column = rectangle(&aside);
                 let section = rectangle(&one(&window, "SectionPage"));

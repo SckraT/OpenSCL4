@@ -138,8 +138,8 @@ msgstr "מעבר בין הטלפון למחשב."
 msgid "The case screen’s features and how the case is doing."
 msgstr "הפונקציות של מסך הקייס ומצב הקייס."
 
-msgid "Battery, firmware and serial numbers."
-msgstr "סוללה, קושחה ומספרים סידוריים."
+msgid "Battery, device status and firmware versions."
+msgstr "סוללה, מצב המכשיר וגרסאות הקושחה."
 
 msgid "All your familiar headphones in one place."
 msgstr "כל האוזניות המוכרות שלך במקום אחד."
@@ -604,11 +604,14 @@ msgstr "ב-Liberty 4 Pro, שינוי האיקוולייזר מכבה את השמ
 msgid "Choose the features available on your case screen. The case language is independent of the app language."
 msgstr "בחר את הפונקציות שזמינות במסך הקייס. שפת הקייס אינה תלויה בשפת האפליקציה."
 
-msgid "The device reports these itself and keeps them up to date."
-msgstr "המכשיר מדווח על הנתונים האלה בעצמו ושומר אותם מעודכנים."
+msgid "Firmware Version"
+msgstr "גרסת הקושחה"
 
-msgid "The serial number and firmware version help when you contact support."
-msgstr "המספר הסידורי וגרסת הקושחה עוזרים כשפונים לתמיכה."
+msgid "All firmware versions"
+msgstr "כל גרסאות הקושחה"
+
+msgid "When contacting support, include the device model and firmware versions."
+msgstr "בפנייה לתמיכה יש לציין את דגם המכשיר ואת גרסאות הקושחה."
 
 # Overview
 msgid "Presses and slides"

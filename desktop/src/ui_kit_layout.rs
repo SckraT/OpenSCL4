@@ -94,12 +94,10 @@ mod tests {
                         (inset - expected * scale).abs() <= TOLERANCE,
                         "image={with_image}, scale={scale}, inset={inset}"
                     );
-                    let description = text(
-                        &window,
-                        "The device reports these itself and keeps them up to date.",
-                    )
-                    .expect("full description");
-                    assert!(rectangle(&description).3 <= bounds.3 - 20. * scale + TOLERANCE);
+                    let name = ElementHandle::find_by_accessible_label(&window, "Liberty 4 Pro")
+                        .find(|name| rectangle(name).0 >= bounds.0 && rectangle(name).1 >= bounds.1)
+                        .expect("full model name in the header");
+                    assert!(rectangle(&name).3 <= bounds.3 - 20. * scale + TOLERANCE);
                     assert!(
                         header
                             .query_descendants()
@@ -107,6 +105,85 @@ mod tests {
                             .find_first()
                             .is_none()
                     );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn about_header_wraps_current_batteries_and_skips_missing_readings() {
+        use crate::model::device_art::{DeviceArt, EarbudsColor};
+        platform();
+        let window = AppWindow::new().unwrap();
+        let state = window.global::<AppState>();
+        state.set_page(Page::About);
+        state.set_connection(Connection::Connected);
+        state.set_device_name("Liberty 4 Pro".into());
+        state.set_device_code("A3954".into());
+        state.set_device_art(crate::art::image(
+            DeviceArt::LibertyStem,
+            EarbudsColor::Black,
+        ));
+        window.show().unwrap();
+        for (locale, dark) in [("en", false), ("ru", true)] {
+            slint::select_bundled_translation(locale).unwrap();
+            window.global::<Theme>().set_dark(dark);
+            for scale in [1., 1.1, 1.25] {
+                window.global::<Theme>().set_content_scale(scale);
+                for (width, height) in [(1512., 820.), (1097., 700.), (800., 600.), (1280., 820.)] {
+                    window.window().set_size(LogicalSize::new(width, height));
+                    for readings in [
+                        &[(0, 85), (1, 90), (2, 100)][..],
+                        &[(0, 65), (1, -1)],
+                        &[(3, 42)],
+                        &[],
+                    ] {
+                        let batteries = readings
+                            .iter()
+                            .map(|&(label, percent)| crate::Battery {
+                                label,
+                                value: if percent < 0 {
+                                    "—".into()
+                                } else {
+                                    format!("{percent}%").into()
+                                },
+                                progress: percent as f32 / 100.,
+                                known: percent >= 0,
+                            })
+                            .collect::<Vec<_>>();
+                        state.set_batteries(ModelRc::new(VecModel::from(batteries)));
+                        i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+                        let header =
+                            ElementHandle::find_by_element_type_name(&window, "SectionHeader")
+                                .next()
+                                .unwrap();
+                        let bounds = rectangle(&header);
+                        let tiles = header
+                            .query_descendants()
+                            .match_inherits("BatteryTile")
+                            .find_all();
+                        let known: Vec<_> =
+                            readings.iter().filter(|(_, value)| *value >= 0).collect();
+                        assert_eq!(
+                            tiles.len(),
+                            known.len(),
+                            "{locale} at {width} scale {scale}"
+                        );
+                        for (tile, (_, percent)) in tiles.iter().zip(known) {
+                            let rect = rectangle(tile);
+                            assert!(
+                                rect.0 >= bounds.0
+                                    && rect.1 >= bounds.1
+                                    && rect.2 <= bounds.2
+                                    && rect.3 <= bounds.3
+                            );
+                            assert!(
+                                tile.accessible_label()
+                                    .unwrap()
+                                    .ends_with(&format!("{percent}%"))
+                            );
+                        }
+                    }
                 }
             }
         }

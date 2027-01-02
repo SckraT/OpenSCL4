@@ -138,8 +138,8 @@ msgstr "スマートフォンとコンピューターを切り替えます。"
 msgid "The case screen’s features and how the case is doing."
 msgstr "ケース画面の機能とケースの状態。"
 
-msgid "Battery, firmware and serial numbers."
-msgstr "バッテリー、ファームウェア、シリアル番号。"
+msgid "Battery, device status and firmware versions."
+msgstr "バッテリー、デバイスの状態、ファームウェアのバージョン。"
 
 msgid "All your familiar headphones in one place."
 msgstr "おなじみのヘッドホンをひとつの場所に。"
@@ -604,11 +604,14 @@ msgstr "Liberty 4 Pro では、イコライザーを変更すると空間オー�
 msgid "Choose the features available on your case screen. The case language is independent of the app language."
 msgstr "ケース画面で使える機能を選びます。ケースの言語はアプリの言語とは別です。"
 
-msgid "The device reports these itself and keeps them up to date."
-msgstr "これらの情報はデバイスが自ら報告し、常に最新に保ちます。"
+msgid "Firmware Version"
+msgstr "ファームウェアのバージョン"
 
-msgid "The serial number and firmware version help when you contact support."
-msgstr "サポートに問い合わせる際は、シリアル番号とファームウェアのバージョンが役立ちます。"
+msgid "All firmware versions"
+msgstr "すべてのファームウェアのバージョン"
+
+msgid "When contacting support, include the device model and firmware versions."
+msgstr "サポートにお問い合わせの際は、デバイスの機種とファームウェアのバージョンをお知らせください。"
 
 # Overview
 msgid "Presses and slides"

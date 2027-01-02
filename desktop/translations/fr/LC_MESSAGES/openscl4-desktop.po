@@ -138,8 +138,8 @@ msgstr "Passez de votre téléphone à votre ordinateur."
 msgid "The case screen’s features and how the case is doing."
 msgstr "Les fonctions de l’écran du boîtier et son état."
 
-msgid "Battery, firmware and serial numbers."
-msgstr "Batterie, micrologiciel et numéros de série."
+msgid "Battery, device status and firmware versions."
+msgstr "Batterie, état de l’appareil et versions du micrologiciel."
 
 msgid "All your familiar headphones in one place."
 msgstr "Tous vos casques familiers au même endroit."
@@ -604,11 +604,14 @@ msgstr "Sur les Liberty 4 Pro, modifier l’égaliseur désactive l’audio spat
 msgid "Choose the features available on your case screen. The case language is independent of the app language."
 msgstr "Choisissez les fonctions disponibles sur l’écran du boîtier. La langue du boîtier est indépendante de celle de l’application."
 
-msgid "The device reports these itself and keeps them up to date."
-msgstr "L’appareil fournit ces informations lui-même et les tient à jour."
+msgid "Firmware Version"
+msgstr "Version du micrologiciel"
 
-msgid "The serial number and firmware version help when you contact support."
-msgstr "Le numéro de série et la version du micrologiciel aident quand vous contactez l’assistance."
+msgid "All firmware versions"
+msgstr "Toutes les versions du micrologiciel"
+
+msgid "When contacting support, include the device model and firmware versions."
+msgstr "Si vous contactez l’assistance, indiquez le modèle de l’appareil et les versions du micrologiciel."
 
 # Overview
 msgid "Presses and slides"

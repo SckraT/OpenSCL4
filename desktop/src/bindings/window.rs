@@ -100,8 +100,8 @@ use super::{
 };
 use crate::{
     AppState, AppWindow, Battery, BlockKind, Connection as ConnectionView, DeviceCard,
-    DeviceUnavailable, FailureKind, LayoutBlock, LocalizedText, OverviewBlockData, OverviewRow,
-    Page, QuickToggle, SettingsPanel,
+    DeviceUnavailable, FailureKind, FirmwarePart, FirmwareUnit, LayoutBlock, LocalizedText,
+    OverviewBlockData, OverviewRow, Page, QuickToggle, SettingsPanel,
     app::tray::{TrayBinding, TrayHandlers, TrayNoticeClock},
     config::Config,
     equalizer::Numbers,
@@ -723,7 +723,7 @@ impl AppDevices {
                 let firmware = if Some(entry.id) == self.active {
                     self.confirmed
                         .as_ref()
-                        .map(firmware_text)
+                        .map(|state| firmware_text(&firmware_parts(state)))
                         .unwrap_or_default()
                 } else {
                     String::new()
@@ -927,6 +927,7 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_device_name("".into());
     state.set_device_code("".into());
     state.set_device_firmware("".into());
+    state.set_firmware_parts(ModelRc::new(VecModel::default()));
     state.set_device_art(crate::art::image(
         crate::model::device_art::DeviceArt::Headphones,
         color,
@@ -1006,6 +1007,7 @@ fn clear_confirmed(window: &AppWindow) {
     state.set_device_name("".into());
     state.set_device_code("".into());
     state.set_device_firmware("".into());
+    state.set_firmware_parts(ModelRc::new(VecModel::default()));
     state.set_batteries(ModelRc::new(VecModel::default()));
     state.set_scale_position(-1);
     state.set_one_earbud(false);
@@ -1117,19 +1119,30 @@ fn battery_tiles(state: &DeviceState) -> Vec<Battery> {
         .collect()
 }
 
-/// The confirmed firmware versions in the card's order.
-pub(super) fn firmware_text(state: &DeviceState) -> String {
+/// The device card, Overview and About share this order, including repeated versions.
+fn firmware_parts(state: &DeviceState) -> Vec<FirmwarePart> {
     [
-        state.firmware_left,
-        state.firmware_right,
-        state.firmware_case,
-        state.firmware_device,
+        (FirmwareUnit::Left, state.firmware_left),
+        (FirmwareUnit::Right, state.firmware_right),
+        (FirmwareUnit::Case, state.firmware_case),
+        (FirmwareUnit::Device, state.firmware_device),
     ]
     .into_iter()
-    .flatten()
-    .map(|version| version.to_string())
-    .collect::<Vec<_>>()
-    .join(" / ")
+    .filter_map(|(unit, version)| {
+        Some(FirmwarePart {
+            unit,
+            value: version?.to_string().into(),
+        })
+    })
+    .collect()
+}
+
+fn firmware_text(parts: &[FirmwarePart]) -> String {
+    parts
+        .iter()
+        .map(|part| part.value.as_str())
+        .collect::<Vec<_>>()
+        .join(" / ")
 }
 
 /// The driver's `DeviceModel` for the window's name, code and art helpers.
@@ -1218,7 +1231,9 @@ fn publish_confirmed(window: &AppWindow, confirmed: &DeviceState, color: Earbuds
     state.set_device_code(crate::view::model_code(model).into());
     state.set_device_art(crate::view::art_image(model, color));
     state.set_device_is_speaker(crate::view::is_speaker(model));
-    state.set_device_firmware(firmware_text(confirmed).into());
+    let firmware = firmware_parts(confirmed);
+    state.set_device_firmware(firmware_text(&firmware).into());
+    state.set_firmware_parts(ModelRc::new(VecModel::from(firmware)));
     state.set_batteries(ModelRc::new(VecModel::from(battery_tiles(confirmed))));
     publish_mode_labels(&state, &localized);
     state.set_scale_position(confirmed_scale_position(confirmed));
@@ -2024,6 +2039,7 @@ mod tests {
             let app = window.global::<AppState>();
             assert_eq!("", app.get_device_name().as_str());
             assert_eq!("", app.get_device_firmware().as_str());
+            assert_eq!(0, app.get_firmware_parts().row_count());
             assert_eq!(0, app.get_batteries().row_count());
             assert_eq!(-1, app.get_scale_position());
             assert_eq!(ConnectionView::Connecting, app.get_connection());
@@ -2064,7 +2080,10 @@ mod tests {
             let app = window.global::<AppState>();
             assert_eq!("Liberty 4 Pro", app.get_device_name().as_str());
             assert_eq!("A3954", app.get_device_code().as_str());
-            assert_eq!(firmware_text(&state), app.get_device_firmware().to_string());
+            assert_eq!(
+                firmware_text(&firmware_parts(&state)),
+                app.get_device_firmware().to_string()
+            );
             assert_eq!(3, app.get_batteries().row_count());
             assert_eq!(confirmed_scale_position(&state), app.get_scale_position());
             // The confirmed snapshot names the scale in the window's own words, not with an empty label.
@@ -3527,8 +3546,8 @@ mod tests {
         );
         actions.invoke_navigate(Page::About);
         assert_eq!(
-            Some("Firmware Version".to_owned()),
-            published_label(&window, "firmwareVersion")
+            Some("True Wireless (TWS) Status".to_owned()),
+            published_label(&window, "twsStatus")
         );
 
         // The handler the App language Select calls selects the bundled translation at once, publishes the page's
@@ -3570,8 +3589,8 @@ mod tests {
         );
         actions.invoke_navigate(Page::About);
         assert_eq!(
-            Some("Версия прошивки".to_owned()),
-            published_label(&window, "firmwareVersion"),
+            Some("Состояние соединения TWS".to_owned()),
+            published_label(&window, "twsStatus"),
             "the rows the device pages materialized are filled again in Russian"
         );
         assert_eq!(
@@ -3595,8 +3614,8 @@ mod tests {
         );
         actions.invoke_navigate(Page::About);
         assert_eq!(
-            Some("Firmware Version".to_owned()),
-            published_label(&window, "firmwareVersion")
+            Some("True Wireless (TWS) Status".to_owned()),
+            published_label(&window, "twsStatus")
         );
         assert_eq!(
             Some("en".to_owned()),
@@ -4176,14 +4195,21 @@ mod tests {
             "the About page no longer carries the diagnostics panel: the page is its only place (#320)"
         );
         let info = panels.row_data(0).expect("the identity panel");
-        let firmware = info
-            .rows
-            .iter()
-            .find(|row| row.id == "firmwareVersion")
-            .expect("the firmware row");
-        assert!(
-            !firmware.text.is_empty(),
-            "the confirmed firmware is published"
+        let firmware = window.global::<AppState>().get_firmware_parts();
+        assert_eq!(
+            firmware
+                .iter()
+                .map(|part| (part.unit, part.value.to_string()))
+                .collect::<Vec<_>>(),
+            [
+                (FirmwareUnit::Left, "04.29".to_owned()),
+                (FirmwareUnit::Right, "04.29".to_owned()),
+                (FirmwareUnit::Case, "01.58".to_owned()),
+            ]
+        );
+        assert_eq!(
+            window.global::<AppState>().get_device_firmware(),
+            "04.29 / 04.29 / 01.58"
         );
         // The confirmed A3954 state reports its per-earbud charging flags, the TWS
         // status and the hosting side, and every one is a translated information row
@@ -14266,7 +14292,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     .find(|(known, _)| known == id)
                     .map(|(_, text)| text.as_str())
             };
-            let firmware = find("firmwareVersion").expect("the confirmed firmware row");
+            let firmware = firmware_parts(&state);
             assert!(
                 !firmware.is_empty(),
                 "{code} publishes its confirmed firmware"
