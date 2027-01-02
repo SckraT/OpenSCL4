@@ -532,11 +532,21 @@ Slint unit, exports `Theme` and `PaletteChoice`, and uses the same 15 translatio
 
 ### Navigation
 
-`openscl4.exe` starts `AppWindow` without arguments. The sidebar follows `sound_section` and `device_section` in
-`desktop/src/view.rs` (#358). For the Liberty 4 Pro, **SOUND** contains Sound mode, Equalizer, Sound and effects
+`openscl4.exe` starts `AppWindow` without arguments. For the Liberty 4 Pro, **SOUND** contains Sound mode, Equalizer, Sound and effects
 and Quick presets. **DEVICE** contains Controls, Comfort, Power and prompts, Connections, Case and About the device.
 The Overview's **All presets** shortcut opens the same Quick presets page as the sidebar.
 The sidebar's **Diagnostics** entry and the **Open diagnostics** row in Settings open the same diagnostics page.
+
+`sound_section` and `device_section` in `desktop/src/view.rs` list the destinations available on the current device.
+The sidebar lists the distinct pages that own those destinations. `AppState.page` selects one menu item and
+`AppState.page-target` identifies the requested block. A change of target reveals its heading in the window's
+`ScrollArea`. Refreshing the same target or resizing the window preserves the scroll position. A disabled setting
+with a reason keeps its destination. On a device switch an old section gives way to Overview.
+
+Both pairs still use separate pages. When a combined page ships, its first identifier owns the menu item.
+`sound-modes` and `effects` then address two blocks of `sound-modes` (#682), and `comfort` and `power` address
+two blocks of `comfort` (#683). A pair with one available block opens that block. With neither present, the
+item is hidden. Overview shortcuts, saved block order and quick preset fields keep their original identifiers.
 
 ## 8. What this kit does not include
 

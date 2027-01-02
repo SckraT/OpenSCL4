@@ -431,6 +431,50 @@ mod tests {
         }
     }
 
+    #[test]
+    fn overview_shortcuts_dispatch_their_original_section_targets_in_saved_order() {
+        use crate::{
+            Actions, AppState, AppWindow, BlockKind, Connection, OverviewBlockData, OverviewRow,
+            Page,
+        };
+        use i_slint_backend_testing::ElementHandle;
+
+        crate::test_window::hold_window();
+        i_slint_backend_testing::init_no_event_loop();
+        let window = AppWindow::new().unwrap();
+        let state = window.global::<AppState>();
+        state.set_connection(Connection::Connected);
+        state.set_page(Page::Overview);
+        let blocks = [
+            (BlockKind::Power, Page::Power),
+            (BlockKind::Spatial, Page::Effects),
+            (BlockKind::Comfort, Page::Comfort),
+        ]
+        .map(|(kind, page)| OverviewBlockData {
+            kind,
+            page,
+            wired: true,
+            ..Default::default()
+        });
+        state.set_overview_rows(ModelRc::new(VecModel::from(vec![OverviewRow {
+            shortcuts: true,
+            blocks: ModelRc::new(VecModel::from(Vec::from(blocks))),
+        }])));
+        let visits = Rc::new(RefCell::new(Vec::new()));
+        let seen = Rc::clone(&visits);
+        window
+            .global::<Actions>()
+            .on_navigate(move |page| seen.borrow_mut().push(page));
+        window.show().unwrap();
+        for card in ElementHandle::find_by_element_type_name(&window, "Shortcut") {
+            card.invoke_accessible_default_action();
+        }
+        assert_eq!(
+            *visits.borrow(),
+            [Page::Power, Page::Effects, Page::Comfort]
+        );
+    }
+
     /// The shortcut grid takes its column count from the page's width and the content scale. Six shortcuts on a
     /// 1100 px page are six columns at 100 % and five at 110 % and 125 %: the grid drops a column and the last
     /// cards move to a second row. The count is this grid's own, so a transition may leave a card up to one gap

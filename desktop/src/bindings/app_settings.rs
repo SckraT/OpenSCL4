@@ -248,11 +248,9 @@ impl SettingsBinding {
         self.publish(window);
     }
 
-    /// Publishes the navigation's device pages and the confirmed values the pages share; the SOUND section belongs
-    /// to [`super::sound_modes`], which owns the sound-mode page.
+    /// Publishes the confirmed values the pages share.
     pub(super) fn publish(&self, window: &AppWindow) {
         let state = window.global::<AppState>();
-        state.set_device_pages(ModelRc::new(VecModel::from(self.device_pages())));
         self.publish_control_sides(&state);
         state.set_case_battery(self.case_battery().into());
         state.set_has_ldac(self.ldac_available());
@@ -263,21 +261,6 @@ impl SettingsBinding {
     fn has_spatial(&self) -> bool {
         self.confirmed
             .is_some_and(|state| state.spatial_audio.is_some())
-    }
-
-    /// The device pages this backend fills, from the confirmed state and the shared catalog, in the shared
-    /// sidebar's DEVICE order. The overview's own shortcut rule reuses it to know which block pages this window
-    /// really fills.
-    ///
-    /// A page is offered while the confirmed state reports at least one setting of its group, so a model without
-    /// the setting gets no empty page and a model whose state gains it gets the page. The section rule and the order
-    /// are [`crate::view::device_section`], the one the release window publishes too (#358); the Sound mode,
-    /// Equalizer, Sound and effects and Quick presets pages belong to the SOUND section.
-    pub(super) fn device_pages(&self) -> Vec<Page> {
-        if self.confirmed.is_none() {
-            return Vec::new();
-        }
-        crate::view::device_section(&self.page_groups())
     }
 
     /// The groups whose pages this binding fills, in the shared order: the confirmed catalog's groups plus About,
@@ -306,7 +289,7 @@ impl SettingsBinding {
             .map_or_else(Vec::new, |(_, ids)| ids)
     }
 
-    /// Reuse the sidebar catalog, including its per-model setting availability.
+    /// Use the original shortcut destination even if its menu item is shared.
     pub(super) fn fill_shortcut(&self, card: &mut crate::OverviewBlockData) {
         let Some(confirmed) = &self.confirmed else {
             return;

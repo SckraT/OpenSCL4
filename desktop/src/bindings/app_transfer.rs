@@ -254,7 +254,7 @@ pub(super) fn export_text(profiles: &[TransferProfile]) -> String {
     profiles_json(profiles)
 }
 
-/// The editor's rows: every stored field of the preset, in the sidebar's page order, with what it would write.
+/// The editor keeps the shared group order and original targets even when a sidebar item covers two groups.
 ///
 /// A field's value is shown the way the card already names things: the shared catalog translates the setting, and the
 /// stored 1.x mode names are the ones the release window shows for the same field. A custom curve is drawn instead of
@@ -687,6 +687,34 @@ mod tests {
         assert_eq!("someFutureSetting", other[0].id.as_str());
         assert_eq!("someFutureSetting", other[0].label.as_str());
         assert_eq!("on", other[0].value.as_str());
+    }
+
+    #[test]
+    fn the_editor_keeps_each_original_section_and_its_stored_field() {
+        use crate::Page;
+        let preset = preset(vec![
+            field(SettingId::LowBatteryPrompt, PresetValue::Bool(true), true),
+            field(SettingId::WearingDetection, PresetValue::Bool(true), true),
+            field(SettingId::Ldac, PresetValue::Bool(false), true),
+            field(SettingId::ManualTransparency, PresetValue::I32(2), false),
+        ]);
+        let groups = editor_groups(&preset, &crate::PresetTarget::default(), None, "on", "off");
+        let fields: Vec<_> = groups
+            .iter()
+            .map(|group| {
+                assert_eq!(group.fields.row_count(), 1);
+                (group.page, group.fields.row_data(0).unwrap().id.to_string())
+            })
+            .collect();
+        assert_eq!(
+            fields,
+            [
+                (Page::SoundModes, "manualTransparency".to_owned()),
+                (Page::Effects, "ldac".to_owned()),
+                (Page::Comfort, "wearingDetection".to_owned()),
+                (Page::Power, "lowBatteryPrompt".to_owned()),
+            ]
+        );
     }
 
     #[test]

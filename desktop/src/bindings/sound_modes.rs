@@ -1422,23 +1422,6 @@ pub(super) fn publish_modes(window: &AppWindow, state: &ModesState) {
     app.set_airplane_index(-1);
 }
 
-/// Publishes the sidebar's SOUND pages for the confirmed state and the groups the settings pages fill.
-///
-/// `app_settings` publishes the device pages; the sound-mode page joins the list only while the confirmed state
-/// offers a mode this window can write, so a model without one keeps the list it had instead of gaining an empty
-/// page, and the Sound and effects page joins it only while that page's catalog rows exist.
-pub(super) fn publish_sound_pages(
-    window: &AppWindow,
-    confirmed: Option<&DeviceState>,
-    groups: &[SettingGroup],
-) {
-    let pages = sound_pages(confirmed, groups);
-    let app = window.global::<AppState>();
-    if let Some(model) = crate::models::updated(&app.get_sound_pages(), pages) {
-        app.set_sound_pages(model);
-    }
-}
-
 /// Publishes one snapshot's Sound modes page without a session, for the window wiring tests.
 #[cfg(test)]
 pub(super) fn publish_snapshot(window: &AppWindow, view: &SessionView) {
@@ -1454,7 +1437,11 @@ pub(super) fn publish_snapshot(window: &AppWindow, view: &SessionView) {
                 &openscl4_lib::client::catalog::Readout::default(),
             )
         });
-    publish_sound_pages(window, view.last_confirmed.as_ref(), &groups);
+    let targets = sound_pages(view.last_confirmed.as_ref(), &groups);
+    let pages = crate::view::SECTIONS.menu(&targets);
+    window
+        .global::<AppState>()
+        .set_sound_pages(ModelRc::new(slint::VecModel::from(pages)));
 }
 
 #[cfg(test)]
