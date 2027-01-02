@@ -141,8 +141,8 @@ msgstr "Wybierz funkcje ekranu etui i język menu."
 msgid "Show air pressure"
 msgstr "Pokaż ciśnienie atmosferyczne"
 
-msgid "Battery, firmware and serial numbers."
-msgstr "Bateria, oprogramowanie i numery seryjne."
+msgid "Battery, device status and firmware versions."
+msgstr "Bateria, stan urządzenia i wersje oprogramowania układowego."
 
 msgid "Saved headphones and speakers."
 msgstr "Zapisane słuchawki i głośniki."
@@ -607,11 +607,14 @@ msgstr "Windows odtwarza dźwięk bez LDAC. To ustawienie jest dla telefonu i in
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "W Liberty 4 Pro zmiana korektora wyłącza dźwięk przestrzenny. Możesz go tu włączyć ponownie."
 
-msgid "The device reports these itself and keeps them up to date."
-msgstr "Urządzenie samo podaje te dane i je aktualizuje."
+msgid "Firmware Version"
+msgstr "Wersja oprogramowania układowego"
 
-msgid "The serial number and firmware version help when you contact support."
-msgstr "Numer seryjny i wersja oprogramowania pomagają w kontakcie z pomocą techniczną."
+msgid "All firmware versions"
+msgstr "Wszystkie wersje oprogramowania układowego"
+
+msgid "When contacting support, include the device model and firmware versions."
+msgstr "Kontaktując się z pomocą techniczną, podaj model urządzenia i wersje oprogramowania układowego."
 
 # Overview
 msgid "Presses and slides"

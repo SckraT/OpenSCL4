@@ -141,8 +141,8 @@ msgstr "בחירת תכונות מסך המארז ושפת התפריט."
 msgid "Show air pressure"
 msgstr "הצגת לחץ האוויר"
 
-msgid "Battery, firmware and serial numbers."
-msgstr "סוללה, קושחה ומספרים סידוריים."
+msgid "Battery, device status and firmware versions."
+msgstr "סוללה, מצב המכשיר וגרסאות הקושחה."
 
 msgid "Saved headphones and speakers."
 msgstr "אוזניות ורמקולים שמורים."
@@ -607,11 +607,14 @@ msgstr "Windows מנגן צליל בלי LDAC. ההגדרה מיועדת לטל�
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "ב-Liberty 4 Pro, שינוי האיקוולייזר מכבה את השמע המרחבי. אפשר להפעיל אותו שוב כאן."
 
-msgid "The device reports these itself and keeps them up to date."
-msgstr "המכשיר מדווח על הנתונים האלה בעצמו ושומר אותם מעודכנים."
+msgid "Firmware Version"
+msgstr "גרסת הקושחה"
 
-msgid "The serial number and firmware version help when you contact support."
-msgstr "המספר הסידורי וגרסת הקושחה עוזרים כשפונים לתמיכה."
+msgid "All firmware versions"
+msgstr "כל גרסאות הקושחה"
+
+msgid "When contacting support, include the device model and firmware versions."
+msgstr "בפנייה לתמיכה יש לציין את דגם המכשיר ואת גרסאות הקושחה."
 
 # Overview
 msgid "Presses and slides"

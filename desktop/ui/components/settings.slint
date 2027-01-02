@@ -375,6 +375,7 @@ export global PanelText {
         if kind == PanelKind.presses { return @tr("Presses"); }
         if kind == PanelKind.cycle { return @tr("Switching modes"); }
         if kind == PanelKind.case-screen { return @tr("Case screen"); }
+        if kind == PanelKind.info { return @tr("Status"); }
         if kind == PanelKind.dual-devices { return @tr("Sources"); }
         return "";
     }
@@ -385,6 +386,7 @@ export global PanelText {
         if kind == PanelKind.presses { return Icons.hand; }
         if kind == PanelKind.cycle { return Icons.noise; }
         if kind == PanelKind.case-screen { return Icons.case; }
+        if kind == PanelKind.info { return AppState.device-is-speaker ? Icons.speaker : Icons.headphones; }
         return Icons.devices;
     }
 

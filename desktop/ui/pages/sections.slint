@@ -9,6 +9,8 @@ import { SectionHeader } from "../components/section_header.slint";
 import { SettingsPanelView, Segmented } from "../components/settings.slint";
 import { ModesPanel } from "../components/modes.slint";
 import { PageHeading } from "../shell.slint";
+import { BatteryTile } from "../components/battery_tile.slint";
+import { FirmwarePanel } from "about.slint";
 
 // The value is read with its label. Only the copy affordance participates in Tab navigation.
 component CaseReading inherits Stack {
@@ -226,6 +228,7 @@ component AsideColumn inherits Stack {
         title: @tr("Small details. More comfort.");
         text: AppState.device-is-speaker ? @tr("Let your speaker adapt to you.") : @tr("Let your earbuds adapt to you.");
     }
+    if root.page == Page.about && AppState.firmware-parts.length > 0: FirmwarePanel { }
     if root.note != "": Note { text: root.note; }
 }
 
@@ -334,8 +337,8 @@ export component SectionPage inherits VerticalLayout {
         if page == Page.power {
             return @tr("Auto power off works while the device plays no sound.");
         }
-        if page == Page.about {
-            return @tr("The serial number and firmware version help when you contact support.");
+        if page == Page.about && AppState.firmware-parts.length > 0 {
+            return @tr("When contacting support, include the device model and firmware versions.");
         }
         return "";
     }
@@ -377,7 +380,14 @@ export component SectionPage inherits VerticalLayout {
             art: AppState.device-art;
             eyebrow: "SOUNDCORE · " + AppState.device-code;
             title: AppState.device-name;
-            description: @tr("The device reports these itself and keeps them up to date.");
+            // The Overview keeps a dash for the absent side of a pair. This strip only shows readings.
+            if AppState.batteries.length > 0: Row {
+                gap: 0px;
+                for reading in AppState.batteries: HorizontalLayout {
+                    padding-left: reading.known ? Theme.space-2 : 0px;
+                    if reading.known: BatteryTile { battery: reading; }
+                }
+            }
         }
         if root.page == Page.case && (AppState.case-readings.battery.text != ""
             || AppState.case-readings.firmware.text != "" || AppState.case-readings.pressure.text != ""): CaseHeader { }

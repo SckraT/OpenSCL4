@@ -141,8 +141,8 @@ msgstr "কেসের স্ক্রিনের ফিচার ও মে�
 msgid "Show air pressure"
 msgstr "বায়ুচাপ দেখান"
 
-msgid "Battery, firmware and serial numbers."
-msgstr "ব্যাটারি, ফার্মওয়্যার এবং সিরিয়াল নম্বর।"
+msgid "Battery, device status and firmware versions."
+msgstr "ব্যাটারি, ডিভাইসের অবস্থা ও ফার্মওয়্যার সংস্করণ।"
 
 msgid "Saved headphones and speakers."
 msgstr "সংরক্ষিত হেডফোন ও স্পিকার।"
@@ -607,11 +607,14 @@ msgstr "Windows LDAC ছাড়াই সাউন্ড বাজায়।
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "Liberty 4 Pro-তে ইকুয়ালাইজার বদলালে স্পেশিয়াল অডিও বন্ধ হয়ে যায়। এখান থেকে আবার চালু করতে পারেন।"
 
-msgid "The device reports these itself and keeps them up to date."
-msgstr "ডিভাইস নিজেই এই তথ্য দেয় এবং হালনাগাদ রাখে।"
+msgid "Firmware Version"
+msgstr "ফার্মওয়্যার সংস্করণ"
 
-msgid "The serial number and firmware version help when you contact support."
-msgstr "সহায়তায় যোগাযোগের সময় সিরিয়াল নম্বর ও ফার্মওয়্যার সংস্করণ কাজে আসে।"
+msgid "All firmware versions"
+msgstr "সব ফার্মওয়্যার সংস্করণ"
+
+msgid "When contacting support, include the device model and firmware versions."
+msgstr "সহায়তার জন্য যোগাযোগ করার সময় ডিভাইসের মডেল ও ফার্মওয়্যার সংস্করণ উল্লেখ করুন।"
 
 # Overview
 msgid "Presses and slides"

@@ -141,8 +141,8 @@ msgstr "Choisissez les fonctions de l’écran du boîtier et la langue du menu.
 msgid "Show air pressure"
 msgstr "Afficher la pression atmosphérique"
 
-msgid "Battery, firmware and serial numbers."
-msgstr "Batterie, micrologiciel et numéros de série."
+msgid "Battery, device status and firmware versions."
+msgstr "Batterie, état de l’appareil et versions du micrologiciel."
 
 msgid "Saved headphones and speakers."
 msgstr "Casques, écouteurs et enceintes enregistrés."
@@ -607,11 +607,14 @@ msgstr "Windows diffuse le son sans LDAC. Ce réglage sert à votre téléphone 
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "Sur les Liberty 4 Pro, modifier l’égaliseur désactive l’audio spatial. Vous pouvez le réactiver ici."
 
-msgid "The device reports these itself and keeps them up to date."
-msgstr "L’appareil fournit ces informations lui-même et les tient à jour."
+msgid "Firmware Version"
+msgstr "Version du micrologiciel"
 
-msgid "The serial number and firmware version help when you contact support."
-msgstr "Le numéro de série et la version du micrologiciel aident quand vous contactez l’assistance."
+msgid "All firmware versions"
+msgstr "Toutes les versions du micrologiciel"
+
+msgid "When contacting support, include the device model and firmware versions."
+msgstr "Si vous contactez l’assistance, indiquez le modèle de l’appareil et les versions du micrologiciel."
 
 # Overview
 msgid "Presses and slides"

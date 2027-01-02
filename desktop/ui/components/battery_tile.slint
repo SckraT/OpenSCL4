@@ -1,0 +1,46 @@
+// Shared by the Overview device card and the About section header.
+import { Theme } from "../theme.slint";
+import { Battery } from "../types.slint";
+import { Stack, CaptionText } from "basics.slint";
+
+export component BatteryTile inherits Rectangle {
+    in property <Battery> battery;
+    width: 92px * Theme.content-scale;
+    height: 68px * Theme.content-scale;
+    pure function caption(label: int) -> string {
+        if label == 0 { return @tr("Left"); }
+        if label == 1 { return @tr("Right"); }
+        if label == 2 { return @tr("Case"); }
+        return @tr("Battery");
+    }
+    border-radius: Theme.radius-control;
+    background: Theme.surface.transparentize(32%);
+    accessible-role: text;
+    accessible-label: root.caption(battery.label) + ": " + battery.value;
+    Stack {
+        padding: Theme.space-2;
+        gap: 2px * Theme.content-scale;
+        CaptionText {
+            text: root.caption(root.battery.label);
+            color: Theme.on-sage;
+            opacity: 0.85;
+        }
+        Text {
+            text: root.battery.value;
+            color: Theme.on-sage;
+            font-size: Theme.font-metric;
+            font-weight: 600;
+        }
+        Rectangle {
+            height: 3px * Theme.content-scale;
+            border-radius: 2px * Theme.content-scale;
+            background: Theme.on-sage.transparentize(86%);
+            Rectangle {
+                x: 0px;
+                width: parent.width * root.battery.progress;
+                border-radius: 2px * Theme.content-scale;
+                background: Theme.on-sage;
+            }
+        }
+    }
+}

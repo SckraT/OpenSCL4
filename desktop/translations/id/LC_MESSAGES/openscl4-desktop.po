@@ -141,8 +141,8 @@ msgstr "Pilih fitur layar casing dan bahasa menu."
 msgid "Show air pressure"
 msgstr "Tampilkan tekanan udara"
 
-msgid "Battery, firmware and serial numbers."
-msgstr "Baterai, firmware, dan nomor seri."
+msgid "Battery, device status and firmware versions."
+msgstr "Baterai, status perangkat, dan versi firmware."
 
 msgid "Saved headphones and speakers."
 msgstr "Headphone dan speaker tersimpan."
@@ -607,11 +607,14 @@ msgstr "Windows memutar suara tanpa LDAC. Pengaturan ini untuk ponsel dan sumber
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "Pada Liberty 4 Pro, mengubah equalizer mematikan audio spasial. Kamu bisa menyalakannya lagi di sini."
 
-msgid "The device reports these itself and keeps them up to date."
-msgstr "Perangkat melaporkan data ini sendiri dan selalu memperbaruinya."
+msgid "Firmware Version"
+msgstr "Versi firmware"
 
-msgid "The serial number and firmware version help when you contact support."
-msgstr "Nomor seri dan versi firmware membantu saat kamu menghubungi dukungan."
+msgid "All firmware versions"
+msgstr "Semua versi firmware"
+
+msgid "When contacting support, include the device model and firmware versions."
+msgstr "Saat menghubungi dukungan, sertakan model perangkat dan versi firmware."
 
 # Overview
 msgid "Presses and slides"
