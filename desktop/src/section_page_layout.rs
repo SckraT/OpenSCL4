@@ -392,7 +392,13 @@ mod tests {
             let effects = row("Spatial control");
             let guide = row("How modes work");
             let codec = row("LDAC control");
-            assert!(mode.3 < effects.1 && guide.3 < codec.1 && codec.3 < row(windows).1);
+            let title = row("Codec");
+            assert!(
+                mode.3 < effects.1
+                    && guide.3 < title.1
+                    && title.3 < codec.1
+                    && codec.3 < row(windows).1
+            );
             if paired {
                 assert!(mode.2 < guide.0 && effects.2 < codec.0);
             } else {

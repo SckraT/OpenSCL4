@@ -174,15 +174,13 @@ component SectionTarget inherits Stack {
     in property <Page> target;
     callback reveal(length);
     private property <bool> selected: AppState.page-target == root.target;
-    init => { if root.selected { reveal-once.restart(); } }
-    changed selected => {
-        if root.selected { reveal-once.restart(); } else { reveal-once.stop(); }
-    }
-    reveal-once := Timer {
-        running: false;
+    private property <bool> revealed;
+    changed selected => { root.revealed = false; }
+    Timer {
+        running: root.selected && !root.revealed;
         interval: 1ms;
         triggered => {
-            self.stop();
+            root.revealed = true;
             if root.selected { root.reveal(root.absolute-position.y); }
         }
     }

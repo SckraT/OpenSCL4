@@ -100,6 +100,22 @@ impl<'a> Menu<'a> {
         tab
     }
 
+    fn assert_selected(&self, page: Page, title: &str) {
+        let tab = self.tab(page);
+        assert_eq!(tab.accessible_label().as_deref(), Some(title));
+        assert_eq!(tab.accessible_item_selected(), Some(true));
+        assert_eq!(
+            self.sidebar
+                .query_descendants()
+                .match_accessible_role(AccessibleRole::Tab)
+                .find_all()
+                .into_iter()
+                .filter(|item| item.accessible_item_selected() == Some(true))
+                .count(),
+            1
+        );
+    }
+
     fn assert_focus(&self, page: Page) {
         let tab = self.tab(page);
         // The small marker on the selected tab cannot substitute for the inset keyboard ring.
@@ -435,6 +451,25 @@ fn the_sidebar_follows_the_connected_device_and_the_active_section() {
     super::super::stop();
 }
 
+fn viewport(window: &AppWindow) -> ElementHandle {
+    ElementHandle::find_by_element_id(window, "AppWindow::scroll")
+        .next()
+        .expect("main page scroll area")
+}
+
+fn assert_in_view(window: &AppWindow, item: &ElementHandle) {
+    let scroll = viewport(window);
+    assert!(
+        item.absolute_position().y >= scroll.absolute_position().y
+            && bottom(item) <= bottom(&scroll),
+        "{:?} at {:?}, viewport {:?}..{}",
+        item.accessible_label(),
+        item.absolute_position(),
+        scroll.absolute_position(),
+        bottom(&scroll)
+    );
+}
+
 #[test]
 fn sound_menu_and_both_overview_destinations_reveal_their_own_controls() {
     with_a3954(|window| {
@@ -470,36 +505,33 @@ fn sound_menu_and_both_overview_destinations_reveal_their_own_controls() {
                     .expect("A3954 overview block");
                 assert!(block.wired);
                 assert_eq!(block.page, target);
+                mock_elapsed_time(Duration::from_millis(16));
                 actions.invoke_navigate(block.page);
-                // First materialize the new page, then process its one-shot reveal.
+                // A short mode panel can already leave the spatial switch in view. Keep the
+                // original heading handle to verify that the shortcut actually moved the page.
+                let first = (target == Page::Effects && width == 800.)
+                    .then(|| mode().expect("the mode heading starts in view"));
+                if let Some(heading) = &first {
+                    assert_in_view(window, heading);
+                }
                 mock_elapsed_time(Duration::from_millis(16));
                 mock_elapsed_time(Duration::from_millis(16));
                 assert_eq!(state.get_page_target(), target);
                 assert_eq!(state.get_page(), Page::SoundModes);
-                let tab = menu.tab(Page::SoundModes);
-                assert_eq!(tab.accessible_label().as_deref(), Some("Sound and effects"));
-                assert_eq!(tab.accessible_item_selected(), Some(true));
-                assert_eq!(
-                    menu.sidebar
-                        .query_descendants()
-                        .match_accessible_role(AccessibleRole::Tab)
-                        .find_all()
-                        .into_iter()
-                        .filter(|item| item.accessible_item_selected() == Some(true))
-                        .count(),
-                    1
-                );
+                menu.assert_selected(Page::SoundModes, "Sound and effects");
                 let item = if target == Page::Effects {
                     spatial()
                 } else {
                     mode()
                 }
                 .unwrap_or_else(|| panic!("missing visible {target:?} on {width}"));
-                assert!(
-                    item.absolute_position().y >= 0. && bottom(&item) <= height,
-                    "{target:?} at {:?}, {width} x {height}",
-                    item.absolute_position()
-                );
+                assert_in_view(window, &item);
+                if let Some(heading) = first {
+                    assert!(
+                        bottom(&heading) <= viewport(window).absolute_position().y,
+                        "the effects shortcut scrolls past the mode heading"
+                    );
+                }
             }
         }
         actions.invoke_navigate(Page::Effects);
@@ -509,6 +541,7 @@ fn sound_menu_and_both_overview_destinations_reveal_their_own_controls() {
             .invoke_accessible_default_action();
         mock_elapsed_time(Duration::from_millis(32));
         assert_eq!(state.get_page_target(), Page::SoundModes);
-        assert!(mode().is_some());
+        let mode = mode().expect("menu restores the mode control");
+        assert_in_view(window, &mode);
     });
 }
