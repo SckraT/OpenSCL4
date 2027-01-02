@@ -1,0 +1,61 @@
+// A section's optional identity and page-owned controls or readings share one surface.
+// The groups wrap in place so their focus and local state survive a width change.
+import { Theme } from "../theme.slint";
+import { GridRules } from "../layout_rules.slint";
+import { Row, Stack } from "basics.slint";
+
+export component SectionHeader inherits Rectangle {
+    in property <image> art;
+    in property <string> eyebrow;
+    in property <string> title;
+    in property <string> description;
+    border-radius: Theme.radius-panel;
+    background: Theme.sage;
+
+    FlexboxLayout {
+        padding: Theme.space-5;
+        spacing: Theme.space-4;
+        flex-wrap: wrap;
+        cross-axis-alignment: center;
+        if root.title != "": Row {
+            // Reserve room for a readable title before placing another group alongside it.
+            min-width: min(320px * Theme.content-scale, GridRules.content-width(root.width, Theme.space-5));
+            preferred-width: 320px * Theme.content-scale;
+            horizontal-stretch: 1;
+            cross-axis-alignment: center;
+            gap: Theme.space-4;
+            if root.art.width > 0: Image {
+                source: root.art;
+                width: 96px * Theme.content-scale;
+                height: self.width;
+                image-fit: contain;
+            }
+            Stack {
+                gap: Theme.space-1;
+                horizontal-stretch: 1;
+                if root.eyebrow != "": Text {
+                    text: root.eyebrow;
+                    color: Theme.on-sage;
+                    font-size: Theme.font-caption;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.title;
+                    color: Theme.on-sage;
+                    font-size: Theme.font-device;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                }
+                if root.description != "": Text {
+                    text: root.description;
+                    color: Theme.on-sage;
+                    opacity: 0.75;
+                    font-size: Theme.font-caption;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        @children
+    }
+}

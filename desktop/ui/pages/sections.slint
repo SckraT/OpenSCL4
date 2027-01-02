@@ -1,73 +1,21 @@
-// The device's section pages: the heading, the settings in panels, and on the side what helps to read them.
+// Device sections keep context above the settings and place actions and help on either side of the reading order.
 import { Theme } from "../theme.slint";
 import { GridRules } from "../layout_rules.slint";
 import { Icons } from "../icons.slint";
 import { AppState, Actions, ControlSide, Page, SystemPage } from "../types.slint";
-import { Icon, Button, ButtonKind, Panel, PanelHeading, Note } from "../components/basics.slint";
+import { Icon, Button, ButtonKind, Panel, PanelHeading, Note, Stack, Row } from "../components/basics.slint";
+import { SectionHeader } from "../components/section_header.slint";
 import { SettingsPanelView, Segmented } from "../components/settings.slint";
 import { ModesPanel } from "../components/modes.slint";
 import { PageHeading } from "../shell.slint";
 
-component MainColumn inherits VerticalLayout {
+component MainColumn inherits Stack {
     in property <Page> page;
-    spacing: 16px;
+    min-height: self.preferred-height;
+    gap: Theme.space-4;
     alignment: start;
     if root.page == Page.sound-modes: ModesPanel { }
-    if root.page == Page.controls && AppState.has-sides: HorizontalLayout {
-        alignment: start;
-        Segmented {
-            options: [@tr("Left earbud"), @tr("Right earbud")];
-            index: AppState.controls-side == ControlSide.left ? 0 : 1;
-            label: @tr("Earbud");
-            chosen(i) => { Actions.set-side(i == 0 ? ControlSide.left : ControlSide.right); }
-        }
-    }
     for panel in AppState.panels: SettingsPanelView { data: panel; }
-}
-
-// a card with the device's picture and a few words, as on the controls and about pages
-component DeviceCard inherits Rectangle {
-    in property <string> eyebrow;
-    in property <string> title;
-    in property <string> text;
-    border-radius: Theme.radius-panel;
-    background: Theme.sage;
-    min-height: 150px;
-    HorizontalLayout {
-        padding: 18px;
-        padding-left: 22px;
-        spacing: 18px;
-        Image {
-            source: AppState.device-art;
-            width: 112px;
-            image-fit: contain;
-        }
-        VerticalLayout {
-            alignment: center;
-            spacing: 6px;
-            Text {
-                text: root.eyebrow;
-                color: Theme.on-sage;
-                font-size: 10px;
-                font-weight: 600;
-                letter-spacing: 1.4px;
-            }
-            Text {
-                text: root.title;
-                color: Theme.on-sage;
-                font-size: 24px;
-                font-weight: 600;
-                wrap: word-wrap;
-            }
-            Text {
-                text: root.text;
-                color: Theme.on-sage;
-                opacity: 0.75;
-                font-size: Theme.font-caption;
-                wrap: word-wrap;
-            }
-        }
-    }
 }
 
 export component Showcase inherits Rectangle {
@@ -150,6 +98,7 @@ component SystemLink inherits HorizontalLayout {
             text: root.title;
             color: Theme.text;
             font-weight: 500;
+            wrap: word-wrap;
         }
         Text {
             text: root.text;
@@ -167,9 +116,29 @@ component SystemLink inherits HorizontalLayout {
     }
 }
 
-component AsideColumn inherits VerticalLayout {
+component SystemActions inherits Panel {
+    PanelHeading {
+        text: AppState.linux ? "Linux" : "Windows";
+        icon: Icons.monitor;
+    }
+    SystemLink {
+        title: AppState.linux ? "Bluetooth" : @tr("Bluetooth and devices");
+        text: @tr("Pairing and removing devices");
+        page: SystemPage.bluetooth;
+    }
+    SystemLink {
+        title: @tr("Sound");
+        text: @tr("Output device and volume");
+        page: SystemPage.sound;
+    }
+}
+
+component AsideColumn inherits Stack {
     in property <Page> page;
-    spacing: 16px;
+    in property <string> note;
+    in property <bool> spatial-warning;
+    min-height: self.preferred-height;
+    gap: Theme.space-4;
     alignment: start;
     if root.page == Page.sound-modes: Panel {
         Text {
@@ -205,118 +174,111 @@ component AsideColumn inherits VerticalLayout {
             }
         }
     }
-    // whether Linux plays LDAC depends on its audio setup, so only Windows gets the note
-    if root.page == Page.effects && AppState.has-ldac && !AppState.linux: Note {
-        text: @tr("Windows plays sound without LDAC. The setting is for your phone and other sources with LDAC.");
-    }
-    if root.page == Page.effects && AppState.has-spatial: Note {
-        text: @tr("On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here.");
-        warm: true;
-    }
-    if root.page == Page.controls: DeviceCard {
-        eyebrow: AppState.device-name;
-        title: !AppState.has-sides ? AppState.device-name : AppState.controls-side == ControlSide.left ? @tr("Left") : @tr("Right");
-        text: AppState.has-sides ? @tr("Actions for the chosen earbud.") : @tr("Actions of the buttons on the device.");
-    }
-    if root.page == Page.controls: Note {
-        text: AppState.linux ? @tr("The device carries out these actions itself. Media keys work as usual.")
-            : @tr("The device carries out these actions itself. Windows media keys work as usual.");
-    }
     if root.page == Page.comfort: Showcase {
         title: @tr("Small details. More comfort.");
         text: AppState.device-is-speaker ? @tr("Let your speaker adapt to you.") : @tr("Let your earbuds adapt to you.");
     }
-    if root.page == Page.comfort: Note {
-        text: @tr("These settings are stored in the device and work with any sound source.");
-    }
-    if root.page == Page.power: Note {
-        text: @tr("Auto power off works while the device plays no sound.");
-    }
-    // named as the system's settings name them
-    if root.page == Page.connections && AppState.system-settings-available: Panel {
-        PanelHeading {
-            text: AppState.linux ? "Linux" : "Windows";
-            icon: Icons.monitor;
-        }
-        SystemLink {
-            title: AppState.linux ? "Bluetooth" : @tr("Bluetooth and devices");
-            text: @tr("Pairing and removing devices");
-            page: SystemPage.bluetooth;
-        }
-        SystemLink {
-            title: @tr("Sound");
-            text: @tr("Output device and volume");
-            page: SystemPage.sound;
-        }
-    }
-    if root.page == Page.case: Rectangle {
-        height: 130px;
-        border-radius: 22px;
-        background: Theme.sage;
-        Rectangle {
-            width: 138px;
-            height: 77px;
-            border-radius: 23px;
-            background: #222b28;
-            border-width: 5px;
-            border-color: #b8c6b2;
-            HorizontalLayout {
-                alignment: center;
-                spacing: 13px;
-                Icon {
-                    source: Icons.battery;
-                    tint: #e7eedd;
-                    width: 27px;
-                    height: 27px;
-                    y: (parent.height - self.height) / 2;
-                }
-                Text {
-                    text: AppState.case-battery;
-                    color: #e7eedd;
-                    font-size: 20px;
-                    vertical-alignment: center;
-                }
-            }
-        }
-    }
-    if root.page == Page.case: Note {
-        text: @tr("Choose the features available on your case screen. The case language is independent of the app language.");
-    }
-    if root.page == Page.about: DeviceCard {
-        eyebrow: "SOUNDCORE · " + AppState.device-code;
-        title: AppState.device-name;
-        text: @tr("The device reports these itself and keeps them up to date.");
-    }
-    if root.page == Page.about: Note {
-        text: @tr("The serial number and firmware version help when you contact support.");
+    if root.note != "": Note { text: root.note; }
+    if root.spatial-warning: Note {
+        text: @tr("On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here.");
+        warm: true;
     }
 }
 
 export component SectionPage inherits VerticalLayout {
     in property <Page> page;
     in property <bool> wide;
-    spacing: 0px;
-    // The heading names the page and stays outside the scrolling settings. The page is content: it takes its natural
-    // height and the window's own ScrollArea owns the overflow, so an aside is never cut by a height some column
-    // happened to need.
-    PageHeading { page: root.page; }
-    // Keep the same controls when the aside moves below the main column: rebuilding either column
-    // on a resize would discard keyboard focus and the control's local input state.
-    // There are only two columns: change the axis without wrapping or recreating them. Each column's
-    // natural cross height comes from its own content, so a short grid-row estimate cannot clip an aside (#355).
-    FlexboxLayout {
-        flex-direction: root.wide ? row : column;
-        flex-wrap: no-wrap;
-        spacing: root.wide ? 20px : 16px;
-        alignment: start;
-        cross-axis-alignment: start;
-        MainColumn {
-            page: root.page;
-            width: root.wide ? GridRules.main-width(parent.width, parent.spacing, aside.width) : parent.width;
+
+    // Whether Linux plays LDAC depends on its audio setup, so only Windows gets the note.
+    pure function note-for(page: Page) -> string {
+        if page == Page.effects && AppState.has-ldac && !AppState.linux {
+            return @tr("Windows plays sound without LDAC. The setting is for your phone and other sources with LDAC.");
         }
-        aside := AsideColumn {
-            page: root.page;
-            width: root.wide ? GridRules.aside-width(parent.width, 280px, 420px, 0.36) : parent.width;
+        if page == Page.controls {
+            return AppState.linux ? @tr("The device carries out these actions itself. Media keys work as usual.")
+                : @tr("The device carries out these actions itself. Windows media keys work as usual.");
+        }
+        if page == Page.comfort {
+            return @tr("These settings are stored in the device and work with any sound source.");
+        }
+        if page == Page.power {
+            return @tr("Auto power off works while the device plays no sound.");
+        }
+        if page == Page.case {
+            return @tr("Choose the features available on your case screen. The case language is independent of the app language.");
+        }
+        if page == Page.about {
+            return @tr("The serial number and firmware version help when you contact support.");
+        }
+        return "";
+    }
+
+    // Actions precede the settings in keyboard order, explanations follow them. Both use the
+    // right column on wide pages. A missing group must not reserve a column or a gap.
+    private property <bool> has-actions: root.page == Page.connections && AppState.system-settings-available;
+    private property <string> note: root.note-for(root.page);
+    private property <bool> spatial-warning: root.page == Page.effects && AppState.has-spatial;
+    private property <bool> has-help: root.page == Page.sound-modes || root.note != "" || root.spatial-warning;
+    private property <bool> has-settings: root.page == Page.sound-modes || AppState.panels.length > 0;
+    private property <bool> two-columns: root.wide && root.has-settings && (root.has-actions || root.has-help);
+    private property <length> side-width: root.two-columns ? GridRules.aside-width(root.width, 280px, 420px, 0.36) : root.width;
+    spacing: 0px;
+    PageHeading { page: root.page; }
+    Stack {
+        gap: Theme.space-4;
+        if root.page == Page.controls: SectionHeader {
+            art: AppState.device-art;
+            eyebrow: AppState.has-sides ? AppState.device-name : "";
+            title: !AppState.has-sides ? AppState.device-name : AppState.controls-side == ControlSide.left ? @tr("Left") : @tr("Right");
+            description: AppState.has-sides ? @tr("Actions for the chosen earbud.") : @tr("Actions of the buttons on the device.");
+            if AppState.has-sides: Segmented {
+                options: [@tr("Left earbud"), @tr("Right earbud")];
+                index: AppState.controls-side == ControlSide.left ? 0 : 1;
+                label: @tr("Earbud");
+                chosen(i) => { Actions.set-side(i == 0 ? ControlSide.left : ControlSide.right); }
+            }
+        }
+        if root.page == Page.about: SectionHeader {
+            art: AppState.device-art;
+            eyebrow: "SOUNDCORE · " + AppState.device-code;
+            title: AppState.device-name;
+            description: @tr("The device reports these itself and keeps them up to date.");
+        }
+        if root.page == Page.case && AppState.case-battery != "": SectionHeader {
+            Row {
+                cross-axis-alignment: center;
+                Icon {
+                    source: Icons.battery;
+                    tint: Theme.on-sage;
+                    width: Theme.icon-large;
+                    height: Theme.icon-large;
+                }
+                Text {
+                    text: AppState.case-battery;
+                    color: Theme.on-sage;
+                    font-size: Theme.font-metric;
+                }
+            }
+        }
+        // Keep the controls alive through a resize. The window's ScrollArea owns the entire
+        // natural height, including a help column taller than the settings (#355).
+        FlexboxLayout {
+            flex-direction: !root.two-columns ? column : root.has-actions ? row-reverse : row;
+            flex-wrap: no-wrap;
+            spacing: root.two-columns ? Theme.space-5 : Theme.space-4;
+            alignment: start;
+            cross-axis-alignment: start;
+            if root.has-actions: SystemActions { width: root.side-width; }
+            if root.has-settings: MainColumn {
+                page: root.page;
+                width: root.two-columns ? GridRules.main-width(parent.width, parent.spacing, root.side-width) : parent.width;
+            }
+            if root.has-help: AsideColumn {
+                page: root.page;
+                note: root.note;
+                spatial-warning: root.spatial-warning;
+                width: root.side-width;
+            }
         }
     }
 }

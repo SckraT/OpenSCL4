@@ -1,7 +1,6 @@
 //! The device section pages' aside and the window's own scroll (#355).
 //!
-//! A device section page draws its settings and, beside them, an aside that explains the page: Sound mode's
-//! "Your strength is remembered" card, Comfort's showcase, the About device card. The page's height must be the
+//! A device section page can show a header, settings, system actions or help. The page's height must be the
 //! height its content needs — the aside card takes its height from its own text — and when the page is longer than
 //! the window the window's `ScrollArea` scrolls the whole page, aside included, to its last line.
 //!
@@ -24,7 +23,10 @@ mod tests {
     use i_slint_backend_testing::ElementHandle;
     use slint::{ComponentHandle, LogicalPosition, LogicalSize, ModelRc, VecModel};
 
-    use crate::{AppState, AppWindow, Connection, Page, RowKind, SettingRow, Theme};
+    use crate::{
+        Actions, AppState, AppWindow, Connection, Page, PanelKind, RowKind, SettingRow,
+        SettingsPanel, Theme,
+    };
 
     /// The probe window's height at 100 %: tall enough that the one-column arrangement's aside is on screen at every
     /// content scale, so the element tree carries its text.
@@ -88,6 +90,12 @@ mod tests {
             state.set_has_ldac(true);
             state.set_has_spatial(true);
             state.set_system_settings_available(true);
+            if page != Page::SoundModes {
+                state.set_panels(ModelRc::new(VecModel::from(vec![SettingsPanel {
+                    kind: PanelKind::Plain,
+                    rows: ModelRc::new(VecModel::from(vec![mode_row("Example setting")])),
+                }])));
+            }
             let rows: Vec<SettingRow> = (1..=mode_rows)
                 .map(|number| mode_row(&format!("Mode row {number}")))
                 .collect();
@@ -102,7 +110,7 @@ mod tests {
         window
     }
 
-    /// The page's aside column: a device section page draws exactly one.
+    /// The explanatory column on pages with help.
     fn aside(window: &AppWindow) -> ElementHandle {
         let asides: Vec<ElementHandle> =
             ElementHandle::find_by_element_type_name(window, "AsideColumn").collect();
@@ -113,6 +121,150 @@ mod tests {
             asides.len()
         );
         asides.into_iter().next().expect("the aside is in the tree")
+    }
+
+    #[test]
+    fn the_selected_side_stays_above_the_controls_at_every_width() {
+        platform();
+        let window = shown_window(800., PROBE_HEIGHT, 1.25, Page::Controls, 0);
+        window.global::<AppState>().set_has_sides(true);
+        window
+            .global::<Actions>()
+            .on_set_side(|_| panic!("resizing does not choose a side"));
+        window
+            .global::<Actions>()
+            .on_set_number(|_, _| panic!("resizing does not edit a setting"));
+        for width in [800., 1600., 800.] {
+            window
+                .window()
+                .set_size(LogicalSize::new(width, PROBE_HEIGHT));
+            i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+            let side = rectangle(&text(&window, "Left"));
+            let main = rectangle(&one(&window, "MainColumn"));
+            assert!(
+                side.3 <= main.1,
+                "at {width} px the side {side:?} precedes the controls {main:?}"
+            );
+        }
+    }
+
+    fn key(window: &AppWindow, text: &str) {
+        use slint::platform::WindowEvent;
+        window
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+        window
+            .window()
+            .dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(300));
+    }
+
+    #[test]
+    fn the_earbud_choice_wraps_in_place_and_tab_reaches_the_last_action() {
+        use crate::model::device_art::{DeviceArt, EarbudsColor};
+        use std::{cell::RefCell, rc::Rc};
+        platform();
+        let window = shown_window(800., 600., 1.25, Page::Controls, 0);
+        slint::select_bundled_translation("ru").expect("Russian");
+        window.global::<Theme>().set_dark(true);
+        let state = window.global::<AppState>();
+        state.set_has_sides(true);
+        state.set_device_art(crate::art::image(
+            DeviceArt::LibertyStem,
+            EarbudsColor::Black,
+        ));
+        let mut rows = vec![
+            mode_row(
+                "Длинное название настройки, которое должно перенестись под переключателем"
+            );
+            8
+        ];
+        rows.push(SettingRow {
+            id: "resetButtonsToDefault".into(),
+            kind: RowKind::Action,
+            label: "Сбросить настройки кнопок".into(),
+            enabled: true,
+            ..Default::default()
+        });
+        state.set_panels(ModelRc::new(VecModel::from(vec![SettingsPanel {
+            kind: PanelKind::Plain,
+            rows: ModelRc::new(VecModel::from(rows)),
+        }])));
+        let weak = window.as_weak();
+        window.global::<Actions>().on_set_side(move |side| {
+            weak.unwrap().global::<AppState>().set_controls_side(side);
+        });
+        let pressed = Rc::new(RefCell::new(Vec::new()));
+        let observed = pressed.clone();
+        window
+            .global::<Actions>()
+            .on_press(move |id| observed.borrow_mut().push(id));
+        i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+        let right_focused = || {
+            one(&window, "Segmented")
+                .query_descendants()
+                .match_accessible_role(i_slint_backend_testing::AccessibleRole::Button)
+                .match_predicate(|item| {
+                    item.accessible_label().as_deref() == Some("Правый наушник")
+                })
+                .find_first()
+                .expect("right earbud")
+                .query_descendants()
+                .match_type_name("Rectangle")
+                .find_first()
+                .is_some()
+        };
+        for _ in 0..32 {
+            if right_focused() {
+                break;
+            }
+            key(&window, "\t");
+        }
+        assert!(right_focused());
+        key(&window, " ");
+        let wrapped_at = |width: i32| {
+            window
+                .window()
+                .set_size(LogicalSize::new(width as f32, 600.));
+            i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+            assert!(right_focused(), "the same option keeps focus at {width}");
+            let header = one(&window, "SectionHeader");
+            let strip = rectangle(&header);
+            let group = rectangle(&one(&window, "Segmented"));
+            let side = rectangle(&text_in(&window, &header, "Правый"));
+            assert!(inside(group, strip), "{width}: {group:?} inside {strip:?}");
+            if group.1 < side.3 {
+                assert!(side.2 <= group.0, "{width}: {side:?} and {group:?}");
+            }
+            group.1 >= side.3
+        };
+        // Find the actual transition for the installed font, including both adjacent pixels.
+        let (mut narrow, mut wide) = (800, 1600);
+        assert!(wrapped_at(narrow));
+        assert!(!wrapped_at(wide));
+        while wide > narrow + 1 {
+            let middle = i32::midpoint(narrow, wide);
+            if wrapped_at(middle) {
+                narrow = middle;
+            } else {
+                wide = middle;
+            }
+        }
+        assert!(wrapped_at(narrow));
+        assert!(!wrapped_at(wide));
+        assert!(wrapped_at(800));
+        assert!(pressed.borrow().is_empty());
+        // Eight sliders follow the last side option, then Reset.
+        for _ in 0..9 {
+            key(&window, "\t");
+        }
+        let reset = rectangle(&text(&window, "Сбросить"));
+        let viewport = ElementHandle::find_by_element_id(&window, "AppWindow::scroll")
+            .next()
+            .expect("page viewport");
+        assert!(inside(reset, rectangle(&viewport)));
+        key(&window, "\n");
+        assert_eq!(&*pressed.borrow(), &["resetButtonsToDefault"]);
     }
 
     /// The element the window draws with this accessible label: a Text item publishes its own words.
@@ -278,7 +430,6 @@ mod tests {
             Page::Controls,
             Page::Comfort,
             Page::Power,
-            Page::Connections,
             Page::Case,
             Page::About,
         ];
@@ -307,6 +458,58 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    fn one(window: &AppWindow, name: &str) -> ElementHandle {
+        let mut elements = ElementHandle::find_by_element_type_name(window, name);
+        let element = elements.next().unwrap_or_else(|| panic!("missing {name}"));
+        assert!(elements.next().is_none(), "duplicated {name}");
+        element
+    }
+
+    #[test]
+    fn system_links_precede_settings_in_one_column_and_leave_no_gap_when_absent() {
+        platform();
+        let window = shown_window(800., PROBE_HEIGHT, 1., Page::Connections, 0);
+        for width in [800., 1600., 800.] {
+            window
+                .window()
+                .set_size(LogicalSize::new(width, PROBE_HEIGHT));
+            i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+            let actions = one(&window, "SystemActions");
+            let links = rectangle(&actions);
+            let settings = rectangle(&one(&window, "MainColumn"));
+            if width == 800. {
+                assert!(
+                    links.3 < settings.1,
+                    "links above the list: {links:?}, {settings:?}"
+                );
+            } else {
+                assert!(
+                    links.0 > settings.2,
+                    "links on the right: {links:?}, {settings:?}"
+                );
+            }
+            for (label, left, top, right, bottom) in subtree(&actions) {
+                if label.is_some_and(|s| !s.is_empty()) {
+                    assert!(inside((left, top, right, bottom), links));
+                }
+            }
+        }
+        window
+            .global::<AppState>()
+            .set_system_settings_available(false);
+        for width in [800., 1600.] {
+            window
+                .window()
+                .set_size(LogicalSize::new(width, PROBE_HEIGHT));
+            i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+            let heading = rectangle(&one(&window, "PageHeading"));
+            let settings = rectangle(&one(&window, "MainColumn"));
+            assert!((settings.1 - heading.3).abs() <= TOLERANCE);
+            assert!((settings.2 - heading.2).abs() <= TOLERANCE);
+            assert!((settings.0 - heading.0).abs() <= TOLERANCE);
         }
     }
 

@@ -47,6 +47,63 @@ mod tests {
         )
     }
 
+    #[test]
+    fn the_section_header_gives_space_only_to_present_groups() {
+        use crate::model::device_art::{DeviceArt, EarbudsColor};
+        platform();
+        let window = AppWindow::new().expect("window");
+        slint::select_bundled_translation("en").expect("English");
+        let state = window.global::<AppState>();
+        state.set_page(Page::About);
+        state.set_connection(Connection::Connected);
+        state.set_device_name("Liberty 4 Pro".into());
+        state.set_device_code("A3954".into());
+        window.show().expect("visible");
+        for scale in [1.0, 1.1, 1.25] {
+            window.global::<Theme>().set_content_scale(scale);
+            for width in [800., 1280.] {
+                window.window().set_size(LogicalSize::new(width, 820.));
+                for with_image in [true, false] {
+                    state.set_device_art(if with_image {
+                        crate::art::image(DeviceArt::LibertyStem, EarbudsColor::Black)
+                    } else {
+                        slint::Image::default()
+                    });
+                    i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+                    let header = ElementHandle::find_by_element_type_name(&window, "SectionHeader")
+                        .next()
+                        .expect("identity above the info rows");
+                    let bounds = rectangle(&header);
+                    let images = header
+                        .query_descendants()
+                        .match_type_name("Image")
+                        .find_all();
+                    assert_eq!(images.len(), usize::from(with_image));
+                    let label = text(&window, "SOUNDCORE · A3954").expect("model code");
+                    let inset = label.absolute_position().x - bounds.0;
+                    let expected = if with_image { 20. + 96. + 16. } else { 20. };
+                    assert!(
+                        (inset - expected * scale).abs() <= TOLERANCE,
+                        "image={with_image}, scale={scale}, inset={inset}"
+                    );
+                    let description = text(
+                        &window,
+                        "The device reports these itself and keeps them up to date.",
+                    )
+                    .expect("full description");
+                    assert!(rectangle(&description).3 <= bounds.3 - 20. * scale + TOLERANCE);
+                    assert!(
+                        header
+                            .query_descendants()
+                            .match_accessible_role(AccessibleRole::Button)
+                            .find_first()
+                            .is_none()
+                    );
+                }
+            }
+        }
+    }
+
     /// The shown release window with a toast that names a preset, at the given width and content scale.
     fn toast_window(width: f32, scale: f32, name: &str) -> AppWindow {
         let window = AppWindow::new().expect("the release window opens in tests");
