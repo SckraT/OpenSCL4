@@ -496,6 +496,9 @@ msgstr "Die ursprüngliche Belegung der Tasten wiederherstellen"
 msgid "dB"
 msgstr "dB"
 
+msgid "Copy “{}”"
+msgstr "„{}“ kopieren"
+
 msgid "Copy"
 msgstr "Kopieren"
 

@@ -496,6 +496,9 @@ msgstr "বোতামের কারখানার কাজ ফিরিয
 msgid "dB"
 msgstr "dB"
 
+msgid "Copy “{}”"
+msgstr "“{}” কপি করুন"
+
 msgid "Copy"
 msgstr "কপি করুন"
 

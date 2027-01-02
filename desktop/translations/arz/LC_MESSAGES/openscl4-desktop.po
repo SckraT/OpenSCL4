@@ -496,6 +496,9 @@ msgstr "رجّع وظايف الزراير زي ما كانت من المصنع"
 msgid "dB"
 msgstr "dB"
 
+msgid "Copy “{}”"
+msgstr "نسخ «{}»"
+
 msgid "Copy"
 msgstr "انسخ"
 

@@ -496,6 +496,9 @@ msgstr "Przywróć fabryczne działanie przycisków"
 msgid "dB"
 msgstr "dB"
 
+msgid "Copy “{}”"
+msgstr "Kopiuj „{}”"
+
 msgid "Copy"
 msgstr "Kopiuj"
 

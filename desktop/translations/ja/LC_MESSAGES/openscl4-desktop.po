@@ -496,6 +496,9 @@ msgstr "ボタンの動作を工場出荷時に戻します"
 msgid "dB"
 msgstr "dB"
 
+msgid "Copy “{}”"
+msgstr "「{}」をコピー"
+
 msgid "Copy"
 msgstr "コピー"
 

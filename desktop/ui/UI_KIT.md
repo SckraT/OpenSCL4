@@ -92,6 +92,7 @@ Rules:
 | ------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `Button`      | one action, pointer and keyboard; `quiet` switches the foreground to `Theme.muted`       | `text`, `icon`, `has-icon`, `kind`: `normal`, `primary`, `soft`, `ghost`, `danger`; `enabled`, `quiet`, `text-weight`; `clicked` |
 | `IconButton`  | icon-only action                                                                         | `icon`, `label`, `tint`; `clicked`                                                                                               |
+| `CopyValue`   | named copy action for a confirmed reading                                                | `name`, `value`, `tint`                                                                                                          |
 | `TextLink`    | inline navigation action                                                                 | `text`, `chevron`; `clicked`                                                                                                     |
 | `Chip`        | compact selection or immediate action                                                    | `text`, `selected`, `icon`, `has-icon`, `enabled`, `on-card`; `clicked`                                                          |
 | `Toggle`      | one boolean setting                                                                      | `checked`, `enabled`, `label`, `viewport-height`; `toggled(bool)`                                                                |
@@ -350,6 +351,8 @@ Visible states:
   pointer and default-action controls. The tray panel's mode tiles and preset buttons take focus and Enter/Space
   like `ModeTile`; its connection and footer actions use `Button`. The dialog Close button also takes keyboard
   focus. A disabled entry leaves the Tab chain.
+- `CopyValue` uses an `IconButton` with a reading-specific accessible name and a keyboard ring. Tab reaches it.
+  Enter, Space and the default action copy only the value. Omit the button for a missing reading.
 - `SectionHeader` groups existing content. Decorative art has no action or separate announcement.
   The controls inside keep their own names, checked states and focus rings. Tab visits the side choice
   before the settings and the reset action. Resizing preserves the focused instance and the current choice.

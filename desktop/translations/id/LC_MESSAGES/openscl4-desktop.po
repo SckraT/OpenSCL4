@@ -496,6 +496,9 @@ msgstr "Kembalikan fungsi bawaan tombol"
 msgid "dB"
 msgstr "dB"
 
+msgid "Copy “{}”"
+msgstr "Salin “{}”"
+
 msgid "Copy"
 msgstr "Salin"
 

@@ -496,6 +496,9 @@ msgstr "Rétablir l’action d’origine des boutons"
 msgid "dB"
 msgstr "dB"
 
+msgid "Copy “{}”"
+msgstr "Copier « {} »"
+
 msgid "Copy"
 msgstr "Copier"
 

@@ -496,6 +496,9 @@ msgstr "Вернуть действия, заданные производите
 msgid "dB"
 msgstr "дБ"
 
+msgid "Copy “{}”"
+msgstr "Скопировать «{}»"
+
 msgid "Copy"
 msgstr "Копировать"
 

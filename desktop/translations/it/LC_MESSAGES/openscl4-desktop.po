@@ -496,6 +496,9 @@ msgstr "Ripristina le funzioni originali dei pulsanti"
 msgid "dB"
 msgstr "dB"
 
+msgid "Copy “{}”"
+msgstr "Copia «{}»"
+
 msgid "Copy"
 msgstr "Copia"
 

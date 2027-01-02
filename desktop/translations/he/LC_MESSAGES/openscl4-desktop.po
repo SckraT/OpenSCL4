@@ -496,6 +496,9 @@ msgstr "להחזיר את פעולות הכפתורים המקוריות"
 msgid "dB"
 msgstr "dB"
 
+msgid "Copy “{}”"
+msgstr "העתקת „{}”"
+
 msgid "Copy"
 msgstr "העתק"
 

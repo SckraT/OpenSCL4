@@ -481,6 +481,49 @@ mod tests {
     }
 
     #[test]
+    fn copy_names_the_reading_and_only_copies_a_known_value() {
+        platform();
+        let window = shown_window(800., 600., 1.25, Page::About, 0);
+        let copied = std::rc::Rc::new(std::cell::Cell::new(None));
+        let target = copied.clone();
+        window
+            .global::<Actions>()
+            .on_copy(move |value| target.set(Some(value)));
+        for value in ["01.58", ""] {
+            let row = SettingRow {
+                kind: RowKind::Info,
+                id: "firmwareVersion".into(),
+                label: "Firmware version".into(),
+                text: value.into(),
+                ..Default::default()
+            };
+            window
+                .global::<AppState>()
+                .set_panels(ModelRc::new(VecModel::from(vec![SettingsPanel {
+                    kind: PanelKind::Info,
+                    rows: ModelRc::new(VecModel::from(vec![row])),
+                }])));
+            i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+            let row = one(&window, "SettingRowView");
+            let buttons = row
+                .query_descendants()
+                .match_accessible_role(i_slint_backend_testing::AccessibleRole::Button)
+                .find_all();
+            if value.is_empty() {
+                assert!(buttons.is_empty());
+            } else {
+                assert_eq!(buttons.len(), 1);
+                assert_eq!(
+                    buttons[0].accessible_label().as_deref(),
+                    Some("Copy “Firmware version”")
+                );
+                buttons[0].invoke_accessible_default_action();
+                assert_eq!(copied.take().as_deref(), Some(value));
+            }
+        }
+    }
+
+    #[test]
     fn case_charge_is_a_single_named_reading_and_unknown_charge_takes_no_space() {
         platform();
         let window = shown_window(800., 600., 1.25, Page::Case, 0);
