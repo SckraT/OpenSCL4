@@ -157,8 +157,28 @@ mod tests {
         }
     }
 
-    /// The two-column arrangement the window has always drawn: at the default window width, 100 % and 110 % keep
-    /// their main column and aside. The fix for #341 must not take that away.
+    #[test]
+    fn sidebar_expansion_preserves_the_page_arrangement_at_each_content_scale() {
+        platform();
+        for (scale, threshold) in crate::page_width_layout::SIDEBAR_TRANSITIONS {
+            let threshold = f32::from(threshold);
+            for page in PAGES {
+                let width = threshold - 1.;
+                let window = shown_window(width, scale, page, page_state(page));
+                let current = arrangement(page, &window, width);
+                for next in [threshold, threshold + 1., width] {
+                    set_window_size(&window, next, PROBE_HEIGHT * scale);
+                    assert_eq!(
+                        current,
+                        arrangement(page, &window, next),
+                        "{page:?} at {next}, scale {scale}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The default window width provides room for the main column and aside at 100 % and 110 % (#341).
     #[test]
     fn the_pages_keep_their_two_columns_at_100_and_110_percent() {
         platform();

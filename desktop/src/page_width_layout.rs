@@ -1,5 +1,8 @@
 //! Regression tests for the actual release window's usable page width and responsive controls (#621).
 
+/// Content scale and first whole logical window width with labels (#672).
+pub(crate) const SIDEBAR_TRANSITIONS: [(f32, u16); 3] = [(1., 1184), (1.1, 1208), (1.25, 1243)];
+
 #[cfg(test)]
 mod tests {
     use std::{cell::RefCell, rc::Rc, time::Duration};
@@ -127,8 +130,10 @@ mod tests {
     fn calculated_geometry(window: &AppWindow, width: f32) -> Geometry {
         let rules = window.global::<PageWidthRules>();
         let menu = rules.invoke_sidebar_width(width);
-        let viewport = width - menu - 12.;
-        let margin = rules.invoke_page_padding(viewport);
+        let extra =
+            rules.invoke_extra_margin(width - menu, menu == rules.get_compact_sidebar_width());
+        let viewport = width - menu - 12. - 2. * extra;
+        let margin = rules.invoke_page_padding(viewport) + extra;
         let page = rules.invoke_page_width(viewport);
         Geometry {
             menu,
@@ -136,6 +141,53 @@ mod tests {
             right_margin: margin,
             page,
             columns: if rules.invoke_wide_page(page) { 2 } else { 1 },
+        }
+    }
+
+    #[test]
+    fn the_sidebar_uses_two_widths_and_switches_at_the_scaled_column_boundary() {
+        platform();
+        for (scale, threshold) in super::SIDEBAR_TRANSITIONS {
+            let window = new_window(scale, "ru");
+            let compact = resize(&window, 800., 1200.).menu;
+            let full = resize(&window, 1602., 1200.).menu;
+            assert!(compact <= 78. && full >= 236. * scale);
+            for width in [
+                1030,
+                1031,
+                1097,
+                1126,
+                threshold - 1,
+                threshold,
+                threshold + 1,
+                1487,
+                1512,
+            ] {
+                let expanded = width >= threshold;
+                let expected = if expanded { full } else { compact };
+                let actual = resize(&window, f32::from(width), 1200.);
+                assert_eq!(actual.menu, expected, "{scale} at {width}: {actual:?}");
+                let groups =
+                    ElementHandle::find_by_element_type_name(&window, "GroupLabel").count();
+                assert_eq!(groups, if expanded { 2 } else { 0 });
+                for kind in ["NavItem", "DeviceSwitch"] {
+                    let mut nodes =
+                        ElementHandle::find_by_element_type_name(&window, kind).peekable();
+                    assert!(nodes.peek().is_some(), "{kind}");
+                    for node in nodes {
+                        assert!(node.accessible_label().is_some_and(|s| !s.is_empty()));
+                        let label = node
+                            .query_descendants()
+                            .match_type_name("Text")
+                            .find_first();
+                        assert_eq!(
+                            expanded,
+                            label.is_some(),
+                            "{kind} at {width}, scale {scale}"
+                        );
+                    }
+                }
+            }
         }
     }
 
@@ -148,7 +200,8 @@ mod tests {
             let mut sizes = vec![last];
             let mut deltas = (0_f32, 0_f32);
             let mut samples = std::collections::BTreeSet::from([
-                800, 801, 880, 881, 1000, 1001, 1030, 1031, 1280, 1500, 2560,
+                800, 801, 880, 881, 1000, 1001, 1030, 1031, 1097, 1126, 1280, 1487, 1500, 1512,
+                1602, 2560,
             ]);
             let rules = window.global::<PageWidthRules>();
             let mut wide_section = rules.invoke_wide_section(last.page);
@@ -207,6 +260,34 @@ mod tests {
                 );
                 eprintln!("EN scale {scale} width {width}: {current:?}");
             }
+        }
+    }
+
+    #[test]
+    fn screenshot_widths_use_the_logical_window_size_at_125_percent_system_dpi() {
+        platform();
+        let window = new_window(1., "ru");
+        window
+            .window()
+            .dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.25 });
+        for (physical, menu) in [
+            (1097, 68.),
+            (1126, 68.),
+            (1487, 236.),
+            (1512, 236.),
+            (1602, 236.),
+        ] {
+            let size = LogicalSize::new(physical as f32 / 1.25, 820.);
+            window.window().set_size(size);
+            window
+                .window()
+                .dispatch_event(WindowEvent::Resized { size });
+            mock_elapsed_time(Duration::from_millis(16));
+            let actual = geometry(&window);
+            assert_eq!(
+                actual.menu, menu,
+                "{physical} physical px at 125 %: {actual:?}"
+            );
         }
     }
 
