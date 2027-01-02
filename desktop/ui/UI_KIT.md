@@ -389,6 +389,7 @@ Rules:
   Rows use its `visible-height` for `DialogItemFocus` or `CheckRow` so resizing reveals the focused row.
   The dialog keeps its controls while open, even when the window widens. Escape closes one layer at a time.
   On dismissal focus returns to the opener or to its wide equivalent, **Save profile** or **Open file**.
+  If the editor is unavailable or read-only, **Open file** receives focus for either tool in the wide layout.
 - In the sidebar, the device switch and the bottom actions stay in place. Only Overview and the device’s sections
   scroll, independently of the page. Long tab labels wrap and grow their own rows. The scrollbar uses the right
   padding when the list overflows. Keep the whole

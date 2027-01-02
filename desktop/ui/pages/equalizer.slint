@@ -702,7 +702,10 @@ component ImportBlock inherits VerticalLayout {
         alignment: start;
         ProfileAction {
             text: @tr("Open file");
-            tool: root.inline ? ProfileTool.transfer : ProfileTool.none;
+            // Read-only and single-earbud views have no Save button to take focus.
+            tool: !root.inline ? ProfileTool.none
+                : Tools.return-to == ProfileTool.profiles && (!AppState.eq-available || AppState.eq-read-only)
+                    ? ProfileTool.profiles : ProfileTool.transfer;
             kind: ButtonKind.soft;
             has-icon: true;
             icon: Icons.folder;

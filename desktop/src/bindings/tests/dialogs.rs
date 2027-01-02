@@ -347,6 +347,24 @@ fn compact_transfer_keeps_its_preview_selection_and_keyboard_return_path() {
 }
 
 #[test]
+fn read_only_profiles_return_to_an_available_action_after_widening() {
+    device_test(|window, _| {
+        window.global::<Actions>().invoke_navigate(Page::Equalizer);
+        let state = window.global::<AppState>();
+        state.set_eq_read_only(true);
+        settle();
+        click(&eq_button(window, "My profiles"));
+        check_frame(window, 1);
+        resize(window, 1602., 820.);
+        key(window, Key::Escape);
+        assert!(focus_ring(&eq_button(window, "Open file")).is_some());
+        state.set_eq_read_only(false);
+        settle();
+        assert!(focus_ring(&eq_button(window, "Open file")).is_some());
+    });
+}
+
+#[test]
 fn import_started_inline_returns_to_the_compact_opener_after_resize() {
     device_test(|window, seams| {
         let state = window.global::<AppState>();
