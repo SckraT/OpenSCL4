@@ -143,6 +143,17 @@ jobs:
             }
           }
           if ($failures) { throw "Windows UI Automation failed ($failures)" }
+      - name: Keep matrix evidence for independent review
+        if: always() && inputs.mode == 'all'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-690-matrix-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/desktop-proof/**/*.txt
+            ${{ runner.temp }}/desktop-proof/**/*.png
+            ${{ runner.temp }}/desktop-proof/**/*.csv
+          retention-days: 30
+          if-no-files-found: warn
       - name: Run standard Full and SettingsOnly with original guards
         if: always() && !cancelled() && steps.build.outcome == 'success' && (inputs.mode == 'standard' || inputs.mode == 'all')
         shell: pwsh

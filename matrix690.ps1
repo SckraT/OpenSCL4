@@ -352,7 +352,9 @@ function Test-Plan690Diagnostics {
     Set-Clipboard -Value $sentinel
     $null = Wait-ScrolledTree -Pattern ([regex]::Escape("Button name='$start'")) -MaxNotches 24 -TimeoutSeconds 15
     Require-Plan690 'the virtual probe run starts' (Invoke-Named (Name-Pattern $start))
-    $null = Wait-ScrolledTree -Pattern ([regex]::Escape($probes)) -MaxNotches 24 -TimeoutSeconds 35
+    # The subtitle mentions probes before capture finishes. Save ZIP is exclusive to Review.
+    $review = Wait-ScrolledTree -Pattern ([regex]::Escape("Button name='$saveZip'")) -MaxNotches 24 -TimeoutSeconds 45
+    Require-Plan690 'capture has completed and the review can be saved' ($review -match [regex]::Escape("Button name='$saveZip'"))
     Scroll-Top
     foreach ($size in @(@($wideClient,1062),@(1280,820),@(800,600))) {
         Set-Plan690Size $size[0] $size[1]
