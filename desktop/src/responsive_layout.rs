@@ -122,6 +122,19 @@ mod tests {
         move |state| match page {
             Page::Presets => state.set_preset_cards(two_presets()),
             Page::Equalizer => state.set_has_saved_profiles(true),
+            // A section without settings gives its help the full width.
+            Page::Comfort => {
+                state.set_panels(ModelRc::new(VecModel::from(vec![crate::SettingsPanel {
+                    kind: crate::PanelKind::Plain,
+                    rows: ModelRc::new(VecModel::from(vec![crate::SettingRow {
+                        id: "wearingDetection".into(),
+                        kind: crate::RowKind::Toggle,
+                        label: "Wearing detection".into(),
+                        enabled: true,
+                        ..Default::default()
+                    }])),
+                }])));
+            }
             _ => {}
         }
     }
