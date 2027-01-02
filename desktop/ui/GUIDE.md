@@ -108,9 +108,9 @@ For copyable readings use `CopyValue` with a localized name. In About, verify a 
 version and a left/right/case set with matching left and right versions. Copy each value and the
 combined sequence with the keyboard, then switch devices and check for stale readings.
 
-Put independent actions such as the Connections system links before `MainColumn` and
-explanations in `AsideColumn` after it. Use the same controls for both widths and
-change the layout direction. Check both sides of the wrap threshold and Tab to the
+On Connections, put the system links before `MainColumn` in one column and after it when
+they sit to its right. Keep the data fields mounted and restore the active link if it moves.
+Explanations follow the settings. Check both sides of the wrap threshold and Tab to the
 last action at 800×600. Then remove the optional group and check the remaining width.
 
 ## 4. Change layout, alignment, adaptivity or a token

@@ -1388,7 +1388,7 @@ fn panels_fingerprint(panels: &[SettingsPanel]) -> String {
         out.push_str(&format!("[{panel_kind:?}]", panel_kind = panel.kind));
         for row in panel.rows.iter() {
             out.push_str(&format!(
-                "|{id}:{kind:?}:{label}:{enabled}:{reason}:{checked}:{options}:{index}:{minimum}:{maximum}:{step}:{value}:{text}",
+                "|{id}:{kind:?}:{label}:{enabled}:{reason}:{checked}:{options}:{sources}:{index}:{minimum}:{maximum}:{step}:{value}:{text}",
                 id = row.id,
                 kind = row.kind,
                 label = row.label,
@@ -1401,6 +1401,7 @@ fn panels_fingerprint(panels: &[SettingsPanel]) -> String {
                     .map(|option| option.to_string())
                     .collect::<Vec<_>>()
                     .join(","),
+                sources = row.sources.iter().map(|source| format!("{}:{}", source.handle, source.label)).collect::<Vec<_>>().join(","),
                 index = row.index,
                 minimum = row.minimum,
                 maximum = row.maximum,
@@ -9723,16 +9724,17 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
 
-        let sources = setting_row(&window, Page::Connections, "dualConnectionsDevices")
+        let source_row = setting_row(&window, Page::Connections, "dualConnectionsDevices")
             .expect("the remembered sources row");
-        let before = sources.options.row_count();
+        let before = source_row.sources.row_count();
         if before > 0 {
-            window
-                .global::<Actions>()
-                .invoke_remove_item("dualConnectionsDevices".into(), 0);
+            window.global::<Actions>().invoke_remove_item(
+                "dualConnectionsDevices".into(),
+                source_row.sources.row_data(0).unwrap().handle,
+            );
             wait(&window, &events, "the confirmed source list", |window| {
                 setting_row(window, Page::Connections, "dualConnectionsDevices")
-                    .is_some_and(|row| row.options.row_count() < before)
+                    .is_some_and(|row| row.sources.row_count() < before)
             });
         } else {
             // A confirmed multipoint-off state has no list; the multipoint flag itself is still a typed write.
@@ -13456,15 +13458,16 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert_eq!(1, before.len());
         let cards = window.global::<AppState>().get_devices().row_count();
 
-        if let Some(sources) = setting_row(&window, Page::Connections, "dualConnectionsDevices")
-            && sources.options.row_count() > 0
+        if let Some(source_row) = setting_row(&window, Page::Connections, "dualConnectionsDevices")
+            && source_row.sources.row_count() > 0
         {
-            window
-                .global::<Actions>()
-                .invoke_remove_item("dualConnectionsDevices".into(), 0);
+            window.global::<Actions>().invoke_remove_item(
+                "dualConnectionsDevices".into(),
+                source_row.sources.row_data(0).unwrap().handle,
+            );
             wait(&window, &events, "the confirmed source list", |window| {
                 setting_row(window, Page::Connections, "dualConnectionsDevices")
-                    .is_some_and(|row| row.options.row_count() < sources.options.row_count())
+                    .is_some_and(|row| row.sources.row_count() < source_row.sources.row_count())
             });
         } else if let Some(flag) = setting_row(&window, Page::Connections, "dualConnections") {
             // A multipoint-off confirmed state has no list; the flag itself is still a typed session write.
