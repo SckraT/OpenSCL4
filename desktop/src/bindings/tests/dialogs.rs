@@ -207,6 +207,292 @@ fn check_frame(window: &AppWindow, count: usize) -> ElementHandle {
     body
 }
 
+fn unique(window: &AppWindow, kind: &str) -> ElementHandle {
+    let mut items = ElementHandle::find_by_element_type_name(window, kind);
+    let item = items.next().unwrap_or_else(|| panic!("missing {kind}"));
+    assert!(items.next().is_none(), "duplicated {kind}");
+    item
+}
+
+fn eq_button(window: &AppWindow, label: &str) -> ElementHandle {
+    let mut choices = ElementHandle::find_by_accessible_label(window, label).filter(|item| {
+        item.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button)
+    });
+    let item = choices
+        .next()
+        .unwrap_or_else(|| panic!("missing button {label}"));
+    assert!(choices.next().is_none(), "duplicated button {label}");
+    item
+}
+
+#[test]
+fn equalizer_tools_follow_the_editor_without_duplicating_actions() {
+    device_test(|window, _| {
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        actions.invoke_navigate(Page::Equalizer);
+        assert_eq!(state.get_eq_bands().row_count(), 8);
+        assert_eq!(state.get_eq_preset_count(), 22);
+        for (locale, profiles, transfer, save) in [
+            ("en", "My profiles", "Import and export", "Save profile"),
+            ("ru", "Мои профили", "Импорт и экспорт", "Сохранить профиль"),
+        ] {
+            language(window, locale);
+            for (scale, threshold) in [(0, 1204.), (1, 1249.), (2, 1418.)] {
+                actions.invoke_set_content_scale(scale);
+                resize(window, 800., 600.);
+                for label in [profiles, transfer] {
+                    click(&eq_button(window, label));
+                    check_frame(window, 1);
+                    key(window, Key::Escape);
+                    assert!(focus_ring(&eq_button(window, label)).is_some());
+                }
+                for (width, theme) in [
+                    (1602., 1),
+                    (1640., 2),
+                    (threshold, 1),
+                    (threshold - 1., 2),
+                    (1097., 1),
+                    (800., 2),
+                    (1280., 1),
+                    (threshold, 2),
+                ] {
+                    actions.invoke_set_app_theme(theme);
+                    resize(window, width, 2400.);
+                    let bands = unique(window, "BandsPanel");
+                    let save_action = eq_button(window, save);
+                    if width >= threshold {
+                        let list = unique(window, "SavedProfiles");
+                        let exchange = unique(window, "TransferPanel");
+                        assert!(
+                            exchange.absolute_position().x
+                                > bands.absolute_position().x + bands.size().width,
+                            "transfer belongs beside the editor at {width}, scale {scale}"
+                        );
+                        assert!(
+                            exchange.absolute_position().y
+                                >= list.absolute_position().y + list.size().height
+                        );
+                        assert_inside(&list, &save_action, 0.);
+                        assert_inside(&unique(window, "EqualizerPage"), &exchange, 0.);
+                    } else {
+                        for label in [profiles, transfer] {
+                            let opener = eq_button(window, label);
+                            assert!(
+                                opener.absolute_position().y + opener.size().height
+                                    < bands.absolute_position().y
+                            );
+                        }
+                        assert_inside(&bands, &save_action, 0.);
+                        for kind in ["SavedProfiles", "TransferPanel"] {
+                            assert!(
+                                ElementHandle::find_by_element_type_name(window, kind)
+                                    .next()
+                                    .is_none()
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn compact_transfer_keeps_its_preview_selection_and_keyboard_return_path() {
+    device_test(|window, seams| {
+        let state = window.global::<AppState>();
+        window.global::<Actions>().invoke_navigate(Page::Equalizer);
+        settle();
+        click(&eq_button(window, "Import and export"));
+        check_frame(window, 1);
+        assert!(saved_profile_names(window).is_empty());
+        let rows = (1..=24).map(|i| (format!("Studio {i:02}"), vec![0.; 8]));
+        *seams.clipboard.lock().unwrap() = Some(profile_file(rows));
+        click(&eq_button(window, "Paste"));
+        check_frame(window, 2);
+        resize(window, 1602., 820.);
+        assert_eq!(state.get_import_items().row_count(), 24);
+        assert!(saved_profile_names(window).is_empty());
+        key(window, Key::Escape);
+        assert!(!state.get_importing());
+        assert!(saved_profile_names(window).is_empty());
+        check_frame(window, 1);
+        key(window, Key::Return);
+        assert!(state.get_importing(), "Paste must regain focus");
+        click(&last_in(&dialog_card(window), "Button"));
+        assert!(!state.get_importing());
+        assert_eq!(saved_profile_names(window).len(), 24);
+        resize(window, 800., 600.);
+        let body = check_frame(window, 1);
+        scroll_to_end(window, &body, "CheckRow", "Studio 24");
+        let before = state.get_eq_export_count();
+        click(&last_in(&body, "CheckRow"));
+        let count = state.get_eq_export_count();
+        assert_eq!(before.abs_diff(count), 1);
+        resize(window, 1640., 820.);
+        assert_eq!(state.get_eq_export_count(), count);
+        key(window, Key::Escape);
+        assert_eq!(state.get_eq_export_count(), count);
+        assert!(focus_ring(&eq_button(window, "Open file")).is_some());
+        resize(window, 800., 600.);
+        // The wide page scrolled to Open file below 24 profiles.
+        scroll(window, slint::LogicalPosition::new(765., 300.), 4000.);
+        click(&eq_button(window, "My profiles"));
+        let body = check_frame(window, 1);
+        scroll_to_end(window, &body, "ProfileRow", "Studio 24");
+        click(&last_in(&dialog_card(window), "Button"));
+        assert!(focus_ring(&eq_button(window, "My profiles")).is_some());
+    });
+}
+
+#[test]
+fn import_started_inline_returns_to_the_compact_opener_after_resize() {
+    device_test(|window, seams| {
+        let state = window.global::<AppState>();
+        window.global::<Actions>().invoke_navigate(Page::Equalizer);
+        resize(window, 1280., 820.);
+        *seams.clipboard.lock().unwrap() = Some(profile_file([("Studio".into(), vec![0.; 8])]));
+        click(&eq_button(window, "Paste"));
+        assert!(state.get_importing());
+        resize(window, 800., 600.);
+        key(window, Key::Escape);
+        assert!(!state.get_importing());
+        assert!(saved_profile_names(window).is_empty());
+        assert!(focus_ring(&eq_button(window, "Import and export")).is_some());
+    });
+}
+
+#[test]
+fn compact_profiles_keep_their_target_through_delete_and_apply() {
+    device_test(|window, _| {
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        actions.invoke_navigate(Page::Equalizer);
+        let name = "Studio – длинное имя".repeat(6);
+        actions.invoke_save_equalizer_profile(name.clone().into(), false);
+        actions.invoke_save_equalizer_profile("Control profile".into(), false);
+        resize(window, 1097., 820.);
+        click(&eq_button(window, "My profiles"));
+        let body = check_frame(window, 1);
+        let menu = format!("More for “{name}”");
+        let more = eq_button(window, &menu);
+        assert_inside(&body, &more, 0.);
+        click(&more);
+        click(&eq_button(window, "Delete"));
+        assert_eq!(state.get_eq_deleting(), name.as_str());
+        resize(window, 800., 600.);
+        key(window, Key::Escape);
+        assert_eq!(state.get_eq_deleting(), "");
+        assert_eq!(saved_profile_names(window).len(), 2);
+        click(&eq_button(window, &menu));
+        click(&eq_button(window, "Delete"));
+        click(&last_in(&dialog_card(window), "Button"));
+        assert_eq!(saved_profile_names(window), ["Control profile"]);
+        let applied = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        actions.on_apply_equalizer_profile({
+            let applied = applied.clone();
+            move |name| applied.borrow_mut().push(name)
+        });
+        click(&eq_button(window, "Control profile"));
+        assert_eq!(applied.borrow().len(), 1);
+        assert_eq!(applied.borrow()[0], "Control profile");
+        assert!(focus_ring(&eq_button(window, "My profiles")).is_some());
+    });
+}
+
+#[test]
+fn widening_the_editor_does_not_commit_or_drop_a_draft() {
+    device_test(|window, _| {
+        let actions = window.global::<Actions>();
+        actions.invoke_navigate(Page::Equalizer);
+        let edits = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        actions.on_eq_type({
+            let edits = edits.clone();
+            move |index, text| edits.borrow_mut().push((index, text))
+        });
+        resize(window, 1097., 1400.);
+        let field = ElementHandle::find_by_element_type_name(window, "BandField")
+            .next()
+            .unwrap();
+        click(&field);
+        key(window, Key::End);
+        for _ in 0..8 {
+            key(window, Key::Backspace);
+        }
+        key(window, "1");
+        key(window, ",");
+        resize(window, 1640., 1400.);
+        assert!(edits.borrow().is_empty());
+        key(window, "5");
+        key(window, Key::Return);
+        assert_eq!(edits.borrow().len(), 1);
+        assert_eq!(edits.borrow()[0].1, "1,5");
+        click(&eq_button(window, "Save profile"));
+        check_frame(window, 2);
+        key(window, "A");
+        resize(window, 1097., 1400.);
+        assert!(saved_profile_names(window).is_empty());
+        key(window, "B");
+        key(window, Key::Return);
+        assert_eq!(saved_profile_names(window), ["AB"]);
+        assert!(focus_ring(&eq_button(window, "Save profile")).is_some());
+        assert_eq!(edits.borrow().len(), 1);
+    });
+}
+
+#[test]
+fn equalizer_chart_and_slider_target_the_same_band_across_layouts() {
+    device_test(|window, _| {
+        let actions = window.global::<Actions>();
+        actions.invoke_navigate(Page::Equalizer);
+        let changes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        actions.on_set_live_equalizer({
+            let changes = changes.clone();
+            move |index, value| changes.borrow_mut().push((index, value))
+        });
+        let resets = std::rc::Rc::new(std::cell::Cell::new(0));
+        actions.on_eq_reset({
+            let resets = resets.clone();
+            move || resets.set(resets.get() + 1)
+        });
+        for width in [1602., 1097.] {
+            resize(window, width, 1400.);
+            let chart = unique(window, "EqualizerChart");
+            let point = |fraction| {
+                slint::LogicalPosition::new(
+                    chart.absolute_position().x + chart.size().width * 0.9375,
+                    chart.absolute_position().y + chart.size().height * fraction,
+                )
+            };
+            let button = PointerEventButton::Left;
+            window.window().dispatch_event(WindowEvent::PointerPressed {
+                position: point(0.5),
+                button,
+            });
+            window.window().dispatch_event(WindowEvent::PointerMoved {
+                position: point(0.25),
+            });
+            window
+                .window()
+                .dispatch_event(WindowEvent::PointerReleased {
+                    position: point(0.25),
+                    button,
+                });
+            let first = changes.borrow()[0].1;
+            assert!(changes.borrow().last().unwrap().1 > first);
+            click(&last_in(&unique(window, "BandsPanel"), "BandSlider"));
+            let count = changes.borrow().len();
+            key(window, Key::UpArrow);
+            assert_eq!(changes.borrow().len(), count + 1);
+            assert!(changes.borrow().iter().all(|(index, _)| *index == 7));
+            changes.borrow_mut().clear();
+            click(&eq_button(window, "Reset"));
+        }
+        assert_eq!(resets.get(), 2);
+    });
+}
+
 fn scroll_to_end(window: &AppWindow, body: &ElementHandle, kind: &str, label: &str) {
     // Slint omits fully clipped rows from the element tree. Check the last one it exposes at each end.
     let before = last_in(body, kind);

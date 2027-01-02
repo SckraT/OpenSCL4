@@ -759,8 +759,8 @@ msgstr "Изменение эквалайзера отключает прост�
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Перетаскивайте точки на графике, двигайте ползунки клавишами ↑ ↓ или вводите значения."
 
-msgid "Equalizer profiles"
-msgstr "Профили эквалайзера"
+msgid "My profiles"
+msgstr "Мои профили"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Сохраните текущий звук, чтобы вернуться к нему позже."

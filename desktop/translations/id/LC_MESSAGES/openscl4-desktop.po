@@ -759,8 +759,8 @@ msgstr "Mengubah equalizer mematikan audio spasial."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Seret titik pada grafik, gerakkan penggeser dengan ↑ ↓, atau ketik nilainya."
 
-msgid "Equalizer profiles"
-msgstr "Profil equalizer"
+msgid "My profiles"
+msgstr "Profil saya"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Simpan suara saat ini untuk kembali nanti."

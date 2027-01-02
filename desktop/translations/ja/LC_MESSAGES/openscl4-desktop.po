@@ -759,8 +759,8 @@ msgstr "イコライザーを変更すると空間オーディオがオフにな
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "グラフの点をドラッグするか、↑ ↓ キーでスライダーを動かすか、値を入力します。"
 
-msgid "Equalizer profiles"
-msgstr "イコライザープロファイル"
+msgid "My profiles"
+msgstr "マイプロファイル"
 
 msgid "Save the current sound to come back to it later."
 msgstr "今のサウンドを保存して、あとで戻れるようにします。"

@@ -759,8 +759,8 @@ msgstr "Zmiana korektora wyłącza dźwięk przestrzenny."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Przeciągaj punkty na wykresie, przesuwaj suwaki klawiszami ↑ ↓ lub wpisuj wartości."
 
-msgid "Equalizer profiles"
-msgstr "Profile korektora"
+msgid "My profiles"
+msgstr "Moje profile"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Zapisz bieżący dźwięk, aby do niego wrócić."

@@ -28,7 +28,7 @@ def rx(text):
 
 PAGE = (
     "Text name='Equalizer bands: 8'\n"
-    "Text name='Equalizer profiles'\n"
+    "Text name='My profiles'\n"
     "Text name='Save the current sound to come back to it later.'\n"
 )
 OTHER = "Button name='304 road'\nButton name='More for \u201c304 road\u201d'\n"
@@ -42,7 +42,7 @@ DIALOG = (
 )
 TITLE_PATTERN = rx("Text name='Delete equalizer profile?'")
 PAGE_PATTERN = rx("Text name='Equalizer bands")
-PANEL_PATTERN = rx("Text name='Equalizer profiles'")
+PANEL_PATTERN = rx("Text name='My profiles'")
 OTHER_PATTERNS = [rx("name='304 road'"), rx("name='More for \u201c304 road\u201d'")]
 TARGET_PATTERNS = [rx("name='304 alt'"), rx("name='More for \u201c304 alt\u201d'")]
 REQUIRED = [PAGE_PATTERN, PANEL_PATTERN] + OTHER_PATTERNS

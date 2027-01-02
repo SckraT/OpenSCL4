@@ -58,6 +58,10 @@ components are OpenSCL4's own changes. They use Slint's runtime layout positions
 The two sidebar widths, compensating margins, compact tooltips and keyboard device switch (#672) are also
 OpenSCL4's own additions to `app.slint` and `shell.slint`.
 
+The Equalizer layout (#674) adapts OpenSCL4’s `Panel` and `DialogFrame` components to the approved desktop
+prototype. The profile list and transfer controls share the same implementation across widths. The export
+checklist reuses `ScrollFocus` in `CheckRow` to keep keyboard focus visible when the dialog resizes.
+
 ## What did not cross
 
 - The donor's Rust controller and its model/wiring, its session rules, its demo device and its own `overview.rs`.

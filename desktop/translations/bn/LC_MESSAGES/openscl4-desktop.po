@@ -759,8 +759,8 @@ msgstr "ইকুয়ালাইজার বদলালে স্পেশ�
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "গ্রাফের বিন্দু টানুন, ↑ ↓ দিয়ে স্লাইডার সরান বা মান লিখুন।"
 
-msgid "Equalizer profiles"
-msgstr "ইকুয়ালাইজার প্রোফাইল"
+msgid "My profiles"
+msgstr "আমার প্রোফাইলগুলি"
 
 msgid "Save the current sound to come back to it later."
 msgstr "বর্তমান সাউন্ড সংরক্ষণ করুন, যাতে পরে ফিরে আসতে পারেন।"
