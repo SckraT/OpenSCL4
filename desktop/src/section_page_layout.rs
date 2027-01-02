@@ -141,13 +141,134 @@ mod tests {
                 .window()
                 .set_size(LogicalSize::new(width, PROBE_HEIGHT));
             i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
-            let side = rectangle(&text(&window, "Left"));
+            let side = rectangle(&text(&window, "Left earbud"));
             let main = rectangle(&one(&window, "MainColumn"));
             assert!(
                 side.3 <= main.1,
                 "at {width} px the side {side:?} precedes the controls {main:?}"
             );
         }
+    }
+
+    #[test]
+    fn controls_keep_each_gesture_and_common_action_in_one_place() {
+        platform();
+        let window = shown_window(1487., PROBE_HEIGHT, 1., Page::Controls, 0);
+        let state = window.global::<AppState>();
+        assert!(
+            ElementHandle::find_by_element_type_name(&window, "Segmented")
+                .next()
+                .is_none()
+        );
+        state.set_has_sides(true);
+        state.set_controls_side(crate::ControlSide::Right);
+        state.set_panels(ModelRc::new(VecModel::from(vec![
+            SettingsPanel {
+                kind: PanelKind::Presses,
+                rows: ModelRc::new(VecModel::from(vec![SettingRow {
+                    id: "rightSinglePress".into(),
+                    label: "Однократное нажатие".into(),
+                    kind: RowKind::Select,
+                    enabled: true,
+                    options: ModelRc::new(VecModel::from(vec![
+                        "Воспроизведение / пауза".into(),
+                        "Пауза".into(),
+                    ])),
+                    ..Default::default()
+                }])),
+            },
+            SettingsPanel {
+                kind: PanelKind::Cycle,
+                rows: ModelRc::new(VecModel::from(vec![mode_row("Shared")])),
+            },
+            SettingsPanel {
+                kind: PanelKind::Plain,
+                rows: ModelRc::new(VecModel::from(vec![SettingRow {
+                    id: "resetButtonsToDefault".into(),
+                    label: "Restore assignments".into(),
+                    kind: RowKind::Action,
+                    enabled: true,
+                    ..Default::default()
+                }])),
+            },
+        ])));
+        use slint::platform::Key;
+        use std::{cell::RefCell, rc::Rc};
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let log = changes.clone();
+        window
+            .global::<Actions>()
+            .on_set_option(move |id, option| log.borrow_mut().push((id, option)));
+        i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+        for _ in 0..32 {
+            let right = one(&window, "Segmented")
+                .query_descendants()
+                .match_accessible_role(i_slint_backend_testing::AccessibleRole::Button)
+                .match_predicate(|item| item.accessible_label().as_deref() == Some("Right earbud"))
+                .find_first()
+                .expect("right earbud");
+            if right
+                .query_descendants()
+                .match_type_name("Rectangle")
+                .find_first()
+                .is_some()
+            {
+                break;
+            }
+            key(&window, "\t");
+        }
+        key(&window, "\t");
+        for scale in [1., 1.1, 1.25] {
+            window.global::<Theme>().set_content_scale(scale);
+            for width in [
+                1487., 1205., 1204., 1203., 1097., 800., 1097., 1203., 1204., 1205., 1487.,
+            ] {
+                window
+                    .window()
+                    .set_size(LogicalSize::new(width, PROBE_HEIGHT));
+                i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+                let header = one(&window, "SectionHeader");
+                let selector = one(&window, "Segmented");
+                assert!(inside(rectangle(&selector), rectangle(&header)));
+                let assignment = rectangle(&one(&window, "Select"));
+                let main = rectangle(&one(&window, "MainColumn"));
+                let actions = rectangle(&one(&window, "AsideColumn"));
+                assert!(inside(assignment, main));
+                let word = text(&window, "Воспроизведение / пауза");
+                assert!(inside(rectangle(&word), assignment));
+                assert_eq!(
+                    one(&window, "Select").accessible_value().as_deref(),
+                    Some("Воспроизведение / пауза")
+                );
+                assert!(rectangle(&header).3 <= main.1);
+                assert_eq!(
+                    ElementHandle::find_by_element_type_name(&window, "SettingsPanelView").count(),
+                    3
+                );
+                for name in ["Shared", "Restore assignments"] {
+                    assert!(
+                        inside(rectangle(&text(&window, name)), actions),
+                        "{name} in the secondary group at {width}"
+                    );
+                }
+                if width == 1487. {
+                    assert!(
+                        main.2 <= actions.0 + TOLERANCE,
+                        "main {main:?}, aside {actions:?}"
+                    );
+                    assert!(main.2 < rectangle(&text(&window, "Restore assignments")).0);
+                } else if width <= 1203. {
+                    assert!(main.3 <= actions.1);
+                }
+                assert_eq!(state.get_controls_side(), crate::ControlSide::Right);
+                key(&window, &slint::SharedString::from(Key::Return));
+                key(&window, &slint::SharedString::from(Key::Escape));
+                assert!(changes.borrow().is_empty());
+            }
+        }
+        // Only this explicit key may change the selection, on the same right-hand field.
+        key(&window, &slint::SharedString::from(Key::DownArrow));
+        assert_eq!(&*changes.borrow(), &[("rightSinglePress".into(), 1)]);
     }
 
     fn key(window: &AppWindow, text: &str) {
@@ -233,7 +354,7 @@ mod tests {
             let header = one(&window, "SectionHeader");
             let strip = rectangle(&header);
             let group = rectangle(&one(&window, "Segmented"));
-            let side = rectangle(&text_in(&window, &header, "Правый"));
+            let side = rectangle(&text_in(&window, &header, "Правый наушник"));
             assert!(inside(group, strip), "{width}: {group:?} inside {strip:?}");
             if group.1 < side.3 {
                 assert!(side.2 <= group.0, "{width}: {side:?} and {group:?}");
