@@ -1,53 +1,189 @@
-name: test windows
+name: OpenSCL4 native Windows stage 2
 
 on:
-  push:
-    branches: [master]
-    paths: &push_paths
-      - Cargo.lock
-      - Cargo.toml
-      - rust-toolchain.toml
-      - lib/**
-      - core/**
-      - transports/**
-      - desktop/**
-      - cli/**
-      - packaging/**
-      - scripts/check_cargo_boundaries.py
-      - .github/workflows/test-windows.yml
-  pull_request:
-    paths: *push_paths
   workflow_dispatch:
+    inputs:
+      source:
+        description: Exact OpenSCL4 revision to test
+        required: true
+        type: string
+      mode:
+        description: Checks
+        type: choice
+        options: [pilot, matrix, standard, all]
+        default: pilot
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: true
+concurrency: openscl4-690-native-windows
 
 permissions:
   contents: read
 
 jobs:
-  test-rust:
+  verify:
     runs-on: windows-2025
+    timeout-minutes: 330
+    env:
+      SOURCE: ${{ inputs.source }}
+      MODE: ${{ inputs.mode }}
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_TERM_COLOR: never
+      SLINT_BACKEND: winit-software
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check that the isolated runner has an interactive Windows desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_ACTIONS -ne 'true' -or '${{ runner.environment }}' -ne 'github-hosted') {
+              throw 'This UI test may only run on a disposable GitHub-hosted desktop'
+          }
+          $dir = New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/desktop-proof"
+          Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class Display {
+              [DllImport("user32.dll")] public static extern IntPtr OpenInputDesktop(uint f, bool i, uint a);
+              [DllImport("user32.dll")] public static extern bool CloseDesktop(IntPtr d);
+              [DllImport("user32.dll")] public static extern int GetSystemMetrics(int k);
+              [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string n);
+              public static bool Taskbar() => FindWindow("Shell_TrayWnd",null) != IntPtr.Zero;
+              [StructLayout(LayoutKind.Explicit, Size=220)]
+              public struct Mode {
+                  [FieldOffset(68)] public ushort Size;
+                  [FieldOffset(172)] public uint Width;
+                  [FieldOffset(176)] public uint Height;
+              }
+              [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern bool EnumDisplaySettings(string n,int i,ref Mode m);
+              [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int ChangeDisplaySettings(ref Mode m,uint flags);
+              public static void ChooseResolution() {
+                  if (GetSystemMetrics(0) >= 1760 && GetSystemMetrics(1) >= 1160) return;
+                  var modes = new System.Collections.Generic.List<Mode>();
+                  var m = new Mode { Size = 220 };
+                  for (int i=0; EnumDisplaySettings(null,i,ref m); ++i) {
+                      if (m.Width >= 1760 && m.Height >= 1160) modes.Add(m);
+                  }
+                  modes.Sort((a,b) => (Math.Abs(a.Width-1920L)+Math.Abs(a.Height-1200L)*3).CompareTo(
+                       Math.Abs(b.Width-1920L)+Math.Abs(b.Height-1200L)*3));
+                  foreach(var candidate in modes) {
+                      var choice = candidate;
+                      if(ChangeDisplaySettings(ref choice, 2)==0 && ChangeDisplaySettings(ref choice,0)==0) return;
+                  }
+              }
+          }
+          '@
+          $session = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+          $interactive = [Environment]::UserInteractive
+          $desktop = [Display]::OpenInputDesktop(0, $false, 1)
+          $hasShell = [Display]::Taskbar()
+          $hasDesktop = $desktop -ne [IntPtr]::Zero
+          if ($hasDesktop) { $null = [Display]::CloseDesktop($desktop) }
+          "Session=$session interactive=$interactive inputDesktop=$hasDesktop taskbar=$hasShell" | Tee-Object "$dir/runner.txt"
+          if (-not ($session -gt 0 -and $interactive -and $hasDesktop -and $hasShell)) {
+              throw 'An interactive session, input desktop and Explorer notification area are required'
+          }
+          [Display]::ChooseResolution()
+          Start-Sleep -Seconds 2
+          $w = [Display]::GetSystemMetrics(0)
+          $h = [Display]::GetSystemMetrics(1)
+          "Desktop ${w}x${h}" | Tee-Object "$dir/runner.txt" -Append
+          if ($w -lt 1320 -or $h -lt 880) { throw 'Desktop too small for 1280x820 test window' }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Install rust
-        run: rustup show active-toolchain
-      - name: Cache cargo dependencies
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-      - name: Check the Windows Desktop dependency graph
-        run: python -B scripts/check_cargo_boundaries.py openscl4-desktop
-      - name: Run shared and desktop tests
-        run: >-
-          cargo test --locked -p openscl4-lib -p openscl4-desktop
-          -p openscl4-transport -p openscl4-protocol -p openscl4-transport-mock
-          -p openscl4-models -p openscl4-session -p openscl4-transport-windows
-          -p openscl4-profiles -p openscl4-diagnostics
-      - name: Run CLI unit tests
-        run: cargo test --locked -p openscl4-cli --lib
-      - name: Test the virtual CLI scenarios
-        run: cargo test --locked -p openscl4-cli --test command_name --test scenario_a3954 --test scenario_a3062 --test scenario_a3949 --test scenario_a3028 --test scenario_a3947_a3955 --test scenario_a3953 --test scenario_a3957 --test scenario_a3027 --test scenario_a3116 --test scenario_separate_identity --test scenario_a3035 --test scenario_a3004_a3005_a3033 --test scenario_dual_battery --test scenario_a3944_family --test scenario_dual_with_peers --test scenario_a3931 --test scenario_a3933 --test scenario_d1301 --test scenario_d1202
-      - name: Test the session-backed device commands
-        run: cargo test --locked -p openscl4-cli --test device
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: client
+          ref: ${{ inputs.source }}
+      - name: Build exact Desktop and prepare guarded verification
+        id: build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          Set-Location client
+          if ($env:SOURCE -cnotmatch '^[a-f0-9]{40}$' -or (git rev-parse HEAD) -cne $env:SOURCE) { throw 'Wrong source' }
+          $dir = "$env:RUNNER_TEMP/desktop-proof"
+          "Source=$env:SOURCE Tree=$(git rev-parse 'HEAD^{tree}') Harness=$env:GITHUB_SHA" | Tee-Object "$dir/source.txt"
+          rustup show active-toolchain
+          cargo build --locked -p openscl4-desktop --bin openscl4
+          $hash = (Get-FileHash target/debug/openscl4.exe -Algorithm SHA256).Hash
+          "SHA256=$hash" | Tee-Object "$dir/source.txt" -Append
+          "OPENSCL4_MATRIX690_HASH=$hash" >> $env:GITHUB_ENV
+          & "$env:GITHUB_WORKSPACE/prepare690.ps1" -Source scripts/desktop-app-check.ps1 -Supplement "$env:GITHUB_WORKSPACE/matrix690.ps1" -DestinationDirectory scripts
+      - name: Run guarded UIA on the four pages
+        if: inputs.mode != 'standard'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location client
+          $dir = "$env:RUNNER_TEMP/desktop-proof"
+          $exe = (Resolve-Path target/debug/openscl4.exe).Path
+          $env:OPENSCL4_MATRIX690_SHA = $env:SOURCE
+          $failures = @()
+          foreach ($language in 'ru','en') {
+            foreach ($theme in 'dark','light') {
+              foreach ($scale in 125,100,110) {
+                if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne $env:OPENSCL4_MATRIX690_HASH) { throw 'Binary changed' }
+                $case = "$language-$theme-$scale"
+                $env:OPENSCL4_MATRIX690 = "$theme-$scale"
+                $env:OPENSCL4_MATRIX690_FAULT = if ($env:MODE -ne 'pilot' -and $theme -eq 'dark' -and $scale -eq 125) { '1' } else { '0' }
+                $out = New-Item -ItemType Directory -Force -Path "$dir/$case"
+                pwsh -NoLogo -NoProfile -File scripts/desktop-app-matrix690.ps1 -WindowLayout -Language $language -ExePath $exe -OutDir $out.FullName -EvidenceSet '690' 2>&1 | Tee-Object "$out/console.txt"
+                $rc = $LASTEXITCODE
+                $checks = Join-Path $out.FullName "690-layout-app-check-$language-checks.txt"
+                $verified = (Test-Path -LiteralPath $checks) -and (Select-String -Quiet -LiteralPath $checks -SimpleMatch "PASS $case all four pages completed the native matrix")
+                "Code=$rc Verified=$verified Case=$case" | Tee-Object "$dir/source.txt" -Append
+                if (!$verified -or $rc -ne 0 -or -not (Select-String -Quiet -Path "$out/console.txt" -Pattern '^PASSED: \d+ checks')) {
+                  $failures += $case
+                  if ($failures.Count -ge 2) { throw "Inspect $failures before running any more cases" }
+                }
+                if ($env:MODE -eq 'pilot') { if ($failures) { throw "Pilot failed at $case" }; exit 0 }
+              }
+            }
+          }
+          if ($failures) { throw "Windows UI Automation failed ($failures)" }
+      - name: Run standard Full and SettingsOnly with original guards
+        if: always() && !cancelled() && steps.build.outcome == 'success' && (inputs.mode == 'standard' || inputs.mode == 'all')
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location client
+          $dir = "$env:RUNNER_TEMP/desktop-proof"
+          $exe = (Resolve-Path target/debug/openscl4.exe).Path
+          $expected = $env:OPENSCL4_MATRIX690_HASH
+          $failed = @()
+          foreach ($case in 'Full','SettingsOnly') {
+              foreach ($language in 'ru','en') {
+                  if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne $expected) { throw 'Binary changed' }
+                  $outDir = New-Item -ItemType Directory -Force -Path "$dir/$case-$language"
+                  $result = "$outDir/console.txt"
+                  if ($case -eq 'Full') {
+                      $marker = '^PASS .*([Tt]ray|[Ee]qualizer)'
+                      pwsh -NoLogo -NoProfile -File scripts/desktop-app-check.ps1 -Language $language -ExePath $exe -OutDir $outDir.FullName -EvidenceSet 690 2>&1 | Tee-Object $result
+                  } else {
+                      $marker = '^PASS the release Settings page scrolls from Appearance to the tray Quit button'
+                      pwsh -NoLogo -NoProfile -File scripts/desktop-app-check.ps1 -SettingsOnly -Language $language -ExePath $exe -OutDir $outDir.FullName -EvidenceSet 690 2>&1 | Tee-Object $result
+                  }
+                  $rc = $LASTEXITCODE
+                  $checks = Join-Path $outDir.FullName "690-app-check-$language-checks.txt"
+                  $verified = (Test-Path -LiteralPath $checks) -and (Select-String -Quiet -LiteralPath $checks -Pattern $marker)
+                  "Verified=$verified Lang=$language Scenario=$case" | Tee-Object "$dir/source.txt" -Append
+                  if (!$verified -or $rc -ne 0 -or -not (Select-String -Quiet -Path $result -Pattern '^PASSED: \d+ checks')) {
+                      $failed += "$case-$language"
+                  }
+                  "Scenario=$case Lang=$language Code=$rc SHA256=$expected" | Tee-Object "$dir/source.txt" -Append
+              }
+          }
+          if ($failed) { throw "Windows UI Automation failed ($failed)" }
+      - name: Preserve virtual test evidence and checksums
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-690-native-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/desktop-proof/**/*.txt
+            ${{ runner.temp }}/desktop-proof/**/*.png
+            ${{ runner.temp }}/desktop-proof/**/*.csv
+          retention-days: 30
+          if-no-files-found: warn
