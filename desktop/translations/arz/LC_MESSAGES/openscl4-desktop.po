@@ -141,8 +141,8 @@ msgstr "اختار خصائص شاشة العلبة ولغة القائمة."
 msgid "Show air pressure"
 msgstr "عرض ضغط الهواء"
 
-msgid "Battery, firmware and serial numbers."
-msgstr "البطارية والسوفت وير والأرقام التسلسلية."
+msgid "Battery, device status and firmware versions."
+msgstr "البطارية وحالة الجهاز وإصدارات الفيرموير."
 
 msgid "Saved headphones and speakers."
 msgstr "السماعات ومكبرات الصوت المحفوظة."
@@ -535,6 +535,9 @@ msgstr "تبديل الأوضاع"
 msgid "Case screen"
 msgstr "شاشة العلبة"
 
+msgid "Status"
+msgstr "الحالة"
+
 msgid "Sources"
 msgstr "المصادر"
 
@@ -607,11 +610,11 @@ msgstr "Windows بيشغّل الصوت من غير LDAC. الإعداد ده ل
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "في Liberty 4 Pro، تغيير معادل الصوت بيقفل الصوت المجسم. تقدر تشغّله تاني من هنا."
 
-msgid "The device reports these itself and keeps them up to date."
-msgstr "الجهاز بيبلّغ عن البيانات دي بنفسه وبيحدّثها."
+msgid "All firmware versions"
+msgstr "كل إصدارات الفيرموير"
 
-msgid "The serial number and firmware version help when you contact support."
-msgstr "الرقم التسلسلي ونسخة السوفت وير بيساعدوا لما تكلّم الدعم."
+msgid "When contacting support, include the device model and firmware versions."
+msgstr "لما تكلم الدعم، ابعت موديل الجهاز وإصدارات الفيرموير."
 
 # Overview
 msgid "Presses and slides"

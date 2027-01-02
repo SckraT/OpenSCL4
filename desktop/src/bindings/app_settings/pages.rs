@@ -37,27 +37,20 @@ pub(in crate::bindings) fn catalog_groups(
 
 /// The confirmed information rows of the About page.
 ///
-/// The firmware row comes first, in the card's own combined
-/// `left / right / case / device` order. The charging, TWS and host-device rows
-/// are the shared catalog's information settings: a row appears only while the
-/// confirmed state reports it, and its text is the catalog's translated phrase,
-/// so the page shows the same wording the release window showed for the flag.
+/// The catalog supplies the translated values for charging, TWS and host-device
+/// rows only while the confirmed state reports them.
 pub(in crate::bindings) fn information_rows(
     confirmed: &DeviceState,
     readout: &Readout,
     localized: &LocalizedText,
 ) -> Vec<SettingRow> {
-    let mut rows = vec![info_row(
-        localized,
-        SettingId::FirmwareVersion,
-        super::super::window::firmware_text(confirmed),
-    )];
+    let mut rows = Vec::new();
     for setting in [
+        SettingId::TwsStatus,
+        SettingId::HostDevice,
         SettingId::IsCharging,
         SettingId::IsChargingLeft,
         SettingId::IsChargingRight,
-        SettingId::TwsStatus,
-        SettingId::HostDevice,
         // Wave 3: the read-only sub-mode information of the packed families and
         // the D1202 family, and the wind-detection flag of the extended blocks,
         // reported by the same catalog as the other rows.

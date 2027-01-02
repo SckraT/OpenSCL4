@@ -4,8 +4,9 @@
 import { Theme } from "../theme.slint";
 import { GridRules } from "../layout_rules.slint";
 import { Icons } from "../icons.slint";
-import { AppState, Actions, Page, Battery, BlockKind, OverviewBlockData, LayoutBlock, PresetItem, QuickToggle } from "../types.slint";
+import { AppState, Actions, Page, BlockKind, OverviewBlockData, LayoutBlock, PresetItem, QuickToggle } from "../types.slint";
 import { Icon, Button, ButtonKind, Chip, IconButton, TextLink, Toggle, Panel, PanelHeading, Banner, Stack, Row, BodyText, CaptionText } from "../components/basics.slint";
+import { BatteryTile } from "../components/battery_tile.slint";
 import { ModeTiles, ModeScale, ModeRow } from "../components/modes.slint";
 import { PageHeading } from "../shell.slint";
 import { DialogFrame, DialogBody, DialogActions } from "../components/dialog.slint";
@@ -52,47 +53,6 @@ export global BlockText {
         if data.kind == BlockKind.case { return @tr("Case battery {}", data.text); }
         return "";
     }
-
-    public pure function battery(label: int) -> string {
-        if label == 0 { return @tr("Left"); }
-        if label == 1 { return @tr("Right"); }
-        if label == 2 { return @tr("Case"); }
-        return @tr("Battery");
-    }
-}
-
-component BatteryTile inherits Rectangle {
-    in property <Battery> battery;
-    border-radius: Theme.radius-control;
-    background: Theme.surface.transparentize(32%);
-    accessible-role: text;
-    accessible-label: BlockText.battery(battery.label) + ": " + battery.value;
-    Stack {
-        padding: Theme.space-2;
-        gap: 2px * Theme.content-scale;
-        CaptionText {
-            text: BlockText.battery(root.battery.label);
-            color: Theme.on-sage;
-            opacity: 0.85;
-        }
-        Text {
-            text: root.battery.value;
-            color: Theme.on-sage;
-            font-size: Theme.font-metric;
-            font-weight: 600;
-        }
-        Rectangle {
-            height: 3px * Theme.content-scale;
-            border-radius: 2px * Theme.content-scale;
-            background: Theme.on-sage.transparentize(86%);
-            Rectangle {
-                x: 0px;
-                width: parent.width * root.battery.progress;
-                border-radius: 2px * Theme.content-scale;
-                background: Theme.on-sage;
-            }
-        }
-    }
 }
 
 // The connected device: its name, whether only one earbud is in, and its batteries. The quick toggles are the
@@ -105,7 +65,6 @@ component DeviceHero inherits Rectangle {
     // section, and the quick toggles are the next one
     accessible-role: region;
     accessible-label: AppState.device-name;
-    private property <length> battery-width: 92px * Theme.content-scale;
     private property <length> art-size: 96px * Theme.content-scale;
     // as tall as the identity and battery row
     height: max(136px * Theme.content-scale, content.preferred-height);
@@ -205,8 +164,6 @@ component DeviceHero inherits Rectangle {
                 cross-axis-alignment: center;
                 for battery in AppState.batteries: BatteryTile {
                     battery: battery;
-                    width: root.battery-width;
-                    height: 68px * Theme.content-scale;
                 }
             }
         }

@@ -141,8 +141,8 @@ msgstr "Выберите функции экрана кейса и язык ме
 msgid "Show air pressure"
 msgstr "Показывать атмосферное давление"
 
-msgid "Battery, firmware and serial numbers."
-msgstr "Заряд, прошивка и серийные номера."
+msgid "Battery, device status and firmware versions."
+msgstr "Заряд, состояние устройства и версии прошивки."
 
 msgid "Saved headphones and speakers."
 msgstr "Сохранённые наушники и колонки."
@@ -532,6 +532,9 @@ msgstr "Смена режимов"
 msgid "Case screen"
 msgstr "Экран кейса"
 
+msgid "Status"
+msgstr "Состояние"
+
 msgid "Sources"
 msgstr "Источники"
 
@@ -604,11 +607,11 @@ msgstr "Windows передаёт звук без LDAC. Настройка нуж
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "На Liberty 4 Pro настройка эквалайзера отключит пространственный звук. Его можно включить снова здесь."
 
-msgid "The device reports these itself and keeps them up to date."
-msgstr "Сведения приходят от устройства и обновляются сами."
+msgid "All firmware versions"
+msgstr "Все версии прошивки"
 
-msgid "The serial number and firmware version help when you contact support."
-msgstr "Серийный номер и версия прошивки пригодятся при обращении в поддержку."
+msgid "When contacting support, include the device model and firmware versions."
+msgstr "При обращении в поддержку укажите модель устройства и версии прошивки."
 
 # Overview
 msgid "Presses and slides"

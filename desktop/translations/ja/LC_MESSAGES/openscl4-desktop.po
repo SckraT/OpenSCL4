@@ -141,8 +141,8 @@ msgstr "ケース画面の機能とメニューの言語を選択します。"
 msgid "Show air pressure"
 msgstr "気圧を表示"
 
-msgid "Battery, firmware and serial numbers."
-msgstr "バッテリー、ファームウェア、シリアル番号。"
+msgid "Battery, device status and firmware versions."
+msgstr "バッテリー、デバイスの状態、ファームウェアのバージョン。"
 
 msgid "Saved headphones and speakers."
 msgstr "保存済みのヘッドホンとスピーカー。"
@@ -535,6 +535,9 @@ msgstr "モードの切り替え"
 msgid "Case screen"
 msgstr "ケース画面"
 
+msgid "Status"
+msgstr "状態"
+
 msgid "Sources"
 msgstr "接続元"
 
@@ -607,11 +610,11 @@ msgstr "Windows は LDAC を使わずに再生します。この設定はスマ�
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "Liberty 4 Pro では、イコライザーを変更すると空間オーディオがオフになります。ここで再びオンにできます。"
 
-msgid "The device reports these itself and keeps them up to date."
-msgstr "これらの情報はデバイスが自ら報告し、常に最新に保ちます。"
+msgid "All firmware versions"
+msgstr "すべてのファームウェアのバージョン"
 
-msgid "The serial number and firmware version help when you contact support."
-msgstr "サポートに問い合わせる際は、シリアル番号とファームウェアのバージョンが役立ちます。"
+msgid "When contacting support, include the device model and firmware versions."
+msgstr "サポートにお問い合わせの際は、デバイスの機種とファームウェアのバージョンをお知らせください。"
 
 # Overview
 msgid "Presses and slides"

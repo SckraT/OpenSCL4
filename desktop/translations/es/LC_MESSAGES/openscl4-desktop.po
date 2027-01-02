@@ -141,8 +141,8 @@ msgstr "Elige las funciones de la pantalla del estuche y el idioma del menú."
 msgid "Show air pressure"
 msgstr "Mostrar presión atmosférica"
 
-msgid "Battery, firmware and serial numbers."
-msgstr "Batería, firmware y números de serie."
+msgid "Battery, device status and firmware versions."
+msgstr "Batería, estado del dispositivo y versiones de firmware."
 
 msgid "Saved headphones and speakers."
 msgstr "Auriculares y altavoces guardados."
@@ -535,6 +535,9 @@ msgstr "Cambio de modos"
 msgid "Case screen"
 msgstr "Pantalla del estuche"
 
+msgid "Status"
+msgstr "Estado"
+
 msgid "Sources"
 msgstr "Fuentes"
 
@@ -607,11 +610,11 @@ msgstr "Windows reproduce el sonido sin LDAC. El ajuste es para tu teléfono y o
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "En los Liberty 4 Pro, cambiar el ecualizador desactiva el audio espacial. Puedes volver a activarlo aquí."
 
-msgid "The device reports these itself and keeps them up to date."
-msgstr "El dispositivo informa de estos datos y los mantiene al día."
+msgid "All firmware versions"
+msgstr "Todas las versiones de firmware"
 
-msgid "The serial number and firmware version help when you contact support."
-msgstr "El número de serie y la versión del firmware ayudan cuando contactas con el soporte."
+msgid "When contacting support, include the device model and firmware versions."
+msgstr "Al contactar con soporte, indica el modelo del dispositivo y las versiones de firmware."
 
 # Overview
 msgid "Presses and slides"
