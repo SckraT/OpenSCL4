@@ -26,6 +26,7 @@ export component SectionHeader inherits Rectangle {
             gap: Theme.space-4;
             if root.art.width > 0: Image {
                 source: root.art;
+                accessible-role: none;
                 width: 96px * Theme.content-scale;
                 height: self.width;
                 image-fit: contain;
