@@ -183,6 +183,7 @@ export component MetricTile inherits Rectangle {
 }
 
 export component Button inherits Rectangle {
+    out property <bool> keyboard-focused: focus.has-focus;
     in property <string> text;
     in property <image> icon;
     in property <bool> has-icon: false;

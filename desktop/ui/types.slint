@@ -151,6 +151,12 @@ export struct ModelOption {
 // a setting as a row: what kind of control it gets, and its value in that kind's terms
 export enum RowKind { toggle, select, range, info, action, list, hue, time }
 
+// A neutral display name travels with its session-local ordinal, never a Bluetooth address.
+export struct RememberedSource {
+    label: string,
+    handle: int,
+}
+
 export struct SettingRow {
     id: string,
     kind: RowKind,
@@ -159,8 +165,8 @@ export struct SettingRow {
     // why the row cannot be changed in the device's current state, empty while it can
     reason: string,
     checked: bool,
-    // a select's options, or a list's items
     options: [string],
+    sources: [RememberedSource],
     index: int,
     minimum: int,
     maximum: int,

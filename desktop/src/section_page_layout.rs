@@ -51,14 +51,11 @@ mod tests {
             label: label.into(),
             enabled: true,
             reason: "".into(),
-            checked: false,
-            options: ModelRc::default(),
-            index: 0,
             minimum: 1,
             maximum: 5,
             step: 1,
             value: 3,
-            text: "".into(),
+            ..Default::default()
         }
     }
 
@@ -510,37 +507,194 @@ mod tests {
     }
 
     #[test]
+    fn remembered_sources_send_the_visible_ordinal_and_respect_read_only_state() {
+        use std::{cell::RefCell, rc::Rc};
+        platform();
+        let window = shown_window(800., 600., 1.25, Page::Connections, 0);
+        let removed = Rc::new(RefCell::new(Vec::new()));
+        let log = removed.clone();
+        window
+            .global::<Actions>()
+            .on_remove_item(move |_, handle| log.borrow_mut().push(handle));
+        let state = window.global::<AppState>();
+        for enabled in [false, true] {
+            let sources = vec![crate::RememberedSource {
+                label: "Device 4".into(),
+                handle: 3,
+            }];
+            let row = SettingRow {
+                kind: RowKind::List,
+                id: "dualConnectionsDevices".into(),
+                sources: ModelRc::new(VecModel::from(sources)),
+                enabled,
+                ..Default::default()
+            };
+            state.set_panels(ModelRc::new(VecModel::from(vec![SettingsPanel {
+                kind: PanelKind::DualDevices,
+                rows: ModelRc::new(VecModel::from(vec![row])),
+            }])));
+            i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+            let button = one(&window, "MainColumn")
+                .query_descendants()
+                .match_accessible_role(i_slint_backend_testing::AccessibleRole::Button)
+                .find_first()
+                .unwrap();
+            assert_eq!(
+                button.accessible_label().as_deref(),
+                Some("Forget · Device 4")
+            );
+            button.invoke_accessible_default_action();
+            if !enabled {
+                assert!(removed.borrow().is_empty());
+            }
+        }
+        assert_eq!(&*removed.borrow(), &[3]);
+    }
+
+    #[test]
+    fn connections_tab_follows_visual_order_and_keeps_the_focused_link() {
+        use std::{cell::RefCell, rc::Rc};
+        platform();
+        let window = shown_window(1512., 820., 1., Page::Connections, 0);
+        let state = window.global::<AppState>();
+        let commands = Rc::new(RefCell::new(Vec::new()));
+        let log = commands.clone();
+        window
+            .global::<Actions>()
+            .on_open_system_settings(move |page| {
+                log.borrow_mut().push(match page {
+                    crate::SystemPage::Bluetooth => "Bluetooth",
+                    crate::SystemPage::Sound => "Sound",
+                });
+            });
+        let log = commands.clone();
+        window
+            .global::<Actions>()
+            .on_remove_item(move |_, _| log.borrow_mut().push("Forget"));
+        let publish = |items: Vec<crate::RememberedSource>, enabled| {
+            state.set_panels(ModelRc::new(VecModel::from(vec![SettingsPanel {
+                kind: PanelKind::DualDevices,
+                rows: ModelRc::new(VecModel::from(vec![SettingRow {
+                    kind: RowKind::List,
+                    id: "dualConnectionsDevices".into(),
+                    sources: ModelRc::new(VecModel::from(items)),
+                    enabled,
+                    ..Default::default()
+                }])),
+            }])));
+            i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+        };
+        let resize = |width| {
+            window.window().set_size(LogicalSize::new(width, 600.));
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(300));
+        };
+        publish(
+            vec![crate::RememberedSource {
+                label: "Device 4".into(),
+                handle: 3,
+            }],
+            true,
+        );
+        for _ in 0..32 {
+            key(&window, "\t");
+            key(&window, "\n");
+            if !commands.borrow().is_empty() {
+                break;
+            }
+        }
+        assert_eq!(&*commands.borrow(), &["Forget"]);
+        key(&window, "\t");
+        key(&window, "\n");
+        assert_eq!(&*commands.borrow(), &["Forget", "Bluetooth"]);
+        for width in [1097., 1512., 800.] {
+            commands.borrow_mut().clear();
+            resize(width);
+            assert!(commands.borrow().is_empty());
+            key(&window, "\n");
+            assert_eq!(&*commands.borrow(), &["Bluetooth"], "at {width}");
+        }
+        key(&window, "\t");
+        key(&window, "\n");
+        key(&window, "\t");
+        key(&window, "\n");
+        assert_eq!(&*commands.borrow(), &["Bluetooth", "Sound", "Forget"]);
+        window.global::<Theme>().set_content_scale(1.25);
+        for enabled in [false, true] {
+            publish(vec![], enabled);
+            let main = one(&window, "MainColumn");
+            assert!(
+                main.query_descendants()
+                    .match_accessible_role(i_slint_backend_testing::AccessibleRole::Button)
+                    .find_first()
+                    .is_none()
+            );
+            assert!(inside(
+                rectangle(&text(
+                    &window,
+                    "No paired devices reported by your earbuds."
+                )),
+                rectangle(&main)
+            ));
+        }
+    }
+
+    #[test]
     fn system_links_precede_settings_in_one_column_and_leave_no_gap_when_absent() {
         platform();
         let window = shown_window(800., PROBE_HEIGHT, 1., Page::Connections, 0);
-        for width in [800., 1600., 800.] {
-            window
-                .window()
-                .set_size(LogicalSize::new(width, PROBE_HEIGHT));
-            i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
-            let actions = one(&window, "SystemActions");
-            let links = rectangle(&actions);
-            let settings = rectangle(&one(&window, "MainColumn"));
-            if width == 800. {
-                assert!(
-                    links.3 < settings.1,
-                    "links above the list: {links:?}, {settings:?}"
-                );
-            } else {
-                assert!(
-                    links.0 > settings.2,
-                    "links on the right: {links:?}, {settings:?}"
-                );
-            }
-            for (label, left, top, right, bottom) in subtree(&actions) {
-                if label.is_some_and(|s| !s.is_empty()) {
-                    assert!(inside((left, top, right, bottom), links));
+        let state = window.global::<AppState>();
+        for (locale, linux, sound) in [("en", false, "Sound"), ("ru", true, "Звук")] {
+            slint::select_bundled_translation(locale).unwrap();
+            slint::update_all_translations();
+            state.set_linux(linux);
+            window.global::<Theme>().set_dark(linux);
+            for scale in [1., 1.1, 1.25] {
+                window.global::<Theme>().set_content_scale(scale);
+                for width in [800., 1097., 1203., 1204., 1205., 1512., 1600., 1097., 800.] {
+                    window
+                        .window()
+                        .set_size(LogicalSize::new(width, PROBE_HEIGHT));
+                    i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+                    let actions = one(&window, "SystemActions");
+                    let buttons: Vec<_> = actions
+                        .query_descendants()
+                        .match_accessible_role(i_slint_backend_testing::AccessibleRole::Button)
+                        .find_all();
+                    assert_eq!(buttons.len(), 2);
+                    let bt = buttons[0].accessible_label().unwrap();
+                    let audio = buttons[1].accessible_label().unwrap();
+                    assert!(
+                        bt.contains("Bluetooth") && audio.contains(sound),
+                        "{bt}, {audio}"
+                    );
+                    if width == 1097. {
+                        assert!(rectangle(&buttons[0]).2 < rectangle(&buttons[1]).0);
+                        assert!(
+                            (rectangle(&buttons[0]).1 - rectangle(&buttons[1]).1).abs() < TOLERANCE
+                        );
+                    }
+                    let links = rectangle(&actions);
+                    let settings = rectangle(&one(&window, "MainColumn"));
+                    if width <= 1203. || (scale > 1. && width < 1300.) {
+                        assert!(
+                            links.3 < settings.1,
+                            "links above the list: {links:?}, {settings:?}"
+                        );
+                    } else {
+                        assert!(
+                            links.0 > settings.2,
+                            "links on the right: {links:?}, {settings:?}"
+                        );
+                    }
+                    for (label, left, top, right, bottom) in subtree(&actions) {
+                        if label.is_some_and(|s| !s.is_empty()) {
+                            assert!(inside((left, top, right, bottom), links));
+                        }
+                    }
                 }
             }
         }
-        window
-            .global::<AppState>()
-            .set_system_settings_available(false);
+        state.set_system_settings_available(false);
         for width in [800., 1600.] {
             window
                 .window()

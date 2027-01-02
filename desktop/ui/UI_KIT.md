@@ -406,6 +406,12 @@ Rules:
 - In a narrow section the system actions precede the settings and explanatory notes follow them.
   In a wide section the secondary group uses the right column. With only one group present it takes
   the full inner width. The layout changes direction in place and leaves scrolling to the window.
+- On Connections the links use the right column only when a wide section has at least 900 logical px
+  after page margins. Otherwise they precede the sources. The two links share a row when each has
+  300 px × scale plus the gap between them. Each button names its destination. Unsupported systems
+  leave no heading or gap. Tab visits the sources first in two columns and the system actions
+  first in one column. The source fields stay mounted. `SystemActions` uses `Button.keyboard-focused`
+  to restore the focused link when moving between these two positions.
 - A page, its panels and its aside take their height from their content, and the window's `ScrollArea` owns the
   page's overflow (`app.slint`). A page does not put its content in a second `ScrollArea` whose height is the
   preferred height of that same content: the two heights depend on each other, the layout settles a line short, and
@@ -505,7 +511,7 @@ The sidebar groups the sound pages under **SOUND** and the rest under **DEVICE**
 | Quick presets                                            | preset cards, the unavailable/partial notes, and the create/edit/load/delete dialogs                                                                                                                                                                                                                                                               |
 | Controls                                                 | the device header with a side choice when the model has sides, then the press and gesture panels                                                                                                                                                                                                                                                   |
 | Comfort, Power and prompts, Sleep, Lights, Alarms, Other | the settings panels the shared catalog places on the page, plus the page's own note or showcase                                                                                                                                                                                                                                                    |
-| Connections                                              | the multipoint setting and remembered sources with system Bluetooth and sound links on the right or above the settings                                                                                                                                                                                                                             |
+| Connections                                              | one Sources panel, multipoint where supported, warning before Forget, and remembered sources with stable labels. Bluetooth and sound links open the host settings                                                                                                                                                                                  |
 | Case                                                     | the reported charge in a header above case screen features, language and status rows                                                                                                                                                                                                                                                               |
 | About the device                                         | the device header above the read-only battery, firmware and identifier rows, plus confirmed per-earbud charging, TWS-status and host-device information rows (#372)                                                                                                                                                                                |
 | Settings                                                 | Appearance (theme, content scale, palette swatches, device colour, sound-mode view, one-earbud badge, app language), Desktop and quick access (tray icon and its items — Battery, Sound mode, optional Airplane Mode, Quick presets, LDAC where available — close to tray, quit), home-screen edit, About and one compact **Open diagnostics** row |
@@ -553,7 +559,10 @@ item is hidden. Overview shortcuts, saved block order and quick preset fields ke
 - Content scale 150 %: the window offers 100 %, 110 % and 125 % only.
 - A third-party UI framework, a second component library or page-local copies of the shared controls.
 - A live list of two simultaneous connections with its own Connect/Disconnect actions: the Connections page edits
-  the device's multipoint setting and the device's remembered sources, which is a different surface.
+  the device's multipoint setting and remembered sources. System links open the OS settings. They do
+  not connect to a source. Each source carries its neutral label and stable handle together.
+  Forget addresses the same peer after reordering. Handles are never reused on a device switch. An unpublished list exposes no stale rows.
+  Disabled or unsupported operations cannot submit a command.
 - The Android Compose client: it shares domain state and the shared client rules through `lib`, not this Slint
   source.
 - A preview or screenshot harness like the donor's: the window's committed evidence is produced by the UI

@@ -133,8 +133,6 @@ export component SettingRowView inherits Rectangle {
     in property <bool> copyable;
     private property <string> label: SettingText.short-label(setting.id) != "" ? SettingText.short-label(setting.id) : setting.label;
     private property <string> description: SettingText.description(setting.id, AppState.device-is-speaker);
-    // the rows of a list; empty for every other kind
-    private property <[string]> devices: root.setting.kind == RowKind.list ? root.setting.options : [];
     // The words an action's button carries, so the row can measure the field it places (#623).
     private property <string> action-label: root.setting.id == "resetButtonsToDefault" ? @tr("Reset")
         : root.setting.id == "powerOff" ? @tr("Turn off") : root.label;
@@ -308,12 +306,13 @@ export component SettingRowView inherits Rectangle {
         // to nothing and the note below it would be drawn on top of the devices.
         VerticalLayout {
             spacing: 10px;
-            if root.devices.length == 0 && root.setting.kind == RowKind.list: Text {
+            if root.setting.sources.length == 0 && root.setting.kind == RowKind.list: Text {
                 text: @tr("No paired devices reported by your earbuds.");
+                wrap: word-wrap;
                 color: Theme.muted;
                 font-size: Theme.font-small;
             }
-            for item[i] in root.devices: Rectangle {
+            for item in root.setting.sources: Rectangle {
                 border-radius: 18px;
                 border-width: 1px;
                 border-color: Theme.line;
@@ -333,7 +332,8 @@ export component SettingRowView inherits Rectangle {
                         }
                     }
                     Text {
-                        text: item;
+                        text: item.label;
+                        wrap: word-wrap;
                         color: Theme.text;
                         font-size: 14px;
                         font-weight: 600;
@@ -342,9 +342,11 @@ export component SettingRowView inherits Rectangle {
                     }
                     Button {
                         text: @tr("Forget");
+                        enabled: root.setting.enabled;
+                        accessible-label: self.text + " · " + item.label;
                         kind: ButtonKind.ghost;
                         y: (parent.height - self.height) / 2;
-                        clicked => { Actions.remove-item(root.setting.id, i); }
+                        clicked => { Actions.remove-item(root.setting.id, item.handle); }
                     }
                 }
             }
@@ -418,12 +420,16 @@ export component SettingsPanelView inherits Panel {
         font-size: Theme.font-small;
         wrap: word-wrap;
     }
+    // Explain the effect of forgetting this computer before the first destructive action.
+    if root.data.kind == PanelKind.dual-devices: Note {
+        text: PanelText.note(root.data.kind, AppState.device-is-speaker);
+    }
     for row[i] in root.data.rows: SettingRowView {
         setting: row;
         first: i == 0;
         copyable: root.data.kind == PanelKind.info || root.data.kind == PanelKind.case-status;
     }
-    if PanelText.note(root.data.kind, AppState.device-is-speaker) != "": VerticalLayout {
+    if root.data.kind != PanelKind.dual-devices && PanelText.note(root.data.kind, AppState.device-is-speaker) != "": VerticalLayout {
         padding-top: 14px;
         Note { text: PanelText.note(root.data.kind, AppState.device-is-speaker); }
     }

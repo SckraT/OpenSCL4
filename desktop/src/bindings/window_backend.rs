@@ -1213,8 +1213,8 @@ impl Backend {
         self.diagnostics.set_note(note);
     }
 
-    /// The Forget button of one remembered source, by its position in the published list.
-    fn remove_item(&mut self, id: &str, index: i32) {
+    /// The Forget button of one remembered source, by its session-local ordinal.
+    fn remove_item(&mut self, id: &str, handle: i32) {
         let peers: &'static str = SettingId::DualConnectionsDevices.into();
         if id != peers {
             return;
@@ -1222,7 +1222,7 @@ impl Backend {
         let Some(window) = self.window() else {
             return;
         };
-        self.settings.forget_source(&window, index);
+        self.settings.forget_source(&window, handle);
         self.publish_panels();
     }
 
@@ -1571,8 +1571,8 @@ pub(super) fn install_actions(window: &AppWindow, clipboard: app_transfer::Clipb
         with_backend(|backend| backend.set_number(id.as_str(), value));
     });
     actions.on_press(|id| with_backend(|backend| backend.press(id.as_str())));
-    actions.on_remove_item(|id, index| {
-        with_backend(|backend| backend.remove_item(id.as_str(), index));
+    actions.on_remove_item(|id, handle| {
+        with_backend(|backend| backend.remove_item(id.as_str(), handle));
     });
     actions.on_apply_stored_quick_preset(|name| {
         with_backend(|backend| {

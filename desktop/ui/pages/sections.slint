@@ -85,6 +85,8 @@ component Tip inherits HorizontalLayout {
 }
 
 component SystemLink inherits HorizontalLayout {
+    forward-focus: open;
+    out property <bool> focused: open.keyboard-focused;
     in property <string> title;
     in property <string> text;
     in property <SystemPage> page;
@@ -107,8 +109,9 @@ component SystemLink inherits HorizontalLayout {
             wrap: word-wrap;
         }
     }
-    Button {
+    open := Button {
         text: @tr("Open");
+        accessible-label: self.text + " · " + root.title;
         kind: ButtonKind.ghost;
         has-icon: true;
         icon: Icons.external;
@@ -117,19 +120,36 @@ component SystemLink inherits HorizontalLayout {
 }
 
 component SystemActions inherits Panel {
+    // When the links move across the source list in Tab order, retain the focused host action.
+    in-out property <int> active;
+    private property <int> current: bluetooth.focused ? 1 : sound.focused ? 2 : 0;
+    changed current => { root.active = root.current; }
+    init => {
+        if root.active == 1 { bluetooth.focus(); }
+        if root.active == 2 { sound.focus(); }
+    }
     PanelHeading {
         text: AppState.linux ? "Linux" : "Windows";
         icon: Icons.monitor;
     }
-    SystemLink {
-        title: AppState.linux ? "Bluetooth" : @tr("Bluetooth and devices");
-        text: @tr("Pairing and removing devices");
-        page: SystemPage.bluetooth;
-    }
-    SystemLink {
-        title: @tr("Sound");
-        text: @tr("Output device and volume");
-        page: SystemPage.sound;
+    FlexboxLayout {
+        private property <bool> together: self.width >= 600px * Theme.content-scale + Theme.space-4;
+        private property <length> link-width: self.together ? (self.width - Theme.space-4) / 2 : self.width;
+        flex-direction: self.together ? row : column;
+        flex-wrap: no-wrap;
+        spacing: self.together ? Theme.space-4 : 0px;
+        bluetooth := SystemLink {
+            width: parent.link-width;
+            title: AppState.linux ? "Bluetooth" : @tr("Bluetooth and devices");
+            text: @tr("Pairing and removing devices");
+            page: SystemPage.bluetooth;
+        }
+        sound := SystemLink {
+            width: parent.link-width;
+            title: @tr("Sound");
+            text: @tr("Output device and volume");
+            page: SystemPage.sound;
+        }
     }
 }
 
@@ -212,15 +232,15 @@ export component SectionPage inherits VerticalLayout {
         return "";
     }
 
-    // Actions precede the settings in keyboard order, explanations follow them. Both use the
-    // right column on wide pages. A missing group must not reserve a column or a gap.
+    private property <int> active-link;
     private property <bool> has-actions: root.page == Page.connections && AppState.system-settings-available;
     private property <string> note: root.note-for(root.page);
     private property <bool> spatial-warning: root.page == Page.effects && AppState.has-spatial;
     private property <bool> has-help: root.page == Page.sound-modes || root.note != "" || root.spatial-warning;
     private property <bool> has-settings: root.page == Page.sound-modes || AppState.panels.length > 0;
     private property <bool> paired: root.has-settings && (root.has-actions || root.has-help);
-    private property <bool> two-columns: root.wide && root.paired;
+    private property <bool> two-columns: root.wide && root.paired
+        && (!root.has-actions || root.width >= 900px);
     private property <length> side-width: root.two-columns ? GridRules.aside-width(root.width, 280px, 420px, 0.36) : root.width;
     spacing: 0px;
     alignment: start;
@@ -265,23 +285,27 @@ export component SectionPage inherits VerticalLayout {
                 }
             }
         }
-        // Keep all three slots in reading order. An empty slot has no width or gap. Static
+        // Keep the slots in visual and keyboard order. An empty slot has no width or gap. Static
         // flex children keep their focus and let the window measure wrapped text (#355).
         FlexboxLayout {
-            flex-direction: !root.two-columns ? column : root.has-actions ? row-reverse : row;
+            flex-direction: root.two-columns ? row : column;
             flex-wrap: no-wrap;
             spacing: 0px;
             alignment: start;
             cross-axis-alignment: start;
             Stack {
-                width: root.has-actions ? root.side-width + self.padding-left : 0px;
-                padding-left: root.has-actions && root.two-columns ? Theme.space-5 : 0px;
+                width: root.has-actions && !root.two-columns ? parent.width : 0px;
                 padding-bottom: root.has-actions && root.paired && !root.two-columns ? Theme.space-4 : 0px;
-                if root.has-actions: SystemActions { }
+                if root.has-actions && !root.two-columns: SystemActions { active <=> root.active-link; }
             }
             MainColumn {
                 page: root.page;
                 width: root.two-columns ? GridRules.main-width(parent.width, Theme.space-5, root.side-width) : parent.width;
+            }
+            Stack {
+                width: root.has-actions && root.two-columns ? root.side-width + self.padding-left : 0px;
+                padding-left: root.has-actions && root.two-columns ? Theme.space-5 : 0px;
+                if root.has-actions && root.two-columns: SystemActions { active <=> root.active-link; }
             }
             AsideColumn {
                 // The column axis can otherwise shrink a note by one wrapped line.

@@ -250,13 +250,7 @@ pub(super) fn toggle_row(
         enabled,
         reason: reason.into(),
         checked,
-        options: ModelRc::new(VecModel::default()),
-        index: 0,
-        minimum: 0,
-        maximum: 0,
-        step: 0,
-        value: 0,
-        text: slint::SharedString::default(),
+        ..Default::default()
     }
 }
 
@@ -274,21 +268,16 @@ pub(super) fn select_row(
         label: row_label(localized, setting),
         enabled,
         reason: reason.into(),
-        checked: false,
         options: ModelRc::new(VecModel::from(options)),
         index,
-        minimum: 0,
-        maximum: 0,
-        step: 0,
-        value: 0,
-        text: slint::SharedString::default(),
+        ..Default::default()
     }
 }
 
 pub(super) fn list_row(
     localized: &LocalizedText,
     setting: SettingId,
-    options: Vec<slint::SharedString>,
+    sources: Vec<crate::RememberedSource>,
     enabled: bool,
     reason: &str,
 ) -> SettingRow {
@@ -298,14 +287,8 @@ pub(super) fn list_row(
         label: row_label(localized, setting),
         enabled,
         reason: reason.into(),
-        checked: false,
-        options: ModelRc::new(VecModel::from(options)),
-        index: 0,
-        minimum: 0,
-        maximum: 0,
-        step: 0,
-        value: 0,
-        text: slint::SharedString::default(),
+        sources: ModelRc::new(VecModel::from(sources)),
+        ..Default::default()
     }
 }
 
@@ -315,15 +298,8 @@ fn info_row(localized: &LocalizedText, setting: SettingId, text: String) -> Sett
         kind: RowKind::Info,
         label: row_label(localized, setting),
         enabled: true,
-        reason: slint::SharedString::default(),
-        checked: false,
-        options: ModelRc::new(VecModel::default()),
-        index: 0,
-        minimum: 0,
-        maximum: 0,
-        step: 0,
-        value: 0,
         text: text.into(),
+        ..Default::default()
     }
 }
 

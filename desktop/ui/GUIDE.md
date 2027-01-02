@@ -95,9 +95,9 @@ For example, Controls puts the selected earbud and its `Segmented` choice in a s
 Pass the image and caption from the page. Put each extra group inside the header as a
 child so it can wrap as a unit. Omit the entire header when there is nothing to show.
 
-Put independent actions such as the Connections system links before `MainColumn` and
-explanations in `AsideColumn` after it. Use the same controls for both widths and
-change the layout direction. Check both sides of the wrap threshold and Tab to the
+On Connections, put the system links before `MainColumn` in one column and after it when
+they sit to its right. Keep the data fields mounted and restore the active link if it moves.
+Explanations follow the settings. Check both sides of the wrap threshold and Tab to the
 last action at 800×600. Then remove the optional group and check the remaining width.
 
 ## 4. Change layout, alignment, adaptivity or a token

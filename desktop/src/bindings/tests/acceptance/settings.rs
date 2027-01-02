@@ -108,6 +108,8 @@ fn the_a3062_forget_action_tracks_a_source_across_reordering() {
     let ids = handle.dual_connections_peers().unwrap();
     let first = ids.iter().find(|peer| peer.connected).unwrap().id;
     let second = ids.iter().find(|peer| !peer.connected).unwrap().id;
+    let original = setting_row(&window, Page::Connections, "dualConnectionsDevices").unwrap();
+    let chosen = original.sources.row_data(1).expect("the second source");
     // The regular list offers Forget. Exercise Connect and Disconnect through
     // this same session while the virtual device reorders its replies.
     session_command(handle, SessionCommand::DisconnectPeer { id: first }).unwrap();
@@ -128,16 +130,90 @@ fn the_a3062_forget_action_tracks_a_source_across_reordering() {
         );
     }
     settle(&events);
-    let sources = setting_row(&window, Page::Connections, "dualConnectionsDevices").unwrap();
-    assert_eq!(2, sources.options.row_count());
-    actions.invoke_remove_item("dualConnectionsDevices".into(), 1);
+    let source_row = setting_row(&window, Page::Connections, "dualConnectionsDevices").unwrap();
+    assert_eq!(2, source_row.sources.row_count());
+    assert!(
+        source_row
+            .sources
+            .iter()
+            .any(|source| source.handle == chosen.handle && source.label == chosen.label)
+    );
+    actions.invoke_remove_item("dualConnectionsDevices".into(), chosen.handle);
     wait(&window, &events, "the remembered source removed", |w| {
         setting_row(w, Page::Connections, "dualConnectionsDevices")
-            .is_some_and(|row| row.options.row_count() == 1)
+            .is_some_and(|row| row.sources.row_count() == 1)
     });
     let peers = handle.dual_connections_peers().unwrap();
     assert_eq!(first, peers[0].id);
     assert_ne!(second, peers[0].id);
+    stop();
+}
+
+#[test]
+fn remembered_sources_keep_their_handles_when_the_second_entry_is_removed() {
+    let window = seeded_headless_window();
+    let opener = Arc::new(RecordingOpener::new());
+    let ledger = opener.ledger();
+    let saved =
+        DeviceEntry::saved_a3954("A3954".into(), RedactedMac::from_octets(CONTROL_DEVICE_MAC));
+    let events = start_for_test_with_catalog(
+        &window,
+        opener,
+        Catalog::new(vec![saved], None),
+        test_setup(),
+    );
+    wait_for_connected(&window, &events);
+    let actions = window.global::<Actions>();
+    actions.invoke_connect("1".into());
+    wait_for_connected(&window, &events);
+    let setting = "dualConnectionsDevices";
+    let snapshot = |w: &AppWindow| {
+        setting_row(w, Page::Connections, setting)
+            .filter(|row| row.enabled)
+            .map(|row| {
+                row.sources
+                    .iter()
+                    .map(|source| (source.handle, source.label))
+                    .collect::<Vec<_>>()
+            })
+    };
+    actions.invoke_set_toggle("dualConnections".into(), true);
+    wait(&window, &events, "four confirmed sources", |w| {
+        snapshot(w).is_some_and(|items| items.len() == 4)
+    });
+    let mut expected = snapshot(&window).unwrap();
+    // Only the first peer is the current virtual host. Use the same on-screen position twice.
+    for _ in 0..2 {
+        let handle = expected.remove(1).0;
+        actions.invoke_remove_item(setting.into(), handle);
+        wait(&window, &events, "remaining ordinals stay unchanged", |w| {
+            snapshot(w).as_ref() == Some(&expected)
+        });
+        let before = ledger.frames().len();
+        actions.invoke_remove_item(setting.into(), handle);
+        settle(&events);
+        assert_eq!(
+            ledger.frames().len(),
+            before,
+            "a stale action writes nothing"
+        );
+    }
+    let stale = expected[1].0;
+    actions.invoke_set_toggle("dualConnections".into(), false);
+    wait(&window, &events, "the source list was disabled", |w| {
+        setting_row(w, Page::Connections, "dualConnections")
+            .is_some_and(|row| !row.checked && row.enabled)
+    });
+    actions.invoke_set_toggle("dualConnections".into(), true);
+    wait(&window, &events, "fresh source handles", |w| {
+        snapshot(w).is_some_and(|items| {
+            items.len() == expected.len() && items.iter().all(|(id, _)| *id > stale)
+        })
+    });
+    let before = ledger.frames().len();
+    actions.invoke_remove_item(setting.into(), stale);
+    settle(&events);
+    assert_eq!(ledger.frames().len(), before);
     stop();
 }
 
@@ -178,7 +254,7 @@ fn the_a3954_review_exports_sanitized_peer_frames_after_link_loss() {
     connected(true);
     wait(&window, &events, "the source list", |w| {
         setting_row(w, Page::Connections, "dualConnectionsDevices")
-            .is_some_and(|row| row.options.row_count() == 4)
+            .is_some_and(|row| row.sources.row_count() == 4)
     });
     assert_window_redacted(&window);
     actions.invoke_navigate(Page::Diagnostics);
