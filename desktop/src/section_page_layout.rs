@@ -258,11 +258,18 @@ mod tests {
         for _ in 0..9 {
             key(&window, "\t");
         }
-        let reset = rectangle(&text(&window, "Сбросить"));
         let viewport = ElementHandle::find_by_element_id(&window, "AppWindow::scroll")
             .next()
             .expect("page viewport");
-        assert!(inside(reset, rectangle(&viewport)));
+        for width in [800., 1600., 800., 1600.] {
+            window.window().set_size(LogicalSize::new(width, 600.));
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(300));
+            let reset = rectangle(&text(&window, "Сбросить"));
+            assert!(
+                inside(reset, rectangle(&viewport)),
+                "the focused reset action stays visible at {width}: {reset:?}"
+            );
+        }
         key(&window, "\n");
         assert_eq!(&*pressed.borrow(), &["resetButtonsToDefault"]);
     }
@@ -446,6 +453,11 @@ mod tests {
                     shown_window(width, PROBE_HEIGHT * content_scale, content_scale, page, 0);
                 let aside = aside(&window);
                 let column = rectangle(&aside);
+                let section = rectangle(&one(&window, "SectionPage"));
+                assert!(
+                    inside(column, section),
+                    "{page:?} fully fits the scroll content at {width} px and {content_scale}: {column:?} in {section:?}"
+                );
                 for (label, left, top, right, bottom) in subtree(&aside) {
                     let Some(label) = label.filter(|label| !label.is_empty()) else {
                         continue;

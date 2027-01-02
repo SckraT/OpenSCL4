@@ -1,7 +1,7 @@
 //! Regression tests for the actual release window's usable page width and responsive controls (#621).
 
 /// Content scale and first whole logical window width with labels (#672).
-pub(crate) const SIDEBAR_TRANSITIONS: [(f32, u16); 3] = [(1., 1184), (1.1, 1208), (1.25, 1243)];
+pub const SIDEBAR_TRANSITIONS: [(f32, u16); 3] = [(1., 1184), (1.1, 1208), (1.25, 1243)];
 
 #[cfg(test)]
 mod tests {

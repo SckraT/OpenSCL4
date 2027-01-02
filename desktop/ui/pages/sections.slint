@@ -11,7 +11,7 @@ import { PageHeading } from "../shell.slint";
 
 component MainColumn inherits Stack {
     in property <Page> page;
-    min-height: self.preferred-height;
+    height: self.preferred-height;
     gap: Theme.space-4;
     alignment: start;
     if root.page == Page.sound-modes: ModesPanel { }
@@ -137,7 +137,9 @@ component AsideColumn inherits Stack {
     in property <Page> page;
     in property <string> note;
     in property <bool> spatial-warning;
-    min-height: self.preferred-height;
+    // Let wrapped notes determine the column's full height even when the flex layout
+    // initially measures them at their unwrapped width.
+    height: self.preferred-height;
     gap: Theme.space-4;
     alignment: start;
     if root.page == Page.sound-modes: Panel {
@@ -220,7 +222,8 @@ export component SectionPage inherits VerticalLayout {
     private property <bool> spatial-warning: root.page == Page.effects && AppState.has-spatial;
     private property <bool> has-help: root.page == Page.sound-modes || root.note != "" || root.spatial-warning;
     private property <bool> has-settings: root.page == Page.sound-modes || AppState.panels.length > 0;
-    private property <bool> two-columns: root.wide && root.has-settings && (root.has-actions || root.has-help);
+    private property <bool> paired: root.has-settings && (root.has-actions || root.has-help);
+    private property <bool> two-columns: root.wide && root.paired;
     private property <length> side-width: root.two-columns ? GridRules.aside-width(root.width, 280px, 420px, 0.36) : root.width;
     spacing: 0px;
     PageHeading { page: root.page; }
@@ -260,24 +263,28 @@ export component SectionPage inherits VerticalLayout {
                 }
             }
         }
-        // Keep the controls alive through a resize. The window's ScrollArea owns the entire
-        // natural height, including a help column taller than the settings (#355).
+        // Keep both layout children stable. A conditional flex child can report the height of
+        // unwrapped text to the window's ScrollArea (#355). The secondary stack goes first in
+        // Tab order for system actions. Noninteractive help follows the settings visually.
         FlexboxLayout {
-            flex-direction: !root.two-columns ? column : root.has-actions ? row-reverse : row;
+            flex-direction: root.two-columns ? row-reverse : root.has-actions ? column : column-reverse;
             flex-wrap: no-wrap;
-            spacing: root.two-columns ? Theme.space-5 : Theme.space-4;
+            spacing: !root.paired ? 0px : root.two-columns ? Theme.space-5 : Theme.space-4;
             alignment: start;
             cross-axis-alignment: start;
-            if root.has-actions: SystemActions { width: root.side-width; }
-            if root.has-settings: MainColumn {
+            Stack {
+                width: root.side-width;
+                height: self.preferred-height;
+                if root.has-actions: SystemActions { }
+                if root.has-help: AsideColumn {
+                    page: root.page;
+                    note: root.note;
+                    spatial-warning: root.spatial-warning;
+                }
+            }
+            MainColumn {
                 page: root.page;
                 width: root.two-columns ? GridRules.main-width(parent.width, parent.spacing, root.side-width) : parent.width;
-            }
-            if root.has-help: AsideColumn {
-                page: root.page;
-                note: root.note;
-                spatial-warning: root.spatial-warning;
-                width: root.side-width;
             }
         }
     }
