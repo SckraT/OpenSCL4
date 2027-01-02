@@ -4372,7 +4372,12 @@ closeToTray = false
                     $last[0].Action.Bottom -le $last[0].Card.Bottom + 2 -and
                     $last[0].Action.Top -ge $last[0].Card.Top - 2)
                 $bottomAdds = @(Find-Pattern-Elements "^$([regex]::Escape($addName))$" ([System.Windows.Automation.InvokePattern]::Pattern))
-                Check "the last row $where has no extra Add action" ($bottomAdds.Count -eq 0)
+                # UIA may retain the scrolled heading. A duplicate anywhere, or an Add action
+                # at the height of the last row or below it, is still a failure.
+                Check "the last row $where has no extra Add action" (
+                    $bottomAdds.Count -eq 0 -or
+                    ($bottomAdds.Count -eq 1 -and $last.Count -eq 1 -and
+                        ($bottomAdds[0].Current.BoundingRectangle.Bottom / $deviceDpi) -le $last[0].Card.Top + 2))
                 Save-Screenshot "$shotName-bottom" $devicesHandle
                 Scroll-Top
             }

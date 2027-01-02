@@ -307,11 +307,18 @@ fn diagnostics_copy_logs_writes_the_current_log_without_starting_a_capture() {
         resize(window, 1280., 820.);
         let state = window.global::<AppState>();
         let step = state.get_diagnostic_step();
+        *seams.clipboard.lock().unwrap() = Some("before".to_owned());
         click(&unique_button(window, "Copy logs"));
         let clipboard = seams.clipboard.lock().unwrap();
         let copied = clipboard.as_deref().expect("logs on the clipboard");
-        assert!(copied.starts_with(concat!("OpenSCL4 ", env!("CARGO_PKG_VERSION"), " ")));
-        assert!(copied == crate::logs::recent());
+        // Other tests can append to the process log between the click and this check.
+        let header = format!(
+            "OpenSCL4 {} ({}, {})\n",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        );
+        assert!(copied.starts_with(&header));
         assert_eq!(state.get_toast(), crate::ToastKind::Copied);
         assert_eq!(state.get_diagnostic_step(), step);
     });

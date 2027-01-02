@@ -786,6 +786,7 @@ component MainColumn inherits VerticalLayout {
     if AppState.eq-presets.length > 0: VerticalLayout {
         spacing: 10px;
         FlexboxLayout {
+            width: root.width;
             spacing: 7px;
             for preset in AppState.eq-presets: Chip {
                 text: preset.label;
@@ -803,6 +804,7 @@ component MainColumn inherits VerticalLayout {
         }
     }
     if root.compact && AppState.has-saved-profiles: FlexboxLayout {
+        width: root.width;
         spacing: Theme.space-2;
         ProfileLauncher {
             tool: ProfileTool.profiles;
@@ -877,20 +879,21 @@ export component EqualizerPage inherits VerticalLayout {
             text: @tr("Only one earbud is connected. The equalizer is unavailable, LDAC cannot be switched, and other settings can still be changed.");
         }
         // set widths: the chips wrap, and need to know their width to know their height
-        HorizontalLayout {
-            spacing: 20px;
-            private property <length> aside-width: GridRules.aside-width(self.width, 280px, 380px, 0.34);
+        GridLayout {
+            spacing: root.paired ? 20px : root.has-note ? Theme.space-4 : 0px;
             MainColumn {
                 compact: !root.paired;
-                width: root.paired ? GridRules.main-width(parent.width, parent.spacing, parent.aside-width) : parent.width;
+                row: 0;
+                col: 0;
+                width: root.paired ? GridRules.main-width(parent.width, parent.spacing, aside.width) : parent.width;
             }
-            if root.paired: AsideColumn {
-                wide: true;
-                width: parent.aside-width;
+            aside := AsideColumn {
+                wide: root.paired;
+                row: root.paired ? 0 : 1;
+                col: root.paired ? 1 : 0;
+                width: root.paired ? GridRules.aside-width(parent.width, 280px, 380px, 0.34) : parent.width;
             }
         }
-        // Keep the compact warning in the page's scroll extent, even with wrapped chips.
-        if !root.paired && root.has-note: AsideColumn { wide: false; }
     }
 }
 
