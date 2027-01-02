@@ -79,6 +79,14 @@ mod tests {
                         .match_type_name("Image")
                         .find_all();
                     assert_eq!(images.len(), usize::from(with_image));
+                    assert!(
+                        header
+                            .query_descendants()
+                            .match_accessible_role(AccessibleRole::Image)
+                            .find_first()
+                            .is_none(),
+                        "the art adds no unnamed item to the reading order"
+                    );
                     let label = text(&window, "SOUNDCORE · A3954").expect("model code");
                     let inset = label.absolute_position().x - bounds.0;
                     let expected = if with_image { 20. + 96. + 16. } else { 20. };

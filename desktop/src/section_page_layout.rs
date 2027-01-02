@@ -481,6 +481,35 @@ mod tests {
     }
 
     #[test]
+    fn case_charge_is_a_single_named_reading_and_unknown_charge_takes_no_space() {
+        platform();
+        let window = shown_window(800., 600., 1.25, Page::Case, 0);
+        let header = one(&window, "SectionHeader");
+        let reading = text_in(&window, &header, "Case: 100%");
+        assert_eq!(
+            reading.accessible_role(),
+            Some(i_slint_backend_testing::AccessibleRole::Text)
+        );
+        assert!(
+            header
+                .query_descendants()
+                .match_accessible_role(i_slint_backend_testing::AccessibleRole::Image)
+                .find_first()
+                .is_none()
+        );
+        window.global::<AppState>().set_case_battery("".into());
+        i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+        assert!(
+            ElementHandle::find_by_element_type_name(&window, "SectionHeader")
+                .next()
+                .is_none()
+        );
+        let heading = rectangle(&one(&window, "PageHeading"));
+        let settings = rectangle(&one(&window, "MainColumn"));
+        assert!((settings.1 - heading.3).abs() <= TOLERANCE);
+    }
+
+    #[test]
     fn system_links_precede_settings_in_one_column_and_leave_no_gap_when_absent() {
         platform();
         let window = shown_window(800., PROBE_HEIGHT, 1., Page::Connections, 0);

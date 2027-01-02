@@ -133,7 +133,7 @@ mod tests {
                         enabled: true,
                         ..Default::default()
                     }])),
-                }])))
+                }])));
             }
             _ => {}
         }
