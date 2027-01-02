@@ -403,6 +403,7 @@ function Test-Plan690Diagnostics {
 }
 
 function Test-Plan690Settings {
+    $settingsConfig = $matrixConfig
     $settings = Get-Plan690Label 'Settings' 'Настройки'
     $appearance = Get-Plan690Label 'Appearance' 'Внешний вид'
     $shortcut = Get-Plan690Label 'Edit home screen' 'Изменить главный экран'

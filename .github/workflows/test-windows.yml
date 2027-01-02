@@ -177,7 +177,8 @@ jobs:
                       pwsh -NoLogo -NoProfile -File scripts/desktop-app-check.ps1 -SettingsOnly -Language $language -ExePath $exe -OutDir $outDir.FullName -EvidenceSet 690 2>&1 | Tee-Object $result
                   }
                   $rc = $LASTEXITCODE
-                  $checks = Join-Path $outDir.FullName "690-app-check-$language-checks.txt"
+                  $checksFile = if ($case -eq 'SettingsOnly') { "690-layout-app-check-$language-checks.txt" } else { "690-app-check-$language-checks.txt" }
+                  $checks = Join-Path $outDir.FullName $checksFile
                   $verified = (Test-Path -LiteralPath $checks) -and (Select-String -Quiet -LiteralPath $checks -Pattern $marker)
                   "Verified=$verified Lang=$language Scenario=$case" | Tee-Object "$dir/source.txt" -Append
                   if (!$verified -or $rc -ne 0 -or -not (Select-String -Quiet -Path $result -Pattern '^PASSED: \d+ checks')) {
