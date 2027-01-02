@@ -166,6 +166,7 @@ impl<'a> Menu<'a> {
             }
             self.tab(page).mock_single_click(PointerEventButton::Left);
             assert_eq!(page, window.global::<AppState>().get_page());
+            assert_eq!(Some(true), self.tab(page).accessible_item_selectable());
             assert_eq!(Some(true), self.tab(page).accessible_item_selected());
         }
     }
