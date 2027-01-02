@@ -217,6 +217,24 @@ fn matrix(menu: &Menu, check: impl Fn(&Menu)) {
 }
 
 #[test]
+fn the_device_switch_opens_my_devices_from_the_keyboard_across_a_resize() {
+    with_a3954(|window| {
+        let state = window.global::<AppState>();
+        window.global::<Actions>().invoke_navigate(Page::Overview);
+        key(window, Key::Tab);
+        for width in [1280., 800.] {
+            resize(window, width, 600.);
+            assert_eq!(Page::Overview, state.get_page());
+            press_key(window, " ");
+            assert_eq!(Page::Devices, state.get_page());
+            window.global::<Actions>().invoke_navigate(Page::Overview);
+        }
+        key(window, Key::Tab);
+        Menu::new(window).assert_focus(Page::Overview);
+    });
+}
+
+#[test]
 fn the_a3954_sidebar_scrolls_independently_and_every_tab_accepts_a_click() {
     with_a3954(|window| matrix(&Menu::new(window), |menu| menu.pointer()));
 }
@@ -225,7 +243,8 @@ fn the_a3954_sidebar_scrolls_independently_and_every_tab_accepts_a_click() {
 fn the_a3954_sidebar_keeps_keyboard_focus_visible_in_both_directions() {
     with_a3954(|window| {
         let menu = Menu::new(window);
-        // Shift+Tab ends each pass on the first tab, where the next traversal starts.
+        // The device switch precedes Overview. Shift+Tab ends each pass on the first tab.
+        key(menu.window, Key::Tab);
         key(menu.window, Key::Tab);
         matrix(&menu, |m| m.keyboard());
         // A focused row takes precedence over the selected Overview when the labels appear.
@@ -234,10 +253,26 @@ fn the_a3954_sidebar_keeps_keyboard_focus_visible_in_both_directions() {
             key(menu.window, Key::Tab);
         }
         menu.assert_focus(Page::About);
-        resize(menu.window, 1031., 600.);
-        menu.assert_focus(Page::About);
-        resize(menu.window, 1280., 600.);
-        menu.assert_focus(Page::About);
+        for (index, (_, threshold)) in crate::page_width_layout::SIDEBAR_TRANSITIONS
+            .into_iter()
+            .enumerate()
+        {
+            window
+                .global::<Actions>()
+                .invoke_set_content_scale(index as i32);
+            for width in [
+                1031,
+                threshold - 1,
+                threshold,
+                threshold + 1,
+                1280,
+                threshold - 1,
+            ] {
+                resize(menu.window, f32::from(width), 600.);
+                menu.assert_focus(Page::About);
+                assert_eq!(Page::Overview, window.global::<AppState>().get_page());
+            }
+        }
     });
 }
 
@@ -275,6 +310,7 @@ fn clicking_a_different_tab_moves_keyboard_focus_before_a_resize() {
     with_a3954(|window| {
         resize(window, 1280., 820.);
         let menu = Menu::new(window);
+        key(window, Key::Tab);
         key(window, Key::Tab);
         menu.assert_focus(Page::Overview);
         menu.tab(Page::About)

@@ -6,6 +6,17 @@ import { AppState, Actions, Page, Connection } from "types.slint";
 import { Strings } from "strings.slint";
 import { Icon, TextLink, Divider } from "components/basics.slint";
 
+component NavigationFocus inherits FocusScope {
+    in property <Page> page;
+    key-pressed(event) => {
+        if event.text == " " || event.text == "\n" {
+            Actions.navigate(root.page);
+            return accept;
+        }
+        reject
+    }
+}
+
 component NavItem inherits Rectangle {
     in property <Page> page;
     in property <bool> compact;
@@ -23,7 +34,7 @@ component NavItem inherits Rectangle {
             root.reveal(root.absolute-position.y, root.height);
         }
     }
-    height: 34px;
+    height: max(34px, row.preferred-height + 2 * Theme.space-1);
     border-radius: 12px;
     background: active ? Theme.primary-container : touch.has-hover ? Theme.hover : transparent;
     accessible-role: tab;
@@ -40,28 +51,23 @@ component NavItem inherits Rectangle {
         border-width: 2px;
         border-color: Theme.primary;
     }
-    focus := FocusScope {
+    if root.compact: Tooltip { text: @markdown("\{Strings.title(root.page)}"); }
+    focus := NavigationFocus {
+        page: root.page;
         focus-gained => { root.list-focused = true; }
         focus-lost => { root.list-focused = false; }
-        key-pressed(event) => {
-            if event.text == " " || event.text == "\n" {
-                Actions.navigate(root.page);
-                return accept;
-            }
-            reject
-        }
     }
-    HorizontalLayout {
-        padding-left: root.compact ? 0px : 11px;
-        padding-right: root.compact ? 0px : 8px;
-        spacing: 10px;
+    row := HorizontalLayout {
+        padding-left: root.compact ? 0px : Theme.space-2;
+        padding-right: root.compact ? 0px : Theme.space-2;
+        spacing: Theme.space-2;
         alignment: root.compact ? center : start;
+        cross-axis-alignment: center;
         Icon {
             source: Strings.icon(root.page);
             tint: root.active ? Theme.on-primary-container : Theme.text;
             width: 19px;
             height: 19px;
-            y: (parent.height - self.height) / 2;
         }
         if !root.compact: Text {
             text: Strings.title(root.page);
@@ -69,7 +75,7 @@ component NavItem inherits Rectangle {
             font-size: Theme.font-body;
             font-weight: root.active ? 600 : 400;
             vertical-alignment: center;
-            overflow: elide;
+            wrap: word-wrap;
             horizontal-stretch: 1;
         }
     }
@@ -103,13 +109,16 @@ component DeviceSwitch inherits Rectangle {
     private property <bool> live: AppState.connection == Connection.connected;
     private property <bool> recovering: AppState.connection == Connection.recovering;
     border-radius: 16px;
-    border-width: 1px;
-    border-color: Theme.line;
+    border-width: focus.has-focus ? 2px : 1px;
+    border-color: focus.has-focus ? Theme.primary : Theme.line;
     background: touch.has-hover ? Theme.hover : Theme.bg;
     height: 54px;
     accessible-role: button;
-    accessible-label: AppState.device-name;
+    accessible-label: AppState.device-name == "" ? Strings.title(Page.devices) : AppState.device-name;
     accessible-action-default => { Actions.navigate(Page.devices); }
+    forward-focus: focus;
+    focus := NavigationFocus { page: Page.devices; }
+    if root.compact: Tooltip { text: @markdown("\{Strings.title(Page.devices)}"); }
     HorizontalLayout {
         padding: 9px;
         spacing: 9px;
@@ -154,7 +163,10 @@ component DeviceSwitch inherits Rectangle {
     }
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { Actions.navigate(Page.devices); }
+        clicked => {
+            focus.focus();
+            Actions.navigate(Page.devices);
+        }
     }
 }
 

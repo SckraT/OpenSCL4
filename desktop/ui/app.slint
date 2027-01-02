@@ -28,12 +28,17 @@ export { SelectRules } from "components/select.slint";
 
 // The shell's responsive allocation, shared by its real window and the boundary tests.
 export global PageWidthRules {
+    out property <length> compact-sidebar-width: 68px;
     out property <length> expanded-sidebar-width: 236px * Theme.content-scale;
-    // Spend only the additional width beyond the compact rail's breakpoint: expanding the navigation
-    // must not take back space the page already had (#621). The window reveals the labels only once
-    // the full scaled column fits; the rail and its tab instances stay in place during the transition.
+    // At 100 % the page keeps 880 px plus two 28 px margins and the ScrollArea gutter. The
+    // workspace budget stays fixed when zooming, so the existing page rules can still drop columns.
+    private property <length> workspace: 948px;
     public pure function sidebar-width(window-width: length) -> length {
-        return min(expanded-sidebar-width, 68px + max(0px, window-width - 1030px));
+        return window-width < workspace + expanded-sidebar-width ? compact-sidebar-width : expanded-sidebar-width;
+    }
+    // While the full column cannot fit, share its spare space between the page margins (#672).
+    public pure function extra-margin(scroll-width: length, compact: bool) -> length {
+        return compact ? max(0px, scroll-width - workspace) / 2 : 0px;
     }
     // Increase the two page margins using only additional viewport width. The viewport already excludes
     // the scroll gutter; both padding and column selection use it, not the outer window width.
@@ -68,8 +73,10 @@ export component AppWindow inherits Window {
     icon: @image-url("icons/app.svg");
 
     private property <length> sidebar-width: PageWidthRules.sidebar-width(root.width);
-    private property <length> page-padding: PageWidthRules.page-padding(scroll.visible-width);
-    private property <length> page-width: PageWidthRules.page-width(scroll.visible-width);
+    private property <length> extra-margin: PageWidthRules.extra-margin(scroll.width, sidebar.compact);
+    private property <length> viewport: scroll.visible-width - 2 * root.extra-margin;
+    private property <length> page-padding: PageWidthRules.page-padding(root.viewport);
+    private property <length> page-width: PageWidthRules.page-width(root.viewport);
     private property <bool> wide-page: PageWidthRules.wide-page(root.page-width);
     private property <bool> wide-section: PageWidthRules.wide-section(root.page-width);
     // The diagnostics page is a page of the whole window, not of the connected device: it has its own steps and no
@@ -87,7 +94,7 @@ export component AppWindow inherits Window {
 
     // placed by hand: the sidebar's width follows the window's, so it must not be part of the window's own layout
     sidebar := Sidebar {
-        compact: root.sidebar-width < PageWidthRules.expanded-sidebar-width;
+        compact: root.sidebar-width == PageWidthRules.compact-sidebar-width;
         x: 0px;
         y: 0px;
         width: root.sidebar-width;
@@ -103,7 +110,9 @@ export component AppWindow inherits Window {
                 vertical-stretch: 1;
                 content := VerticalLayout {
                     width: scroll.visible-width;
-                    padding: root.page-padding;
+                    padding-left: root.page-padding + root.extra-margin;
+                    padding-right: root.page-padding + root.extra-margin;
+                    padding-bottom: root.page-padding;
                     padding-top: 24px;
                     spacing: 16px;
                     alignment: start;

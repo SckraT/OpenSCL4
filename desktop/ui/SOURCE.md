@@ -51,6 +51,8 @@ The donor revision below is the same `c1bf3e6` for every entry unless stated oth
 
 The monotonic page-width and single-instance responsive layouts (#621) in the shell, ScrollArea and page
 components are OpenSCL4's own changes. They use Slint's runtime layout positions and direction; no further donor source was copied.
+The two sidebar widths, compensating margins, compact tooltips and keyboard device switch (#672) are also
+OpenSCL4's own additions to `app.slint` and `shell.slint`.
 
 ## What did not cross
 
