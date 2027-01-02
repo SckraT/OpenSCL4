@@ -141,8 +141,8 @@ msgstr "কেসের স্ক্রিনের ফাংশন এবং �
 msgid "Battery, firmware and serial numbers."
 msgstr "ব্যাটারি, ফার্মওয়্যার এবং সিরিয়াল নম্বর।"
 
-msgid "All your familiar headphones in one place."
-msgstr "আপনার পরিচিত সব হেডফোন এক জায়গায়।"
+msgid "Saved headphones and speakers."
+msgstr "সংরক্ষিত হেডফোন ও স্পিকার।"
 
 msgid "An app that feels comfortable to use."
 msgstr "ব্যবহারে আরামদায়ক একটি অ্যাপ।"
@@ -257,6 +257,9 @@ msgstr "বন্ধ করুন"
 msgid "Open"
 msgstr "খুলুন"
 
+msgid "Firmware Version"
+msgstr "ফার্মওয়্যার সংস্করণ"
+
 msgid "Forget device"
 msgstr "ডিভাইস ভুলে যান"
 
@@ -268,9 +271,6 @@ msgstr "সংরক্ষিত ডিভাইস · সংযুক্ত ন
 
 msgid "Add device"
 msgstr "ডিভাইস যোগ করুন"
-
-msgid "A model, then its paired device"
-msgstr "প্রথমে মডেল, তারপর জোড়া লাগানো ডিভাইস"
 
 msgid "Your sound starts here."
 msgstr "আপনার সাউন্ড এখান থেকে শুরু।"

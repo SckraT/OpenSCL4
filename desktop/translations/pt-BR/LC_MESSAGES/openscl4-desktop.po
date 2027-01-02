@@ -141,8 +141,8 @@ msgstr "As funções da tela do estojo e o estado dele."
 msgid "Battery, firmware and serial numbers."
 msgstr "Bateria, firmware e números de série."
 
-msgid "All your familiar headphones in one place."
-msgstr "Todos os seus fones conhecidos em um só lugar."
+msgid "Saved headphones and speakers."
+msgstr "Fones de ouvido e caixas de som salvos."
 
 msgid "An app that feels comfortable to use."
 msgstr "Um app confortável de usar."
@@ -257,6 +257,9 @@ msgstr "Fechar"
 msgid "Open"
 msgstr "Abrir"
 
+msgid "Firmware Version"
+msgstr "Versão do firmware"
+
 msgid "Forget device"
 msgstr "Esquecer dispositivo"
 
@@ -268,9 +271,6 @@ msgstr "Dispositivo salvo · Não conectado"
 
 msgid "Add device"
 msgstr "Adicionar dispositivo"
-
-msgid "A model, then its paired device"
-msgstr "Um modelo, depois o dispositivo pareado"
 
 msgid "Your sound starts here."
 msgstr "Seu som começa aqui."

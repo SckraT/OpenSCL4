@@ -141,8 +141,8 @@ msgstr "Die Funktionen des Case-Displays und der Zustand des Case."
 msgid "Battery, firmware and serial numbers."
 msgstr "Akku, Firmware und Seriennummern."
 
-msgid "All your familiar headphones in one place."
-msgstr "All deine vertrauten Kopfhörer an einem Ort."
+msgid "Saved headphones and speakers."
+msgstr "Gespeicherte Kopfhörer und Lautsprecher."
 
 msgid "An app that feels comfortable to use."
 msgstr "Eine App, die sich angenehm bedienen lässt."
@@ -257,6 +257,9 @@ msgstr "Schließen"
 msgid "Open"
 msgstr "Öffnen"
 
+msgid "Firmware Version"
+msgstr "Firmwareversion"
+
 msgid "Forget device"
 msgstr "Gerät entfernen"
 
@@ -268,9 +271,6 @@ msgstr "Gespeichertes Gerät · Nicht verbunden"
 
 msgid "Add device"
 msgstr "Gerät hinzufügen"
-
-msgid "A model, then its paired device"
-msgstr "Ein Modell, dann das gekoppelte Gerät"
 
 msgid "Your sound starts here."
 msgstr "Hier beginnt dein Klang."

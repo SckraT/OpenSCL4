@@ -1180,20 +1180,19 @@ mod page_heading {
 
 #[cfg(test)]
 mod device_cards {
-    //! #342: the devices grid at the application content scale.
-    //!
-    //! The card keeps a fixed image and padding while its captions and action are theme dimensions, so those grow with
-    //! the content scale. A 340 px cell was therefore shorter than the card's own content at 110 % and 125 %, and the
-    //! action left the card's background. The test measures the card as the region an accessibility adapter sees and
-    //! the action as a button inside that region, so it checks the drawn card instead of repeating the page's numbers.
+    //! #342 and #676: measure the real window's device regions and controls. The cell must
+    //! still contain its action when scaled, and the header, row and grid must preserve
+    //! the same catalog actions as records are added, removed and reconnected.
 
+    use std::cell::Cell;
+    use std::rc::Rc;
     use std::time::Duration;
 
     use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
     use slint::{ComponentHandle, ModelRc, VecModel};
 
     use super::headless::install_platform;
-    use crate::{AppState, AppWindow, Connection, DeviceCard, DeviceUnavailable, Theme};
+    use crate::{Actions, AppState, AppWindow, Connection, DeviceCard, DeviceUnavailable, Theme};
 
     /// The content scales the Settings page offers.
     const CONTENT_SCALES: [f32; 3] = [1.0, 1.1, 1.25];
@@ -1211,7 +1210,7 @@ mod device_cards {
             art: slint::Image::default(),
             current,
             demo,
-            forgettable: true,
+            forgettable: !demo,
             unavailable: DeviceUnavailable::None,
             unavailable_saved: "".into(),
             unavailable_detected: "".into(),
@@ -1275,40 +1274,325 @@ mod device_cards {
             .unwrap_or_else(|| panic!("the {name} card is a region in the accessibility tree"))
     }
 
-    /// The Add card's cell: the page heading offers an "Add device" action too, and the cell is the taller button.
-    fn add_card(window: &AppWindow) -> ElementHandle {
+    #[test]
+    fn only_one_add_action_is_offered_when_the_number_of_records_changes() {
+        install_platform();
+        let window = show_devices_window(1.);
+        for count in [0, 1, 2, 3, 5, 2, 1, 0] {
+            let cards = (0..count)
+                .map(|index| card(&format!("Speaker {index}"), "A3116", index == 0, false))
+                .collect::<Vec<_>>();
+            window
+                .global::<AppState>()
+                .set_devices(ModelRc::new(VecModel::from(cards)));
+            window
+                .window()
+                .set_size(slint::LogicalSize::new(800., 2200.));
+            settle(&window);
+            let adds = elements(&window, AccessibleRole::Button)
+                .into_iter()
+                .filter(|button| button.accessible_label().as_deref() == Some("Add device"))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                adds.len(),
+                1,
+                "{count} records must offer one Add device action"
+            );
+            let regions = elements(&window, AccessibleRole::Region);
+            assert_eq!(regions.len(), count);
+            if let Some(first) = regions.first() {
+                assert!(Rect::of(&adds[0]).bottom <= Rect::of(first).top);
+                let page = ElementQuery::from_root(&window)
+                    .match_type_name("DevicesPage")
+                    .find_first()
+                    .unwrap();
+                let bottom = Rect::of(regions.last().unwrap()).bottom;
+                assert!(
+                    (Rect::of(&page).bottom - bottom).abs() <= 1.,
+                    "the page ends at its last device, count={count}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn one_device_uses_a_compact_row_with_actions_and_optional_firmware() {
+        install_platform();
+        let name = "Liberty 4 Pro · Очень длинное имя наушников пользователя с пробелами и без_пробелов_в_конце_строки";
+        let firmware = "01.00 / 01.00 / 01.58";
+        for scale in CONTENT_SCALES {
+            let window = show_devices_window(scale);
+            let state = window.global::<AppState>();
+            for (locale, open, forget, dark) in [
+                ("en", "Open", "Forget device", false),
+                ("ru", "Открыть", "Забыть устройство", true),
+            ] {
+                slint::select_bundled_translation(locale).unwrap();
+                window.global::<Theme>().set_dark(dark);
+                for (width, height) in [(800., 600.), (1280., 820.), (800., 600.)] {
+                    window
+                        .window()
+                        .set_size(slint::LogicalSize::new(width, height));
+                    for version in [firmware, ""] {
+                        let mut record = card(name, "A3954", true, false);
+                        record.firmware = version.into();
+                        state.set_devices(ModelRc::new(VecModel::from(vec![record])));
+                        settle(&window);
+                        let row = card_region(&window, name);
+                        let bounds = Rect::of(&row);
+                        assert!(
+                            bounds.height() < CELL_HEIGHT_AT_100 * scale * 0.8,
+                            "one record is a row: {bounds:?}"
+                        );
+                        assert!(
+                            bounds.right <= width && bounds.bottom <= height,
+                            "{bounds:?}"
+                        );
+                        let action = Rect::of(&action_button(&row, open));
+                        let remove = Rect::of(&action_button(&row, forget));
+                        assert!(bounds.contains(action) && bounds.contains(remove));
+                        assert!(!action.overlaps(remove));
+                        let mut found = false;
+                        for text in row
+                            .query_descendants()
+                            .match_accessible_role(AccessibleRole::Text)
+                            .find_all()
+                        {
+                            if text.accessible_label().as_deref() == Some(open) {
+                                continue; // the label inside the action itself
+                            }
+                            let rect = Rect::of(&text);
+                            assert!(
+                                bounds.contains(rect)
+                                    && !action.overlaps(rect)
+                                    && !remove.overlaps(rect),
+                                "{bounds:?} {rect:?} {action:?} {remove:?}"
+                            );
+                            if text.accessible_label().as_deref() == Some(firmware) {
+                                found = true;
+                            }
+                        }
+                        assert_eq!(found, !version.is_empty());
+                    }
+                }
+            }
+            window.hide().unwrap();
+        }
+    }
+
+    fn key(window: &AppWindow, text: &str) {
+        use slint::platform::WindowEvent;
+        window
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+        window
+            .window()
+            .dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(20));
+    }
+
+    #[test]
+    fn cancelled_add_and_forget_keep_records_and_removal_restores_add_focus() {
+        install_platform();
+        let window = show_devices_window(1.);
+        let state = window.global::<AppState>();
+        let actions = window.global::<Actions>();
+        let weak = window.as_weak();
+        actions.on_open_add_device(move || weak.unwrap().global::<AppState>().set_adding(true));
+        let forgotten = Rc::new(Cell::new(None));
+        let target = forgotten.clone();
+        actions.on_forget(move |mac| target.set(Some(mac)));
+        for count in (1..=3).rev() {
+            let cards = (0..count)
+                .map(|index| {
+                    card(
+                        &format!("Speaker {index}"),
+                        &format!("A3{index}"),
+                        index == 0,
+                        false,
+                    )
+                })
+                .collect::<Vec<_>>();
+            state.set_devices(ModelRc::new(VecModel::from(cards.clone())));
+            settle(&window);
+            let last = &cards[count - 1];
+            for confirm in [false, true] {
+                let row = card_region(&window, &last.name);
+                action_button(&row, "Forget device").invoke_accessible_default_action();
+                settle(&window);
+                assert_eq!(state.get_confirm_forget_mac(), last.mac);
+                assert!(forgotten.take().is_none());
+                button(&window, if confirm { "Forget" } else { "Cancel" })
+                    .invoke_accessible_default_action();
+                settle(&window);
+                assert!(state.get_confirm_forget_mac().is_empty());
+                assert_eq!(forgotten.take(), confirm.then(|| last.mac.clone()));
+            }
+            // Only the catalog's successful response changes the model.
+            state.set_devices(ModelRc::new(VecModel::from(cards[..count - 1].to_vec())));
+            settle(&window);
+            assert_eq!(elements(&window, AccessibleRole::Region).len(), count - 1);
+            key(&window, "\n");
+            assert!(
+                state.get_adding(),
+                "Add receives focus after removal to {} records",
+                count - 1
+            );
+            button(&window, "Close").invoke_accessible_default_action();
+            settle(&window);
+            assert!(!state.get_adding());
+            assert_eq!(elements(&window, AccessibleRole::Region).len(), count - 1);
+        }
+    }
+
+    fn button(window: &AppWindow, label: &str) -> ElementHandle {
         elements(window, AccessibleRole::Button)
             .into_iter()
-            .filter(|element| element.accessible_label().as_deref() == Some("Add device"))
-            .max_by(|left, right| Rect::of(left).height().total_cmp(&Rect::of(right).height()))
-            .expect("the Add card is a button in the accessibility tree")
+            .find(|button| button.accessible_label().as_deref() == Some(label))
+            .unwrap_or_else(|| panic!("missing button: {label}"))
+    }
+
+    #[test]
+    fn actions_keep_their_device_and_connection_rules_across_layouts() {
+        install_platform();
+        let window = show_devices_window(1.);
+        let state = window.global::<AppState>();
+        let actions = window.global::<Actions>();
+        let mut saved = card("Space One Pro", "A3062", true, false);
+        let demo = card("Liberty 4 Pro", "A3954", false, true);
+        let navigation = Rc::new(Cell::new(None));
+        let target = navigation.clone();
+        actions.on_navigate(move |page| target.set(Some(page)));
+        let connects = Rc::new(Cell::new(0));
+        let target = connects.clone();
+        let id = saved.mac.clone();
+        actions.on_connect(move |mac| {
+            assert_eq!(mac, id);
+            target.set(target.get() + 1);
+        });
+        for (i, grid) in [false, true].into_iter().enumerate() {
+            let display = |saved: &DeviceCard, connection| {
+                state.set_connection(connection);
+                let mut cards = vec![saved.clone()];
+                if grid {
+                    cards.push(demo.clone());
+                }
+                state.set_devices(ModelRc::new(VecModel::from(cards)));
+                settle(&window);
+                card_region(&window, "Space One Pro")
+            };
+            saved.unavailable = DeviceUnavailable::None;
+            let live = display(&saved, Connection::Connected);
+            action_button(&live, "Open").invoke_accessible_default_action();
+            assert!(matches!(navigation.take(), Some(crate::Page::Overview)));
+            if grid {
+                let demo = card_region(&window, "Liberty 4 Pro");
+                let buttons = demo
+                    .query_descendants()
+                    .match_accessible_role(AccessibleRole::Button)
+                    .find_all();
+                assert_eq!(buttons.len(), 1);
+                assert_eq!(buttons[0].accessible_label().as_deref(), Some("Connect"));
+            }
+            let pending = display(&saved, Connection::Connecting);
+            let disabled = action_button(&pending, "Connecting…");
+            assert_eq!(disabled.accessible_enabled(), Some(false));
+            disabled.invoke_accessible_default_action();
+            assert_eq!(connects.get(), 2 * i);
+            let lost = display(&saved, Connection::Lost);
+            action_button(&lost, "Connect").invoke_accessible_default_action();
+            saved.unavailable = DeviceUnavailable::ProfileMismatch;
+            let mismatch = display(&saved, Connection::Failed);
+            action_button(&mismatch, "Connect").invoke_accessible_default_action();
+            assert_eq!(connects.get(), 2 * (i + 1));
+            saved.unavailable = DeviceUnavailable::UnsupportedModel;
+            let unsupported = display(&saved, Connection::Off);
+            let buttons = unsupported
+                .query_descendants()
+                .match_accessible_role(AccessibleRole::Button)
+                .find_all();
+            assert_eq!(buttons.len(), 1);
+            assert_eq!(
+                buttons[0].accessible_label().as_deref(),
+                Some("Forget device")
+            );
+        }
+    }
+
+    #[test]
+    fn tab_reaches_the_last_card_and_resize_preserves_the_connection_target() {
+        install_platform();
+        let window = show_devices_window(1.25);
+        let connections = Rc::new(Cell::new(0));
+        let target = connections.clone();
+        window.global::<Actions>().on_connect(move |mac| {
+            assert_eq!(mac, card("P20i", "A3949", false, true).mac);
+            target.set(target.get() + 1);
+        });
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(800., 600.));
+        settle(&window);
+        // Reach the initially clipped action by Tab alone. The shared Button paints an
+        // outward focus ring that is wider than the button itself.
+        for _ in 0..40 {
+            key(&window, "\t");
+            let Some(card) = elements(&window, AccessibleRole::Region)
+                .into_iter()
+                .find(|r| r.accessible_label().as_deref() == Some("P20i"))
+            else {
+                continue;
+            };
+            let Some(connect) = card
+                .query_descendants()
+                .match_accessible_role(AccessibleRole::Button)
+                .find_first()
+            else {
+                continue;
+            };
+            let ring = connect
+                .query_descendants()
+                .match_type_name("Rectangle")
+                .find_all()
+                .into_iter()
+                .any(|element| element.size().width > connect.size().width);
+            if ring {
+                assert!(Rect::of(&connect).bottom <= 600.);
+                window
+                    .window()
+                    .set_size(slint::LogicalSize::new(1280., 820.));
+                settle(&window);
+                key(&window, "\n");
+                break;
+            }
+        }
+        assert_eq!(
+            connections.get(),
+            1,
+            "Enter activates the last focused device"
+        );
+    }
+
+    fn settle(window: &AppWindow) {
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(100));
+        window.show().expect("the window relayouts");
     }
 
     /// The card's own action button, found inside the card's region so the card grouping is exercised as well.
-    fn card_action(card: &ElementHandle, label: &str) -> Rect {
-        let buttons = card
-            .query_descendants()
+    fn action_button(card: &ElementHandle, label: &str) -> ElementHandle {
+        card.query_descendants()
             .match_accessible_role(AccessibleRole::Button)
-            .find_all();
-        if let Some(action) = buttons
-            .iter()
+            .find_all()
+            .into_iter()
             .find(|element| element.accessible_label().as_deref() == Some(label))
-        {
-            return Rect::of(action);
-        }
-        let labels: Vec<String> = buttons
-            .iter()
-            .map(|element| element.accessible_label().unwrap_or_default().to_string())
-            .collect();
-        panic!("the card offers the {label} action inside its region: {labels:?}")
+            .unwrap_or_else(|| panic!("missing device action: {label}"))
     }
 
     /// Opens the release window on My devices at the requested application content scale, 800 x 1100: the window's
     /// minimum width, where the grid falls to two columns, with both rows in the viewport. The element tree, like the
     /// real UI Automation tree, excludes the items a clipping container hides, so the window is tall enough to show
-    /// every card and the Add cell at every scale instead of scrolling. The cards are one connected device (Open), one
-    /// saved record (Connect) and the demo entry (Connect); the firmware row stays empty because the release window's
-    /// saved-device cards do not publish one.
+    /// every card at every scale instead of scrolling. The cards are one connected device (Open), one
+    /// saved record (Connect) and the demo entry (Connect); these fixtures have no known firmware.
     fn show_devices_window(scale: f32) -> AppWindow {
         let window = AppWindow::new().expect("the release window opens in tests");
         // The window follows the system language by default, and the test's device-card actions are the window's own
@@ -1328,7 +1612,7 @@ mod device_cards {
             .window()
             .set_size(slint::LogicalSize::new(800.0, 1100.0));
         window.show().expect("the window shows");
-        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(100));
+        settle(&window);
         window
     }
 
@@ -1353,7 +1637,7 @@ mod device_cards {
                     card.height(),
                     CELL_HEIGHT_AT_100 * scale,
                 );
-                let button = card_action(&card_region(&window, name), action);
+                let button = Rect::of(&action_button(&card_region(&window, name), action));
                 assert!(
                     card.contains(button),
                     "the {name} card's {action} action stays inside the card background at {scale}: card {card:?}, action {button:?}",
@@ -1368,11 +1652,10 @@ mod device_cards {
         install_platform();
         for scale in CONTENT_SCALES {
             let window = show_devices_window(scale);
-            let mut cells: Vec<(&str, Rect)> = device_cards()
+            let cells: Vec<(&str, Rect)> = device_cards()
                 .iter()
                 .map(|(name, _)| (*name, Rect::of(&card_region(&window, name))))
                 .collect();
-            cells.push(("Add device", Rect::of(&add_card(&window))));
 
             for (index, (left_name, left)) in cells.iter().enumerate() {
                 for (right_name, right) in cells.iter().skip(index + 1) {
@@ -1381,19 +1664,6 @@ mod device_cards {
                         "the {left_name} and {right_name} cells do not overlap at {scale}: {left:?}, {right:?}",
                     );
                 }
-            }
-
-            // The Add card is the grid's last cell, so it starts in the last row and never before a card.
-            let add = cells
-                .iter()
-                .find(|(name, _)| *name == "Add device")
-                .expect("the Add card is one of the cells")
-                .1;
-            for (name, card) in &cells[..cells.len() - 1] {
-                assert!(
-                    add.top >= card.top - 1.0,
-                    "the Add card starts at or below the {name} card at {scale}: {add:?}, {card:?}",
-                );
             }
 
             // Every pair of consecutive rows is one scaled cell height plus one gap apart, so the grid's own height
@@ -1427,7 +1697,7 @@ mod device_cards {
             .window()
             .set_size(slint::LogicalSize::new(800.0, 700.0));
         window.show().expect("the window shows");
-        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(100));
+        settle(&window);
 
         let texts: Vec<String> = elements(&window, AccessibleRole::Text)
             .iter()

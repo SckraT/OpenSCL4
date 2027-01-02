@@ -141,8 +141,8 @@ msgstr "Kutu ekranının işlevleri ve kutunun durumu."
 msgid "Battery, firmware and serial numbers."
 msgstr "Pil, donanım yazılımı ve seri numaraları."
 
-msgid "All your familiar headphones in one place."
-msgstr "Tanıdık tüm kulaklıklarınız tek bir yerde."
+msgid "Saved headphones and speakers."
+msgstr "Kayıtlı kulaklıklar ve hoparlörler."
 
 msgid "An app that feels comfortable to use."
 msgstr "Kullanması rahat bir uygulama."
@@ -257,6 +257,9 @@ msgstr "Kapat"
 msgid "Open"
 msgstr "Aç"
 
+msgid "Firmware Version"
+msgstr "Ürün yazılımı sürümü"
+
 msgid "Forget device"
 msgstr "Cihazı unut"
 
@@ -268,9 +271,6 @@ msgstr "Kayıtlı cihaz · Bağlı değil"
 
 msgid "Add device"
 msgstr "Cihaz ekle"
-
-msgid "A model, then its paired device"
-msgstr "Önce model, sonra eşlenmiş cihaz"
 
 msgid "Your sound starts here."
 msgstr "Sesiniz burada başlar."

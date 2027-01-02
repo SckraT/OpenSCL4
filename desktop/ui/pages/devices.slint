@@ -1,137 +1,188 @@
 // My devices: the saved devices, adding one, and what is shown while no device is connected.
 import { Theme } from "../theme.slint";
+import { GridRules } from "../layout_rules.slint";
 import { Icons } from "../icons.slint";
 import { Messages } from "../messages.slint";
 import { AppState, Actions, ConnectionActions, Page, Connection, DeviceCard, DeviceUnavailable, SystemPage } from "../types.slint";
 
-import { Icon, Button, ButtonKind, IconButton } from "../components/basics.slint";
+import { DialogItemFocus } from "../components/dialog.slint";
+import { Icon, Button, ButtonKind, IconButton, Row, Stack, Tag, CaptionText, BodyText } from "../components/basics.slint";
 import { PageHeading } from "../shell.slint";
+
+component DeviceCode inherits CaptionText {
+    in property <string> code;
+    text: "SOUNDCORE · " + root.code;
+    font-weight: 600;
+    letter-spacing: 1.2px;
+    vertical-alignment: center;
+    horizontal-stretch: 1;
+}
+
+// The same identity, state and actions in both layouts. The device name also labels the region,
+// so an elided two-line card name is still read in full.
+component DeviceDetails inherits Stack {
+    in property <DeviceCard> card;
+    in property <bool> live;
+    in property <bool> single;
+    in property <bool> show-firmware;
+    gap: Theme.space-1;
+    if root.single: DeviceCode { code: root.card.code; }
+    Text {
+        text: root.card.name;
+        color: root.live && !root.single ? Theme.on-sage : Theme.text;
+        font-size: Theme.font-title;
+        font-weight: 600;
+        wrap: char-wrap;
+        max-lines: 2;
+        overflow: elide;
+    }
+    if root.live: Row {
+        alignment: start;
+        Tag {
+            text: @tr("Connected");
+            fill: Theme.green.transparentize(84%);
+            tint: Theme.on-sage;
+        }
+    }
+    if !root.live: CaptionText {
+        wrap: word-wrap;
+        max-lines: 4;
+        overflow: elide;
+        text: root.card.unavailable == DeviceUnavailable.unsupported-model
+            ? @tr("This saved model is not supported by this release.")
+            : root.card.unavailable == DeviceUnavailable.profile-mismatch
+            ? @tr("The connected device is {}, not the saved {}.", root.card.unavailable-detected, root.card.unavailable-saved)
+            : root.card.current && AppState.connection == Connection.connecting ? @tr("Connecting…")
+            : root.card.current && AppState.connection == Connection.recovering ? @tr("Reconnecting to {}", root.card.name)
+            : root.card.demo ? @tr("Demo device · Not connected") : @tr("Saved device · Not connected");
+    }
+    if root.show-firmware && root.card.firmware != "": CaptionText {
+        text: root.card.firmware;
+        color: root.live && !root.single ? Theme.on-sage : Theme.muted;
+    }
+}
+
+component DeviceAction inherits Button {
+    in property <DeviceCard> card;
+    in property <bool> live;
+    private property <bool> connecting: card.current && AppState.connection == Connection.connecting;
+    text: root.live ? @tr("Open") : root.connecting ? @tr("Connecting…") : @tr("Connect");
+    enabled: !root.connecting;
+    kind: ButtonKind.primary;
+    has-icon: true;
+    icon: root.live ? Icons.chevron : Icons.bluetooth;
+    clicked => {
+        if root.live { Actions.navigate(Page.overview); }
+        else { Actions.connect(root.card.mac); }
+    }
+}
+
+component ForgetDevice inherits IconButton {
+    in property <DeviceCard> card;
+    icon: Icons.trash;
+    label: @tr("Forget device");
+    tint: Theme.muted;
+    clicked => {
+        AppState.confirm-forget-mac = root.card.mac;
+        AppState.confirm-forget-name = root.card.name;
+    }
+    DialogItemFocus {
+        focus-on-click: false;
+        activated => { root.clicked(); }
+    }
+}
 
 component DeviceCardView inherits Rectangle {
     in property <DeviceCard> card;
+    in property <bool> single;
     private property <bool> live: card.current && AppState.connection == Connection.connected;
-    private property <bool> connecting: card.current && AppState.connection == Connection.connecting;
-    private property <bool> recovering: card.current && AppState.connection == Connection.recovering;
+    // A profile mismatch can be retried. There is no driver for an unsupported model.
+    private property <bool> actionable: live || ConnectionActions.offers-connect(live, card.unavailable);
+    private property <bool> wide: self.width > 708px * Theme.content-scale;
     border-radius: Theme.radius-panel;
-    background: live ? Theme.sage : Theme.surface;
-    // a landmark for assistive technology and the window's UI Automation tree: the card is the device's own section,
-    // so its identity, state and action are read together instead of as loose page controls (#342)
+    background: live && !single ? Theme.sage : Theme.surface;
     accessible-role: region;
     accessible-label: root.card.name;
     VerticalLayout {
-        padding: 20px;
-        spacing: 10px;
-        HorizontalLayout {
-            Text {
-                text: "SOUNDCORE · " + root.card.code;
-                color: root.live ? Theme.on-sage : Theme.muted;
-                font-size: 10px;
-                font-weight: 600;
-                letter-spacing: 1.4px;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
+        padding: Theme.space-5;
+        if root.single: Row {
+            gap: root.wide ? Theme.space-5 : Theme.space-3;
+            cross-axis-alignment: center;
+            Image {
+                source: root.card.art;
+                width: (root.wide ? 80px : 58px) * Theme.content-scale;
+                height: self.width;
+                image-fit: contain;
             }
-            // Only saved records offer Forget. The virtual device has no saved record (#301).
-            if root.card.forgettable: IconButton {
-                icon: Icons.trash;
-                label: @tr("Forget device");
-                tint: root.live ? Theme.on-sage : Theme.muted;
-                clicked => {
-                    AppState.confirm-forget-mac = root.card.mac;
-                    AppState.confirm-forget-name = root.card.name;
+            DeviceDetails {
+                horizontal-stretch: 1;
+                card: root.card;
+                live: root.live;
+                single: true;
+                show-firmware: !root.wide;
+            }
+            if root.wide && root.card.firmware != "": Stack {
+                gap: Theme.space-1;
+                CaptionText { text: @tr("Firmware Version"); }
+                BodyText { text: root.card.firmware; }
+            }
+            if root.actionable: DeviceAction {
+                card: root.card;
+                live: root.live;
+                kind: root.live ? ButtonKind.normal : ButtonKind.primary;
+            }
+            if root.card.forgettable: ForgetDevice { card: root.card; }
+        }
+        if !root.single: Stack {
+            gap: Theme.space-2;
+            Row {
+                DeviceCode {
+                    code: root.card.code;
+                    color: root.live ? Theme.on-sage : Theme.muted;
+                }
+                if root.card.forgettable: ForgetDevice {
+                    card: root.card;
+                    tint: root.live ? Theme.on-sage : Theme.muted;
                 }
             }
-        }
-        Image {
-            source: root.card.art;
-            height: 140px;
-            image-fit: contain;
-        }
-        Text {
-            text: root.card.name;
-            color: root.live ? Theme.on-sage : Theme.text;
-            font-size: 20px;
-            font-weight: 600;
-            wrap: word-wrap;
-        }
-        if root.card.firmware != "": Text {
-            text: root.card.firmware;
-            color: root.live ? Theme.on-sage : Theme.muted;
-            opacity: 0.8;
-            font-size: Theme.font-caption;
-        }
-        Text {
-            // A saved record the window cannot open says why instead of pretending to be merely disconnected.
-            text: root.card.unavailable == DeviceUnavailable.unsupported-model
-                ? @tr("This saved model is not supported by this release.")
-                : root.card.unavailable == DeviceUnavailable.profile-mismatch
-                ? @tr("The connected device is {}, not the saved {}.", root.card.unavailable-detected, root.card.unavailable-saved)
-                : root.live ? @tr("Connected") : root.connecting ? @tr("Connecting…")
-                : root.card.demo ? @tr("Demo device · Not connected") : @tr("Saved device · Not connected");
-            color: root.live ? Theme.on-sage : Theme.muted;
-            font-size: Theme.font-caption;
-            wrap: word-wrap;
-        }
-        Rectangle { vertical-stretch: 1; }
-        if root.live: Button {
-            text: @tr("Open");
-            kind: ButtonKind.primary;
-            has-icon: true;
-            icon: Icons.chevron;
-            clicked => { Actions.navigate(Page.overview); }
-        }
-        // A profile-mismatch record keeps Connect: the next attempt for the same record can confirm it again. A
-        // record the core has no driver for offers no action at all.
-        if ConnectionActions.offers-connect(root.live, root.card.unavailable): Button {
-            text: root.connecting ? @tr("Connecting…") : @tr("Connect");
-            enabled: !root.connecting;
-            has-icon: true;
-            icon: Icons.bluetooth;
-            clicked => { Actions.connect(root.card.mac); }
-        }
-    }
-}
-
-component AddCard inherits Rectangle {
-    border-radius: Theme.radius-panel;
-    border-width: 1px;
-    border-color: Theme.line;
-    background: touch.has-hover ? Theme.hover : transparent;
-    accessible-role: button;
-    accessible-label: @tr("Add device");
-    accessible-action-default => { Actions.open-add-device(); }
-    VerticalLayout {
-        alignment: center;
-        spacing: 10px;
-        HorizontalLayout {
-            alignment: center;
-            Icon {
-                source: Icons.plus;
-                tint: Theme.primary;
-                width: 30px;
-                height: 30px;
+            // Let the image absorb extra space or give it up for wrapped names and explanations.
+            Image {
+                source: root.card.art;
+                min-height: 0px;
+                vertical-stretch: 1;
+                image-fit: contain;
             }
+            DeviceDetails {
+                card: root.card;
+                live: root.live;
+                show-firmware: true;
+            }
+            if root.actionable: DeviceAction { card: root.card; live: root.live; }
         }
-        Text {
-            text: @tr("Add device");
-            color: Theme.primary;
-            font-weight: 600;
-            horizontal-alignment: center;
-        }
-        Text {
-            text: @tr("A model, then its paired device");
-            color: Theme.muted;
-            font-size: Theme.font-caption;
-            horizontal-alignment: center;
-        }
-    }
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { Actions.open-add-device(); }
     }
 }
 
-export component EmptyDevices inherits VerticalLayout {
+component AddDeviceAction inherits Button {
+    in-out property <bool> restore-focus;
+    in property <bool> empty;
+    text: @tr("Add device");
+    kind: ButtonKind.primary;
+    has-icon: true;
+    icon: Icons.plus;
+    clicked => { Actions.open-add-device(); }
+    // With no records left this is a newly created button, otherwise it is the existing header action.
+    function restore() {
+        if root.restore-focus && root.empty == (AppState.devices.length == 0) {
+            root.focus();
+            root.restore-focus = false;
+        }
+    }
+    init => { root.restore(); }
+    changed restore-focus => { root.restore(); }
+}
+
+component EmptyDevices inherits VerticalLayout {
+    in-out property <bool> restore-focus;
     alignment: center;
     spacing: 12px;
     padding: 60px;
@@ -159,46 +210,44 @@ export component EmptyDevices inherits VerticalLayout {
     }
     HorizontalLayout {
         alignment: center;
-        Button {
-            text: @tr("Add device");
-            kind: ButtonKind.primary;
-            has-icon: true;
-            icon: Icons.plus;
-            clicked => { Actions.open-add-device(); }
-        }
+        AddDeviceAction { empty: true; restore-focus <=> root.restore-focus; }
     }
 }
 
 export component DevicesPage inherits VerticalLayout {
+    private property <int> count: AppState.devices.length;
+    private property <int> previous-count;
+    private property <bool> restore-focus;
+    init => { root.previous-count = root.count; }
+    // Forget is asynchronous. Wait for the model to actually lose a record, so a failed
+    // request, a cancelled confirmation or a width change cannot steal keyboard focus.
+    changed count => {
+        if root.count < root.previous-count && !AppState.adding && AppState.confirm-forget-mac == "" {
+            root.restore-focus = true;
+        }
+        root.previous-count = root.count;
+    }
     PageHeading {
         page: Page.devices;
-        if AppState.devices.length > 0: Button {
-            text: @tr("Add device");
-            kind: ButtonKind.primary;
-            has-icon: true;
-            icon: Icons.plus;
-            clicked => { Actions.open-add-device(); }
-        }
+        if root.count > 0: AddDeviceAction { restore-focus <=> root.restore-focus; }
     }
-    if AppState.devices.length == 0: EmptyDevices { }
-    if AppState.devices.length > 0: grid := Rectangle {
+    if root.count == 0: EmptyDevices { restore-focus <=> root.restore-focus; }
+    if root.count == 1: DeviceCardView {
+        card: AppState.devices[0];
+        single: true;
+    }
+    if root.count > 1: grid := Rectangle {
         private property <length> gap: 18px;
-        private property <int> columns: max(1, floor((self.width + gap) / 270px));
-        private property <length> cell-width: (self.width - (columns - 1) * gap) / columns;
+        private property <int> columns: GridRules.columns-for(root.count, self.width, gap, 250px);
+        private property <length> cell-width: GridRules.bounded-cell-width(self.width, gap, columns, 433px);
         // Two-line names and the connected actions must stay inside at every content scale: the card's captions and
         // action are theme dimensions, so the cell grows with them instead of clipping the action (#342).
         private property <length> cell-height: 360px * Theme.content-scale;
-        height: ceil((AppState.devices.length + 1) / columns) * (cell-height + gap) - gap;
+        height: GridRules.grid-height(root.count, columns, cell-height, gap);
         for card[index] in AppState.devices: DeviceCardView {
             card: card;
             x: mod(index, grid.columns) * (grid.cell-width + grid.gap);
             y: floor(index / grid.columns) * (grid.cell-height + grid.gap);
-            width: grid.cell-width;
-            height: grid.cell-height;
-        }
-        AddCard {
-            x: mod(AppState.devices.length, grid.columns) * (grid.cell-width + grid.gap);
-            y: floor(AppState.devices.length / grid.columns) * (grid.cell-height + grid.gap);
             width: grid.cell-width;
             height: grid.cell-height;
         }
