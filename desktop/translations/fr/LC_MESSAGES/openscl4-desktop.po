@@ -26,6 +26,12 @@ msgstr "Préréglages rapides"
 msgid "Controls"
 msgstr "Commandes"
 
+msgid "Comfort and power"
+msgstr "Confort et alimentation"
+
+msgid "Wearing and conversation"
+msgstr "Port et conversation"
+
 msgid "Comfort"
 msgstr "Confort"
 
@@ -90,9 +96,6 @@ msgstr "Une touche. Et vous avez le contrôle."
 msgid "Comfortable listening. Every day."
 msgstr "Une écoute confortable. Chaque jour."
 
-msgid "Always ready."
-msgstr "Toujours prêt."
-
 msgid "Stay connected. To two at once."
 msgstr "Restez connecté. À deux appareils à la fois."
 
@@ -128,9 +131,6 @@ msgstr "Des réglages qui adaptent vos écouteurs à vos habitudes."
 
 msgid "Settings that adapt your speaker to your habits."
 msgstr "Des réglages qui adaptent votre enceinte à vos habitudes."
-
-msgid "When the device turns off and what it tells you."
-msgstr "Quand l’appareil s’éteint et ce qu’il vous annonce."
 
 msgid "Switch between your phone and computer."
 msgstr "Passez de votre téléphone à votre ordinateur."
@@ -481,9 +481,6 @@ msgstr "Une scène sonore plus large pour la musique et les vidéos"
 msgid "Connect to up to two devices at once"
 msgstr "Se connecter à deux appareils à la fois"
 
-msgid "When the device is not in use"
-msgstr "Quand l’appareil n’est pas utilisé"
-
 msgid "A voice prompt when the battery runs low"
 msgstr "Une annonce vocale quand la batterie est faible"
 
@@ -579,15 +576,6 @@ msgstr "L’appareil effectue lui-même ces actions. Les touches multimédias de
 
 msgid "The device carries out these actions itself. Media keys work as usual."
 msgstr "L’appareil effectue lui-même ces actions. Les touches multimédias fonctionnent comme d’habitude."
-
-msgid "Small details. More comfort."
-msgstr "Petits détails. Plus de confort."
-
-msgid "Let your earbuds adapt to you."
-msgstr "Laissez vos écouteurs s’adapter à vous."
-
-msgid "Let your speaker adapt to you."
-msgstr "Laissez votre enceinte s’adapter à vous."
 
 msgid "These settings are stored in the device and work with any sound source."
 msgstr "Ces réglages sont enregistrés dans l’appareil et valent pour toute source sonore."

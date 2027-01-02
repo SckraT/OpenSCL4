@@ -37,7 +37,6 @@ mod tests {
         state.set_device_pages(ModelRc::new(VecModel::from(vec![
             Page::Controls,
             Page::Comfort,
-            Page::Power,
             Page::Connections,
             Page::Case,
             Page::About,

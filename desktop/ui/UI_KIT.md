@@ -502,10 +502,16 @@ LDAC controls, including read-only values. All other effects keep the order of t
 With one column, mode and effect controls precede the guide and the codec. A device with only one control group
 keeps it at the top. On narrow screens the window owns scrolling. The same controls stay mounted across resizes.
 
+In Comfort and power, `ComfortSection` lays out Wearing and conversation followed by Volume.
+The Power and prompts group occupies the right column when both sides have content, the section
+is wide and at least 900 logical px remain inside its margins. Otherwise power follows volume.
+The storage note follows the last available group. The timer explanation belongs to the timer
+row. The speaker's voice prompts and power-off action retain the catalog's own controls.
+
 ## 6. Localization
 
 `Strings.title` names the combined sidebar destination. `Strings.target-title` preserves the separate
-mode and effects names for preset groups. The Overview uses its existing block names. Mode labels and values
+mode, effects, comfort and power names for preset groups. The Overview uses its existing block names. Mode labels and values
 come from the confirmed model through `publish_modes`. The guide and the codec heading use translated
 Slint text, and catalog rows keep their localized names and reasons.
 
@@ -558,20 +564,21 @@ Rules:
 `AppWindow` draws these pages. A device page appears when the connected model reports its settings.
 The sidebar groups the sound pages under **SOUND** and the rest under **DEVICE**.
 
-| Page                                                     | Composition                                                                                                                                                                                                                                                                                                                                        |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| My devices                                               | One Add device button, centered in the empty state or in the heading above the single row or grid. Each named region groups identity, connection status and actions. Open leads to Overview. Only removable records offer Forget. After removal focus returns to Add device.                                                                       |
-| Overview                                                 | page heading with **Edit device screen**; device hero (identity, firmware, connected/one-earbud badges, batteries); the quick-toggles panel; the one-earbud banner; the saved block rows — sound mode (tiles or 1–11 scale and the mode rows), equalizer summary and curve, quick presets — and the shortcut card grid                             |
-| Sound and effects                                        | the supported groups from the confirmed device: `ModesPanel` with tiles or the 1–11 scale, mode rows and guide, effects including the spatial-audio settings, and the LDAC codec. Only Windows shows the Windows playback note                                                                                                                     |
-| Equalizer                                                | factory presets and editor with Reset and keyboard help on the left. **My profiles** with Save, then **Import and export** on the right. In compact mode the two actions open dialogs above the editor and Save moves beside Reset. The spatial audio warning stays on the page                                                                    |
-| Quick presets                                            | preset cards, the unavailable/partial notes, and the create/edit/load/delete dialogs                                                                                                                                                                                                                                                               |
-| Controls                                                 | the selected earbud above its press and slide assignments, with mode cycling, device-wide reset and the platform media-key note in the secondary group                                                                                                                                                                                             |
-| Comfort, Power and prompts, Sleep, Lights, Alarms, Other | the settings panels the shared catalog places on the page, plus the page's own note or showcase                                                                                                                                                                                                                                                    |
-| Connections                                              | one Sources panel, multipoint where supported, warning before Forget, and remembered sources with stable labels. Bluetooth and sound links open the host settings                                                                                                                                                                                  |
-| Case                                                     | One header with known battery, firmware and air pressure from the shared catalog. A single Case screen panel contains supported features and the separate case language selector. The air pressure switch controls only the feature on the case screen.                                                                                            |
-| About the device                                         | identity and current battery readings in the top strip. The status panel lists confirmed TWS, host, charging, wind and other supported readings. Firmware versions and support guidance sit to its right on wide pages and below it on narrow pages                                                                                                |
-| Settings                                                 | Appearance (theme, content scale, palette swatches, device colour, sound-mode view, one-earbud badge, app language), Home screen → Edit, Diagnostics → Open, Desktop and quick access (tray icon, Windows menu items, close to tray, quit), then About (build version, GNU GPL 3, credit for the original authors and links to both project pages) |
-| Diagnostics                                              | heading with **Copy logs**, the Device → Capture → Review → Done step strip, the three read-only probes with live progress, the optional note, the archive summary and the Save ZIP / Open GitHub issue actions                                                                                                                                    |
+| Page                         | Composition                                                                                                                                                                                                                                                                                                                                        |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| My devices                   | One Add device button, centered in the empty state or in the heading above the single row or grid. Each named region groups identity, connection status and actions. Open leads to Overview. Only removable records offer Forget. After removal focus returns to Add device.                                                                       |
+| Overview                     | page heading with **Edit device screen**; device hero (identity, firmware, connected/one-earbud badges, batteries); the quick-toggles panel; the one-earbud banner; the saved block rows — sound mode (tiles or 1–11 scale and the mode rows), equalizer summary and curve, quick presets — and the shortcut card grid                             |
+| Sound and effects            | the supported groups from the confirmed device: `ModesPanel` with tiles or the 1–11 scale, mode rows and guide, effects including the spatial-audio settings, and the LDAC codec. Only Windows shows the Windows playback note                                                                                                                     |
+| Equalizer                    | factory presets and editor with Reset and keyboard help on the left. **My profiles** with Save, then **Import and export** on the right. In compact mode the two actions open dialogs above the editor and Save moves beside Reset. The spatial audio warning stays on the page                                                                    |
+| Quick presets                | preset cards, the unavailable/partial notes, and the create/edit/load/delete dialogs                                                                                                                                                                                                                                                               |
+| Controls                     | the selected earbud above its press and slide assignments, with mode cycling, device-wide reset and the platform media-key note in the secondary group                                                                                                                                                                                             |
+| Comfort and power            | the device's comfort settings with a wearing heading only for wearing detection or Easy Chat, the volume controls with their warning, then the supported power settings and prompts                                                                                                                                                                |
+| Sleep, Lights, Alarms, Other | the settings panels the shared catalog places on the page                                                                                                                                                                                                                                                                                          |
+| Connections                  | one Sources panel, multipoint where supported, warning before Forget, and remembered sources with stable labels. Bluetooth and sound links open the host settings                                                                                                                                                                                  |
+| Case                         | One header with known battery, firmware and air pressure from the shared catalog. A single Case screen panel contains supported features and the separate case language selector. The air pressure switch controls only the feature on the case screen.                                                                                            |
+| About the device             | identity and current battery readings in the top strip. The status panel lists confirmed TWS, host, charging, wind and other supported readings. Firmware versions and support guidance sit to its right on wide pages and below it on narrow pages                                                                                                |
+| Settings                     | Appearance (theme, content scale, palette swatches, device colour, sound-mode view, one-earbud badge, app language), Home screen → Edit, Diagnostics → Open, Desktop and quick access (tray icon, Windows menu items, close to tray, quit), then About (build version, GNU GPL 3, credit for the original authors and links to both project pages) |
+| Diagnostics                  | heading with **Copy logs**, the Device → Capture → Review → Done step strip, the three read-only probes with live progress, the optional note, the archive summary and the Save ZIP / Open GitHub issue actions                                                                                                                                    |
 
 On Diagnostics, Capture and Review use the same probe list. Each status mark starts at the heading icon.
 The name starts at `PanelHeading.title-inset` and uses a common bounded column. The localized result takes
@@ -600,7 +607,7 @@ Slint unit, exports `Theme` and `PaletteChoice`, and uses the same 15 translatio
 ### Navigation
 
 `openscl4.exe` starts `AppWindow` without arguments. For the Liberty 4 Pro, **SOUND** contains Sound and effects, Equalizer
-and Quick presets. **DEVICE** contains Controls, Comfort, Power and prompts, Connections, Case and About the device.
+and Quick presets. **DEVICE** contains Controls, Comfort and power, Connections, Case and About the device.
 The Overview's **All presets** shortcut opens the same Quick presets page as the sidebar.
 Settings shows the mode view only for devices with a combined mode and strength scale, and the badge
 only for earbuds. The tray icon preference controls the visibility of the Windows checkboxes for Battery,
@@ -618,7 +625,12 @@ with a reason keeps its destination. On a device switch an old section gives way
 The Sound and effects tab owns `sound-modes` and `effects` (#682). The first opens the mode controls and the
 second reveals the effects using `SectionTarget` after layout. Both are reachable from Overview. A pair with one
 available block opens that block. With neither present the item is hidden. Overview shortcuts, saved block order
-and quick preset fields keep their original identifiers. Comfort and Power remain separate until #683.
+and quick preset fields keep their original identifiers.
+
+Comfort and power owns `comfort` and `power` (#683). The Comfort shortcut shows the top of the section.
+The Power shortcut reveals `SectionTarget` when power follows the other panels in a single column.
+A power-only device opens the same sidebar item with the power controls at the top. An unavailable
+group leaves no empty panel or heading.
 
 ## 8. What this kit does not include
 

@@ -68,7 +68,7 @@ The Equalizer layout (#674) adapts OpenSCL4’s `Panel` and `DialogFrame` compon
 prototype. The profile list and transfer controls share the same implementation across widths. The export
 checklist reuses `ScrollFocus` in `CheckRow` to keep keyboard focus visible when the dialog resizes.
 
-The combined Sound and effects layout and its block navigation (#682) are OpenSCL4's own additions to
+The combined Sound and effects and Comfort and power layouts and their block navigation (#682, #683) are OpenSCL4's own additions to
 `pages/sections.slint` and `app.slint`. The mode and setting controls keep their existing sources.
 
 About (#680) shares the Overview `BatteryTile` through `components/battery_tile.slint`

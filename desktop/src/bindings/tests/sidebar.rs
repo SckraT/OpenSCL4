@@ -5,14 +5,13 @@ use slint::{
     platform::{Key, PointerEventButton, WindowEvent},
 };
 
-const PAGES: [Page; 13] = [
+const PAGES: [Page; 12] = [
     Page::Overview,
     Page::SoundModes,
     Page::Equalizer,
     Page::Presets,
     Page::Controls,
     Page::Comfort,
-    Page::Power,
     Page::Connections,
     Page::Case,
     Page::About,
@@ -162,7 +161,7 @@ impl<'a> Menu<'a> {
         switch.mock_single_click(PointerEventButton::Left);
         assert_eq!(Page::Devices, window.global::<AppState>().get_page());
         for page in PAGES {
-            if page == Page::Power {
+            if page == Page::Connections {
                 wheel(window, -500.);
             }
             self.tab(page).mock_single_click(PointerEventButton::Left);
@@ -353,7 +352,7 @@ fn navigation_reveals_the_new_target_with_one_selected_menu_item() {
                 .unwrap_or_else(|| panic!("missing visible section heading {title}"))
         };
         {
-            let (start, next) = (Page::Comfort, Page::Power);
+            let (start, next) = (Page::Comfort, Page::Controls);
             actions.invoke_navigate(start);
             mock_elapsed_time(Duration::from_millis(16));
             // A scrolled-out item disappears from accessible queries. Keep the original handle
@@ -543,5 +542,76 @@ fn sound_menu_and_both_overview_destinations_reveal_their_own_controls() {
         assert_eq!(state.get_page_target(), Page::SoundModes);
         let mode = mode().expect("menu restores the mode control");
         assert_in_view(window, &mode);
+    });
+}
+
+#[test]
+fn the_comfort_menu_and_both_overview_shortcuts_reveal_their_own_controls() {
+    with_a3954(|window| {
+        let state = window.global::<AppState>();
+        let actions = window.global::<Actions>();
+        let menu = Menu::new(window);
+        actions.invoke_set_content_scale(2);
+        actions.invoke_layout_use(2);
+        let blocks = || {
+            state
+                .get_overview_rows()
+                .iter()
+                .flat_map(|row| row.blocks.iter().collect::<Vec<_>>())
+                .map(|block| (block.kind, block.page, block.wired))
+                .collect::<Vec<_>>()
+        };
+        let original = blocks();
+        let visible = |id: &str| {
+            let label = published_label(window, id).expect("the setting was published");
+            let item = ElementHandle::find_by_accessible_label(window, &label)
+                .find(|el| el.accessible_checkable() == Some(true))
+                .unwrap_or_else(|| panic!("missing visible switch {id} ({label})"));
+            assert_in_view(window, &item);
+        };
+        for (width, height) in [(800., 600.), (1546., 1062.), (1126., 820.), (1280., 820.)] {
+            resize(window, width, height);
+            for (kind, target, id) in [
+                (BlockKind::Comfort, Page::Comfort, "wearingDetection"),
+                (BlockKind::Power, Page::Power, "lowBatteryPrompt"),
+            ] {
+                actions.invoke_navigate(Page::Overview);
+                assert_eq!(
+                    blocks(),
+                    original,
+                    "the saved Overview order survives navigation"
+                );
+                let (_, page, wired) = original
+                    .iter()
+                    .find(|row| row.0 == kind)
+                    .expect("A3954 overview block");
+                assert!(*wired);
+                assert_eq!(*page, target);
+                // Let the test backend draw the Overview before a shortcut replaces it.
+                mock_elapsed_time(Duration::from_millis(16));
+                assert!(
+                    ElementHandle::find_by_element_type_name(window, "OverviewPage")
+                        .next()
+                        .is_some()
+                );
+                actions.invoke_navigate(*page);
+                // Materialize the layout before advancing the one-shot reveal timer.
+                assert!(
+                    ElementHandle::find_by_element_type_name(window, "ComfortSection")
+                        .next()
+                        .is_some()
+                );
+                mock_elapsed_time(Duration::from_millis(16));
+                mock_elapsed_time(Duration::from_millis(16));
+                assert_eq!(state.get_page_target(), target);
+                assert_eq!(state.get_page(), Page::Comfort);
+                menu.assert_selected(Page::Comfort, "Comfort and power");
+                visible(id);
+            }
+            menu.tab(Page::Comfort).invoke_accessible_default_action();
+            mock_elapsed_time(Duration::from_millis(32));
+            assert_eq!(state.get_page_target(), Page::Comfort);
+            visible("wearingDetection");
+        }
     });
 }

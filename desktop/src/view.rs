@@ -124,10 +124,10 @@ pub fn device_section(present: &[SettingGroup]) -> Vec<Page> {
         .collect()
 }
 
-/// Activate each pair with its screen (#682 and #683). Until then every target has its own page.
+/// The two combined screens keep the original catalog groups as direct destinations.
 pub const SECTIONS: Sections = Sections {
     sound: true,
-    comfort: false,
+    comfort: true,
 };
 
 #[derive(Clone, Copy)]

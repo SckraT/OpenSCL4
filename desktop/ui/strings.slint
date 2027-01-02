@@ -17,6 +17,8 @@ export global Strings {
     // A preset keeps the original setting group when the sidebar combines destinations.
     public pure function target-title(page: Page) -> string {
         if page == Page.sound-modes { return @tr("Sound mode"); }
+        if page == Page.comfort { return @tr("Comfort"); }
+        if page == Page.power { return @tr("Power and prompts"); }
         return Strings.title(page);
     }
 
@@ -26,8 +28,7 @@ export global Strings {
         if page == Page.equalizer { return @tr("Equalizer"); }
         if page == Page.presets { return @tr("Quick presets"); }
         if page == Page.controls { return @tr("Controls"); }
-        if page == Page.comfort { return @tr("Comfort"); }
-        if page == Page.power { return @tr("Power and prompts"); }
+        if page == Page.comfort || page == Page.power { return @tr("Comfort and power"); }
         if page == Page.connections { return @tr("Connections"); }
         if page == Page.case { return @tr("Case"); }
         if page == Page.about { return @tr("About the device"); }
@@ -47,7 +48,6 @@ export global Strings {
         if page == Page.presets { return @tr("One preset. Your settings."); }
         if page == Page.controls { return @tr("A touch. And you’re in control."); }
         if page == Page.comfort { return @tr("Comfortable listening. Every day."); }
-        if page == Page.power { return @tr("Always ready."); }
         if page == Page.connections { return @tr("Stay connected. To two at once."); }
         if page == Page.case { return @tr("A little case. More possibilities."); }
         if page == Page.about { return @tr("All about your device."); }
@@ -69,7 +69,6 @@ export global Strings {
         if page == Page.comfort {
             return speaker ? @tr("Settings that adapt your speaker to your habits.") : @tr("Settings that adapt your earbuds to your habits.");
         }
-        if page == Page.power { return @tr("When the device turns off and what it tells you."); }
         if page == Page.connections { return @tr("Switch between your phone and computer."); }
         if page == Page.case { return AppState.panels.length > 0 ? @tr("Choose the features on the case screen and the menu language.") : ""; }
         if page == Page.about { return @tr("Battery, device status and firmware versions."); }

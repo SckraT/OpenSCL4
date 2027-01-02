@@ -26,6 +26,12 @@ msgstr "הגדרות מהירות"
 msgid "Controls"
 msgstr "שליטה"
 
+msgid "Comfort and power"
+msgstr "נוחות וצריכת חשמל"
+
+msgid "Wearing and conversation"
+msgstr "הרכבה ושיחה"
+
 msgid "Comfort"
 msgstr "נוחות"
 
@@ -90,9 +96,6 @@ msgstr "נגיעה אחת. והשליטה בידיים שלך."
 msgid "Comfortable listening. Every day."
 msgstr "האזנה נוחה. בכל יום."
 
-msgid "Always ready."
-msgstr "תמיד מוכן."
-
 msgid "Stay connected. To two at once."
 msgstr "להישאר מחובר. לשניים בבת אחת."
 
@@ -128,9 +131,6 @@ msgstr "הגדרות שמתאימות את האוזניות להרגלים של�
 
 msgid "Settings that adapt your speaker to your habits."
 msgstr "הגדרות שמתאימות את הרמקול להרגלים שלך."
-
-msgid "When the device turns off and what it tells you."
-msgstr "מתי המכשיר נכבה ומה הוא מודיע לך."
 
 msgid "Switch between your phone and computer."
 msgstr "מעבר בין הטלפון למחשב."
@@ -481,9 +481,6 @@ msgstr "במת צליל רחבה יותר למוזיקה ולווידאו"
 msgid "Connect to up to two devices at once"
 msgstr "חיבור לעד שני מכשירים בבת אחת"
 
-msgid "When the device is not in use"
-msgstr "כשהמכשיר לא בשימוש"
-
 msgid "A voice prompt when the battery runs low"
 msgstr "הודעה קולית כשהסוללה עומדת להיגמר"
 
@@ -579,15 +576,6 @@ msgstr "המכשיר מבצע את הפעולות האלה בעצמו. מקשי 
 
 msgid "The device carries out these actions itself. Media keys work as usual."
 msgstr "המכשיר מבצע את הפעולות האלה בעצמו. מקשי המדיה עובדים כרגיל."
-
-msgid "Small details. More comfort."
-msgstr "פרטים קטנים. יותר נוחות."
-
-msgid "Let your earbuds adapt to you."
-msgstr "תן לאוזניות להתאים את עצמן אליך."
-
-msgid "Let your speaker adapt to you."
-msgstr "תן לרמקול להתאים את עצמו אליך."
 
 msgid "These settings are stored in the device and work with any sound source."
 msgstr "הגדרות אלה נשמרות במכשיר ופועלות עם כל מקור צליל."

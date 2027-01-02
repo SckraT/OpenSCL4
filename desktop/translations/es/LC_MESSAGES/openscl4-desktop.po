@@ -26,6 +26,12 @@ msgstr "Ajustes rápidos"
 msgid "Controls"
 msgstr "Controles"
 
+msgid "Comfort and power"
+msgstr "Comodidad y energía"
+
+msgid "Wearing and conversation"
+msgstr "Uso y conversación"
+
 msgid "Comfort"
 msgstr "Comodidad"
 
@@ -90,9 +96,6 @@ msgstr "Un toque. Y tienes el control."
 msgid "Comfortable listening. Every day."
 msgstr "Escucha cómoda. Cada día."
 
-msgid "Always ready."
-msgstr "Siempre listo."
-
 msgid "Stay connected. To two at once."
 msgstr "Siempre conectado. A dos a la vez."
 
@@ -128,9 +131,6 @@ msgstr "Ajustes que adaptan tus auriculares a tus hábitos."
 
 msgid "Settings that adapt your speaker to your habits."
 msgstr "Ajustes que adaptan tu altavoz a tus hábitos."
-
-msgid "When the device turns off and what it tells you."
-msgstr "Cuándo se apaga el dispositivo y qué te avisa."
 
 msgid "Switch between your phone and computer."
 msgstr "Cambia entre tu teléfono y tu ordenador."
@@ -481,9 +481,6 @@ msgstr "Un escenario sonoro más amplio para música y vídeo"
 msgid "Connect to up to two devices at once"
 msgstr "Conéctate a hasta dos dispositivos a la vez"
 
-msgid "When the device is not in use"
-msgstr "Cuando el dispositivo no se usa"
-
 msgid "A voice prompt when the battery runs low"
 msgstr "Un aviso de voz cuando la batería se agota"
 
@@ -579,15 +576,6 @@ msgstr "El propio dispositivo realiza estas acciones. Las teclas multimedia de W
 
 msgid "The device carries out these actions itself. Media keys work as usual."
 msgstr "El propio dispositivo realiza estas acciones. Las teclas multimedia funcionan como siempre."
-
-msgid "Small details. More comfort."
-msgstr "Pequeños detalles. Más comodidad."
-
-msgid "Let your earbuds adapt to you."
-msgstr "Deja que tus auriculares se adapten a ti."
-
-msgid "Let your speaker adapt to you."
-msgstr "Deja que tu altavoz se adapte a ti."
 
 msgid "These settings are stored in the device and work with any sound source."
 msgstr "Estos ajustes se guardan en el dispositivo y funcionan con cualquier fuente de sonido."

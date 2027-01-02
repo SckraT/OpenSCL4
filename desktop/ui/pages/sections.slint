@@ -76,44 +76,6 @@ component MainColumn inherits Stack {
     for i in root.count: SettingsPanelView { data: AppState.panels[i]; }
 }
 
-export component Showcase inherits Rectangle {
-    in property <string> title;
-    in property <string> text;
-    border-radius: Theme.radius-panel;
-    background: Theme.sage;
-    min-height: 190px;
-    clip: true;
-    Rectangle {
-        x: parent.width - 118px;
-        y: parent.height - 95px;
-        width: 130px;
-        height: 130px;
-        border-radius: 65px;
-        border-width: 25px;
-        border-color: Theme.on-sage;
-        opacity: 0.3;
-    }
-    VerticalLayout {
-        padding: 25px;
-        spacing: 14px;
-        alignment: start;
-        Text {
-            text: root.title;
-            color: Theme.on-sage;
-            font-size: 28px;
-            font-weight: 600;
-            wrap: word-wrap;
-        }
-        Text {
-            text: root.text;
-            color: Theme.on-sage;
-            opacity: 0.75;
-            font-size: Theme.font-caption;
-            wrap: word-wrap;
-        }
-    }
-}
-
 component Tip inherits HorizontalLayout {
     in property <image> icon;
     in property <string> title;
@@ -244,10 +206,6 @@ component AsideColumn inherits Stack {
             }
         }
     }
-    if root.page == Page.comfort: Showcase {
-        title: @tr("Small details. More comfort.");
-        text: AppState.device-is-speaker ? @tr("Let your speaker adapt to you.") : @tr("Let your earbuds adapt to you.");
-    }
     if root.page == Page.about && AppState.firmware-parts.length > 0: FirmwarePanel { }
     if root.note != "": Note { text: root.note; }
 }
@@ -338,6 +296,42 @@ component SoundSection inherits GridLayout {
     }
 }
 
+component ComfortSection inherits GridLayout {
+    private property <string> storage-note: @tr("These settings are stored in the device and work with any sound source.");
+    in property <bool> wide;
+    callback reveal(length);
+    // Power is the final catalog group. It stays after comfort for Tab, even with two columns.
+    private property <bool> power: AppState.panels.length > 0
+        && AppState.panels[AppState.panels.length - 1].kind == PanelKind.power;
+    private property <int> comfort: AppState.panels.length - (root.power ? 1 : 0);
+    private property <bool> paired: root.wide && root.width >= 900px && root.power && root.comfort > 0;
+    private property <length> side: root.paired ? GridRules.aside-width(root.width, 280px, 420px, 0.36) : root.width;
+    spacing: 0px;
+    Stack {
+        row: 0;
+        col: 0;
+        alignment: start;
+        gap: Theme.space-4;
+        width: root.paired ? GridRules.main-width(root.width, Theme.space-5, root.side) : root.width;
+        for i in root.comfort: SettingsPanelView { data: AppState.panels[i]; }
+        if root.comfort > 0 && !root.power: Note { text: root.storage-note; }
+    }
+    // Mount the destination with the page, before any of the conditional settings.
+    SectionTarget {
+        row: root.paired ? 0 : 1;
+        col: root.paired ? 1 : 0;
+        target: Page.power;
+        reveal(y) => { if root.power && root.comfort > 0 && !root.paired { root.reveal(y); } }
+        alignment: start;
+        width: root.side + self.padding-left;
+        padding-left: root.paired ? Theme.space-5 : 0px;
+        padding-top: !root.paired && root.power && root.comfort > 0 ? Theme.space-4 : 0px;
+        gap: Theme.space-4;
+        if root.power: SettingsPanelView { data: AppState.panels[root.comfort]; }
+        if root.power: Note { text: root.storage-note; }
+    }
+}
+
 export component SectionPage inherits VerticalLayout {
     in property <Page> page;
     in property <bool> wide;
@@ -349,14 +343,11 @@ export component SectionPage inherits VerticalLayout {
             return AppState.linux ? @tr("The device carries out these actions itself. Media keys work as usual.")
                 : @tr("The device carries out these actions itself. Windows media keys work as usual.");
         }
-        if page == Page.comfort {
-            return @tr("These settings are stored in the device and work with any sound source.");
+        if page == Page.case {
+            return @tr("Choose the features available on your case screen. The case language is independent of the app language.");
         }
-        if page == Page.power {
-            return @tr("Auto power off works while the device plays no sound.");
-        }
-        if page == Page.about && AppState.firmware-parts.length > 0 {
-            return @tr("When contacting support, include the device model and firmware versions.");
+        if page == Page.about {
+            return @tr("The serial number and firmware version help when you contact support.");
         }
         return "";
     }
@@ -414,7 +405,11 @@ export component SectionPage inherits VerticalLayout {
             wide: root.wide;
             reveal(y) => { root.reveal(y); }
         }
-        if root.page != Page.sound-modes: FlexboxLayout {
+        if root.page == Page.comfort: ComfortSection {
+            wide: root.wide;
+            reveal(y) => { root.reveal(y); }
+        }
+        if root.page != Page.sound-modes && root.page != Page.comfort: FlexboxLayout {
             flex-direction: root.two-columns ? row : column;
             flex-wrap: no-wrap;
             spacing: 0px;

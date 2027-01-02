@@ -26,6 +26,12 @@ msgstr "빠른 프리셋"
 msgid "Controls"
 msgstr "조작"
 
+msgid "Comfort and power"
+msgstr "편의 기능 및 전원"
+
+msgid "Wearing and conversation"
+msgstr "착용 및 대화"
+
 msgid "Comfort"
 msgstr "편안함"
 
@@ -90,9 +96,6 @@ msgstr "한 번의 터치로 자유롭게."
 msgid "Comfortable listening. Every day."
 msgstr "편안한 감상. 매일."
 
-msgid "Always ready."
-msgstr "언제나 준비 완료."
-
 msgid "Stay connected. To two at once."
 msgstr "두 기기에 동시에 연결하세요."
 
@@ -128,9 +131,6 @@ msgstr "이어폰을 사용 습관에 맞추는 설정입니다."
 
 msgid "Settings that adapt your speaker to your habits."
 msgstr "스피커를 사용 습관에 맞추는 설정입니다."
-
-msgid "When the device turns off and what it tells you."
-msgstr "기기가 꺼지는 시점과 음성 안내."
 
 msgid "Switch between your phone and computer."
 msgstr "휴대폰과 컴퓨터 사이를 전환하세요."
@@ -481,9 +481,6 @@ msgstr "음악과 영상을 위한 더 넓은 음장"
 msgid "Connect to up to two devices at once"
 msgstr "최대 두 기기에 동시 연결"
 
-msgid "When the device is not in use"
-msgstr "기기를 사용하지 않을 때"
-
 msgid "A voice prompt when the battery runs low"
 msgstr "배터리가 부족할 때 음성 안내"
 
@@ -579,15 +576,6 @@ msgstr "이 동작은 기기가 직접 수행합니다. Windows 미디어 키는
 
 msgid "The device carries out these actions itself. Media keys work as usual."
 msgstr "이 동작은 기기가 직접 수행합니다. 미디어 키는 평소처럼 작동합니다."
-
-msgid "Small details. More comfort."
-msgstr "작은 배려. 더 큰 편안함."
-
-msgid "Let your earbuds adapt to you."
-msgstr "이어폰이 나에게 맞춰지도록 하세요."
-
-msgid "Let your speaker adapt to you."
-msgstr "스피커가 나에게 맞춰지도록 하세요."
 
 msgid "These settings are stored in the device and work with any sound source."
 msgstr "이 설정은 기기에 저장되며 모든 음원에서 작동합니다."

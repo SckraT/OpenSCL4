@@ -26,6 +26,12 @@ msgstr "Швидкі пресети"
 msgid "Controls"
 msgstr "Керування"
 
+msgid "Comfort and power"
+msgstr "Комфорт і живлення"
+
+msgid "Wearing and conversation"
+msgstr "Носіння та розмова"
+
 msgid "Comfort"
 msgstr "Комфорт"
 
@@ -90,9 +96,6 @@ msgstr "Один дотик. І все під контролем."
 msgid "Comfortable listening. Every day."
 msgstr "Комфортне прослуховування. Щодня."
 
-msgid "Always ready."
-msgstr "Завжди напоготові."
-
 msgid "Stay connected. To two at once."
 msgstr "Залишайтеся на зв’язку. З двома одразу."
 
@@ -128,9 +131,6 @@ msgstr "Налаштування, що підлаштовують навушни
 
 msgid "Settings that adapt your speaker to your habits."
 msgstr "Налаштування, що підлаштовують колонку під ваші звички."
-
-msgid "When the device turns off and what it tells you."
-msgstr "Коли пристрій вимикається і що він повідомляє."
 
 msgid "Switch between your phone and computer."
 msgstr "Перемикайтеся між телефоном і комп’ютером."
@@ -481,9 +481,6 @@ msgstr "Ширша звукова сцена для музики й відео"
 msgid "Connect to up to two devices at once"
 msgstr "Підключення до двох пристроїв одночасно"
 
-msgid "When the device is not in use"
-msgstr "Коли пристрій не використовується"
-
 msgid "A voice prompt when the battery runs low"
 msgstr "Голосова підказка, коли заряд закінчується"
 
@@ -579,15 +576,6 @@ msgstr "Пристрій виконує ці дії сам. Мультимеді
 
 msgid "The device carries out these actions itself. Media keys work as usual."
 msgstr "Пристрій виконує ці дії сам. Мультимедійні клавіші працюють як зазвичай."
-
-msgid "Small details. More comfort."
-msgstr "Дрібні деталі. Більше комфорту."
-
-msgid "Let your earbuds adapt to you."
-msgstr "Нехай навушники підлаштуються під вас."
-
-msgid "Let your speaker adapt to you."
-msgstr "Нехай колонка підлаштується під вас."
 
 msgid "These settings are stored in the device and work with any sound source."
 msgstr "Ці налаштування зберігаються в пристрої й працюють із будь-яким джерелом звуку."

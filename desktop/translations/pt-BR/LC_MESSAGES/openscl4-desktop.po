@@ -26,6 +26,12 @@ msgstr "Predefinições rápidas"
 msgid "Controls"
 msgstr "Controles"
 
+msgid "Comfort and power"
+msgstr "Conforto e energia"
+
+msgid "Wearing and conversation"
+msgstr "Uso e conversa"
+
 msgid "Comfort"
 msgstr "Conforto"
 
@@ -90,9 +96,6 @@ msgstr "Um toque. E você no controle."
 msgid "Comfortable listening. Every day."
 msgstr "Audição confortável. Todos os dias."
 
-msgid "Always ready."
-msgstr "Sempre pronto."
-
 msgid "Stay connected. To two at once."
 msgstr "Fique conectado. A dois ao mesmo tempo."
 
@@ -128,9 +131,6 @@ msgstr "Configurações que adaptam seus fones aos seus hábitos."
 
 msgid "Settings that adapt your speaker to your habits."
 msgstr "Configurações que adaptam sua caixa de som aos seus hábitos."
-
-msgid "When the device turns off and what it tells you."
-msgstr "Quando o dispositivo desliga e o que ele avisa."
 
 msgid "Switch between your phone and computer."
 msgstr "Alterne entre o celular e o computador."
@@ -481,9 +481,6 @@ msgstr "Um palco sonoro mais amplo para música e vídeo"
 msgid "Connect to up to two devices at once"
 msgstr "Conecte até dois dispositivos ao mesmo tempo"
 
-msgid "When the device is not in use"
-msgstr "Quando o dispositivo não está em uso"
-
 msgid "A voice prompt when the battery runs low"
 msgstr "Um aviso de voz quando a bateria está fraca"
 
@@ -579,15 +576,6 @@ msgstr "O próprio dispositivo executa essas ações. As teclas de mídia do Win
 
 msgid "The device carries out these actions itself. Media keys work as usual."
 msgstr "O próprio dispositivo executa essas ações. As teclas de mídia funcionam normalmente."
-
-msgid "Small details. More comfort."
-msgstr "Pequenos detalhes. Mais conforto."
-
-msgid "Let your earbuds adapt to you."
-msgstr "Deixe seus fones se adaptarem a você."
-
-msgid "Let your speaker adapt to you."
-msgstr "Deixe sua caixa de som se adaptar a você."
 
 msgid "These settings are stored in the device and work with any sound source."
 msgstr "Estas configurações ficam salvas no dispositivo e funcionam com qualquer fonte de som."

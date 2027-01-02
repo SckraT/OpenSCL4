@@ -79,7 +79,8 @@ Use `text <=> model` only when the model itself is intentionally two-way. For a 
    To combine existing pages, keep their original targets in `view::page_of` and the Overview blocks. Enable the
    pair in `view::SECTIONS` only with its complete screen. Use `AppState.page` for the owning page and
    `AppState.page-target` to reveal the requested block after navigation. Test each target alone and together,
-   including a model without either target.
+   including a model without either target. In `ComfortSection` the power target follows the comfort and volume
+   rows at narrow widths. Test that the shortcut reveals it and the final control keeps focus when resizing.
 2. Add only state the backend can really publish. A control the model has no data for stays absent rather than
    becoming a decorative one; a disabled row needs a reason from state, not an invented explanation.
 3. Compose with `Panel`, `PanelHeading`, `BodyText`, `CaptionText`, `Button`, `Chip`, `Banner`, `Note`, `Tag`,

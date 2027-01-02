@@ -26,6 +26,12 @@ msgstr "クイックプリセット"
 msgid "Controls"
 msgstr "操作"
 
+msgid "Comfort and power"
+msgstr "快適性と電源"
+
+msgid "Wearing and conversation"
+msgstr "装着と会話"
+
 msgid "Comfort"
 msgstr "快適さ"
 
@@ -90,9 +96,6 @@ msgstr "ワンタッチで思いのままに。"
 msgid "Comfortable listening. Every day."
 msgstr "毎日、快適なリスニングを。"
 
-msgid "Always ready."
-msgstr "いつでも準備万端。"
-
 msgid "Stay connected. To two at once."
 msgstr "2台同時につながる。"
 
@@ -128,9 +131,6 @@ msgstr "イヤホンをあなたの習慣に合わせる設定です。"
 
 msgid "Settings that adapt your speaker to your habits."
 msgstr "スピーカーをあなたの習慣に合わせる設定です。"
-
-msgid "When the device turns off and what it tells you."
-msgstr "デバイスの電源が切れるタイミングと音声ガイド。"
 
 msgid "Switch between your phone and computer."
 msgstr "スマートフォンとコンピューターを切り替えます。"
@@ -481,9 +481,6 @@ msgstr "音楽や動画のための広い音場"
 msgid "Connect to up to two devices at once"
 msgstr "最大2台のデバイスに同時接続"
 
-msgid "When the device is not in use"
-msgstr "デバイスを使っていないとき"
-
 msgid "A voice prompt when the battery runs low"
 msgstr "バッテリー残量が少ないときの音声ガイド"
 
@@ -579,15 +576,6 @@ msgstr "これらの動作はデバイス自身が行います。Windows のメ�
 
 msgid "The device carries out these actions itself. Media keys work as usual."
 msgstr "これらの動作はデバイス自身が行います。メディアキーは通常どおり使えます。"
-
-msgid "Small details. More comfort."
-msgstr "小さな工夫で、もっと快適に。"
-
-msgid "Let your earbuds adapt to you."
-msgstr "イヤホンをあなたに合わせましょう。"
-
-msgid "Let your speaker adapt to you."
-msgstr "スピーカーをあなたに合わせましょう。"
 
 msgid "These settings are stored in the device and work with any sound source."
 msgstr "これらの設定はデバイスに保存され、どの音源でも有効です。"

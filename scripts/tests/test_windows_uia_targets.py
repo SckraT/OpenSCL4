@@ -35,6 +35,24 @@ $path = 'scripts/desktop-app-check.ps1'
 
 class WindowsUiaTargetTests(unittest.TestCase):
     @unittest.skipUnless(PWSH, "PowerShell is required for the Windows UIA script tests")
+    def test_device_switches_can_stack_without_overlapping_or_leaving_the_window(self):
+        source = r"""
+Import-ScenarioFunctions $path @('Test-SettingRowPlacement')
+$bounds = @{ Left = 100; Right = 900 }
+$label = @{ Left = 120; Right = 620; Bottom = 80 }
+$control = @{ Left = 640; Right = 680; Top = 60 }
+if (-not (Test-SettingRowPlacement $bounds $label $control)) { throw 'Rejected a side-by-side row' }
+$control = @{ Left = 120; Right = 160; Top = 88 }
+if (-not (Test-SettingRowPlacement $bounds $label $control)) { throw 'Rejected a stacked row' }
+$control.Top = 78
+if (Test-SettingRowPlacement $bounds $label $control) { throw 'Accepted an overlapping row' }
+$control.Top = 88
+$label.Right = 901
+if (Test-SettingRowPlacement $bounds $label $control) { throw 'Accepted a clipped label' }
+"""
+        self.run_ps(APP_FUNCTIONS + source)
+
+    @unittest.skipUnless(PWSH, "PowerShell is required for the Windows UIA script tests")
     def test_log_filter_and_debug_overrides_are_absent_during_the_run_then_restored(self):
         source = r"""
 $ErrorActionPreference = 'Stop'

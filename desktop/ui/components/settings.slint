@@ -39,7 +39,7 @@ export global SettingText {
         if id == "ldac" { return @tr("High-quality sound over Bluetooth"); }
         if id == "spatialAudio" { return @tr("A wider sound stage for music and video"); }
         if id == "dualConnections" { return @tr("Connect to up to two devices at once"); }
-        if id == "autoPowerOff" { return @tr("When the device is not in use"); }
+        if id == "autoPowerOff" { return @tr("Auto power off works while the device plays no sound."); }
         if id == "lowBatteryPrompt" { return @tr("A voice prompt when the battery runs low"); }
         if id == "voicePrompt" { return @tr("Voice messages about modes and connections"); }
         if id == "powerOff" { return @tr("Turn the speaker off now"); }
@@ -373,6 +373,8 @@ export component SettingRowView inherits Rectangle {
 export global PanelText {
     public pure function title(kind: PanelKind) -> string {
         if kind == PanelKind.codec { return @tr("Codec"); }
+        if kind == PanelKind.wearing { return @tr("Wearing and conversation"); }
+        if kind == PanelKind.power { return @tr("Power and prompts"); }
         if kind == PanelKind.volume { return @tr("Volume"); }
         if kind == PanelKind.presses { return @tr("Presses"); }
         if kind == PanelKind.cycle { return @tr("Switching modes"); }
@@ -384,6 +386,8 @@ export global PanelText {
 
     public pure function icon(kind: PanelKind) -> image {
         if kind == PanelKind.codec { return Icons.bluetooth; }
+        if kind == PanelKind.wearing { return Icons.heart; }
+        if kind == PanelKind.power { return Icons.power; }
         if kind == PanelKind.volume { return Icons.shield; }
         if kind == PanelKind.presses { return Icons.hand; }
         if kind == PanelKind.cycle { return Icons.noise; }
