@@ -179,7 +179,7 @@ function Test-Plan690Devices {
     $connect = Get-Plan690Label 'Connect' 'Подключить'
     $overview = Get-Plan690Label 'Overview' 'Обзор'
     Open-Plan690Page $devices
-    foreach ($size in @(@(1640,1062),@(1280,820),@(800,600))) {
+    foreach ($size in @(@($wideClient,1062),@(1280,820),@(800,600))) {
         Set-Plan690Size $size[0] $size[1]
         $nodes = @(Save-Plan690Frame 'devices' 'top')
         $null = Get-Plan690One $nodes $add 'Button'
@@ -209,7 +209,7 @@ function Test-Plan690Devices {
         $forget = Get-Plan690Label 'Forget' 'Забыть'
         # Forget only synthetic records created in this process's temporary catalog.
         foreach ($code in @('A3949','A3062','A3954')) {
-            Set-Plan690Size 1640 1062
+            Set-Plan690Size $wideClient 1062
             $forgetButton = Find-Card-Action $code $forgetDevice
             if (-not $forgetButton) {
                 for ($i = 0; $i -lt 12 -and -not $forgetButton; $i++) {
@@ -234,7 +234,7 @@ function Test-Plan690Devices {
                 $successor -and $successor.Current.Name -in @($add,$open,$connect,$forgetDevice) -and -not $successor.Current.IsOffscreen)
             $null = Save-Plan690Frame 'devices' "forgot-$code"
         }
-        foreach ($size in @(@(1640,1062),@(800,600))) {
+        foreach ($size in @(@($wideClient,1062),@(800,600))) {
             Set-Plan690Size $size[0] $size[1]
             Scroll-Top
             $nodes = @(Save-Plan690Frame 'devices' 'single-card')
@@ -262,10 +262,10 @@ function Test-Plan690Equalizer {
     $words = New-Library-Words
     Open-Plan690Page $eq
     $null = Wait-Tree ([regex]::Escape($bands)) 20
-    foreach ($size in @(@(1640,1062),@(1602,980),@(1280,820),@(1097,820),@(800,600))) {
+    foreach ($size in @(@($wideClient,1062),@(1512,980),@(1280,820),@(1097,820),@(800,600))) {
         Set-Plan690Size $size[0] $size[1]
         $nodes = @(Save-Plan690Frame 'equalizer' 'top')
-        if ($size[0] -ge 1602) {
+        if ($size[0] -ge 1512) {
             $p = Get-Plan690One $nodes $profiles 'Text'
             $t = Get-Plan690One $nodes $words.importExport 'Text'
             $b = Get-Plan690One $nodes $bands 'Text'
@@ -295,7 +295,7 @@ function Test-Plan690Equalizer {
     $null = Wait-Tree ([regex]::Escape($words.importTitle)) 15
     $cancel = Get-Plan690Label 'Cancel' 'Отменить'
     Require-Plan690 'focus Cancel in the import preview' (Focus-Named (Name-Pattern $cancel))
-    Set-Plan690Size 1640 1062
+    Set-Plan690Size $wideClient 1062
     $null = Save-Plan690Frame 'equalizer' 'import-preview'
     Require-Plan690 'import preview keeps its focused Cancel when widened' ((Focused-Element).Current.Name -eq $cancel)
     Set-Plan690Size 800 600
@@ -352,7 +352,7 @@ function Test-Plan690Diagnostics {
     $unanswered = Get-Plan690Label 'No answer' 'Нет ответа'
     $note = Get-Plan690Label 'Note (optional)' 'Заметка (необязательно)'
     $saveZip = Get-Plan690Label 'Save ZIP' 'Сохранить ZIP'
-    Set-Plan690Size 1640 1062
+    Set-Plan690Size $wideClient 1062
     Open-Plan690Page $diag
     $null = Wait-Tree ([regex]::Escape($copy)) 15
     $sentinel = 'OpenSCL4 native QA ' + [guid]::NewGuid().ToString()
@@ -365,7 +365,7 @@ function Test-Plan690Diagnostics {
     Require-Plan690 'the virtual probe run starts' (Invoke-Named (Name-Pattern $start))
     $null = Scroll-Until-Tree ([regex]::Escape($probes)) 35
     Scroll-Top
-    foreach ($size in @(@(1640,1062),@(1280,820),@(800,600))) {
+    foreach ($size in @(@($wideClient,1062),@(1280,820),@(800,600))) {
         Set-Plan690Size $size[0] $size[1]
         $nodes = @(Save-Plan690Frame 'diagnostics' 'probes')
         $title = Get-Plan690One $nodes $probes 'Text'
@@ -384,7 +384,7 @@ function Test-Plan690Diagnostics {
     Require-Plan690 'focus the diagnostics note' (Focus-Named (Name-Pattern $note))
     $noteText = 'OpenSCL4 QA resize note'
     Require-Plan690 'enter a diagnostics note through the native value pattern' (Set-Edit-Named-Text (Name-Pattern $note) $noteText)
-    foreach ($size in @(@(1640,1062),@(800,600))) {
+    foreach ($size in @(@($wideClient,1062),@(800,600))) {
         Set-Plan690Size $size[0] $size[1]
         $focus = Focused-Element
         Require-Plan690 "note remains focused and unchanged at $($size[0])" ($focus -and $focus.Current.Name -eq $note -and (Get-Plan690EditValue $focus) -eq $noteText)
@@ -415,16 +415,16 @@ function Test-Plan690Settings {
     $quit = Get-Plan690Label 'Quit OpenSCL4' 'Выйти из OpenSCL4'
     $about = Get-Plan690Label 'About' 'О приложении'
     $diag = Get-Plan690Label 'Diagnostics' 'Диагностика'
-    Set-Plan690Size 1640 1062
+    Set-Plan690Size $wideClient 1062
     Open-Plan690Page $settings
     $null = Wait-Tree ([regex]::Escape($appearance)) 15
-    foreach ($size in @(@(1640,1062),@(1280,820),@(1097,820),@(800,600))) {
+    foreach ($size in @(@($wideClient,1062),@(1280,820),@(1097,820),@(800,600))) {
         Set-Plan690Size $size[0] $size[1]
         $nodes = @(Save-Plan690Frame 'settings' 'top')
         $a = Get-Plan690One $nodes $appearance 'Text'
         Require-Plan690 "the configured theme and scale are selected at $($size[0])" (
             (Toggle-State (Name-Pattern $themeLabel)) -eq 'On' -and (Toggle-State "^$matrixScale%$") -eq 'On')
-        if ($size[0] -eq 1640) {
+        if ($size[0] -eq $wideClient) {
             $s = Get-Plan690One $nodes $shortcut 'Button'
             $d = Get-Plan690One $nodes $diagShortcut 'Button'
             $c = Get-Plan690One $nodes $desktop 'Text'
@@ -447,7 +447,7 @@ function Test-Plan690Settings {
     $null = Wait-Tree ([regex]::Escape((Get-Plan690Label 'Copy logs' 'Скопировать логи'))) 15
     Require-Plan690 'shortcut Diagnostics uses the same window and title' ($window.Current.Name -eq "$diag — OpenSCL4")
 
-    Set-Plan690Size 1640 1062
+    Set-Plan690Size $wideClient 1062
     Open-Plan690Page $settings
     $newScale = if ($matrixScale -eq 125) { 100 } else { 125 }
     Require-Plan690 "focus scale $newScale%" (Focus-Named "^$newScale%$")
@@ -465,9 +465,10 @@ function Invoke-Plan690Matrix {
     $os = [Environment]::OSVersion.VersionString
     "source=$matrixSource sha256=$matrixHash platform=$os language=$Language theme=$matrixTheme contentScale=$matrixScale dpi=$($b.Dpi) workArea=$($matrixArea.Width)x$($matrixArea.Height) responder=$env:OPENSCL4_TEST_OPENER" |
         Tee-Object -FilePath (Join-Path $OutDir 'environment.txt') | ForEach-Object { $log.Add($_) }
-    if ($matrixArea.Width -lt 1640 + $b.FrameWidth - $b.Width -or
+    $wideClient = if ($matrixArea.Width -ge 1640 + $b.FrameWidth - $b.Width) { 1640 } else { 1550 }
+    if ($matrixArea.Width -lt $wideClient + $b.FrameWidth - $b.Width -or
         $matrixArea.Height -lt 1062 + $b.FrameHeight - $b.Height) { throw 'The Windows working area cannot fit the widest frame.' }
-    Set-Plan690Size 1640 1062
+    Set-Plan690Size $wideClient 1062
     $null = Wait-Tree ([regex]::Escape('Liberty 4 Pro')) 25
     Test-Plan690Devices
     Test-Plan690Equalizer

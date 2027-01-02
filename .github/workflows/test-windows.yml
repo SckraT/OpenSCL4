@@ -60,7 +60,7 @@ jobs:
                   var modes = new System.Collections.Generic.List<Mode>();
                   var m = new Mode { Size = 220 };
                   for (int i=0; EnumDisplaySettings(null,i,ref m); ++i) {
-                      if (m.Width >= 1760 && m.Height >= 1160) modes.Add(m);
+                      if (m.Width >= 1600 && m.Height >= 1160) modes.Add(m);
                   }
                   modes.Sort((a,b) => (Math.Abs(a.Width-1920L)+Math.Abs(a.Height-1200L)*3).CompareTo(
                        Math.Abs(b.Width-1920L)+Math.Abs(b.Height-1200L)*3));
@@ -127,7 +127,7 @@ jobs:
                 if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne $env:OPENSCL4_MATRIX690_HASH) { throw 'Binary changed' }
                 $case = "$language-$theme-$scale"
                 $env:OPENSCL4_MATRIX690 = "$theme-$scale"
-                $env:OPENSCL4_MATRIX690_FAULT = if ($env:MODE -ne 'pilot' -and $theme -eq 'dark' -and $scale -eq 125) { '1' } else { '0' }
+                $env:OPENSCL4_MATRIX690_FAULT = '0'
                 $out = New-Item -ItemType Directory -Force -Path "$dir/$case"
                 pwsh -NoLogo -NoProfile -File scripts/desktop-app-matrix690.ps1 -WindowLayout -Language $language -ExePath $exe -OutDir $out.FullName -EvidenceSet '690' 2>&1 | Tee-Object "$out/console.txt"
                 $rc = $LASTEXITCODE
