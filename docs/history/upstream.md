@@ -229,9 +229,9 @@ lines of device name and the card's connected action must stay inside the card a
 
 - the grid cell height follows the application content scale as it does in the donor (`360 px * Theme.content-scale`):
   360 px at 100 %, 396 px at 110 % and 450 px at 125 %. The port had kept a fixed 340 px cell, so at a raised scale the
-  card's scaled captions and action no longer fitted inside the card's background (#342). The card's image and padding
-  stay at their fixed sizes; the theme's dimensional captions and action are what grow, and the grid takes the same
-  cell height for every row, so the next row never starts inside the previous card;
+  card's scaled captions and action no longer fitted inside the card's background (#342). Each row keeps the same
+  cell height. In the local #676 layout the image gives space to the scaled captions and action, the grid contains
+  only records and a single record takes a compact row. The Add action moves to the heading for any nonempty list;
 - each card publishes an `accessible-role: region` landmark named after the device. The landmark is this window's own
   addition, not the donor's: it groups the card's identity, state and action for assistive technology, and the UI
   Automation check measures the card's own rectangle instead of inferring it from the action's position.

@@ -140,8 +140,8 @@ param(
 #      application content scale (100/110/125 %): each run opens the virtual demo entry and the three saved records
 #      the test opener seeds, measures every card landmark and the Open/Connect action inside it with UI Automation
 #      at 1280 x 820 and at the minimum 800 x 700, checks each card keeps the scaled cell height and its action stays
-#      inside the card's own rectangle, scrolls the Add card into the tree at the minimum width and checks the last
-#      card row does not meet it, and the 125 % run clicks the saved Liberty 4 Pro card's Connect action to prove the
+#      inside the card's own rectangle, checks the single Add action in the heading, scrolls to the last record at
+#      the minimum width, and the 125 % run clicks the saved Liberty 4 Pro card's Connect action to prove the
 #      scaled action still works and the demo state is drawn; the dark theme repeats the 125 % cards at both window
 #      sizes, and the screenshots name the scale, size and theme in the committed set; the empty state is the devices
 #      page with no cards, which this scenario never reaches because its virtual entry is always offered, so the
@@ -1772,11 +1772,11 @@ function Invoke-WindowLayoutScenario {
     $confirmAppearance = if ($Language -eq 'ru') { 'Внешний вид' } else { 'Appearance' }
     $confirmEqPagePattern = if ($Language -eq 'ru') { "Text name='Подберите профиль или настройте каждую частоту.'" } else { "Text name='Pick a profile or tune every frequency.'" }
     $confirmPresetPagePattern = if ($Language -eq 'ru') { "Text name='Один пресет. Ваши настройки.'" } else { "Text name='One preset. Your settings.'" }
-    $confirmDevicesPagePattern = if ($Language -eq 'ru') { "Text name='Все знакомые наушники в одном месте.'" } else { "Text name='All your familiar headphones in one place.'" }
+    $confirmDevicesPagePattern = if ($Language -eq 'ru') { "Text name='Сохранённые наушники и колонки.'" } else { "Text name='Saved headphones and speakers.'" }
     $confirmProfilesEmpty = if ($Language -eq 'ru') { 'Сохраните текущий звук, чтобы вернуться к нему позже.' } else { 'Save the current sound to come back to it later.' }
     $confirmPresetEmpty = if ($Language -eq 'ru') { 'Ваш звук — в одном пресете' } else { 'Your sound, in one preset' }
     $confirmEqBottomPattern = if ($Language -eq 'ru') { "Button name='Сбросить'" } else { "Button name='Reset'" }
-    $confirmDevicesBottomPattern = if ($Language -eq 'ru') { "Text name='Ваш звук начинается здесь.'|Text name='Модель и сопряжённое устройство'" } else { "Text name='Your sound starts here.'|Text name='A model, then its paired device'" }
+    $confirmDevicesBottomPattern = [regex]::Escape("Text name='P20i / P25i / R50i · test'")
     $confirmRuns = if ($Language -eq 'ru') {
         @(
             @{ Size = '1280x820'; Width = 1280; Height = 820; Scale = '100'; Theme = 'light' },
@@ -3250,11 +3250,11 @@ try {
     $forgetFullDescription = if ($Language -eq 'ru') { 'Устройство пропадёт из списка вместе с его профилями и пресетами в приложении. Сопряжение в Windows сохранится.' } else { 'The device leaves this list together with its profiles and presets in the app. Its pairing with Windows stays.' }
     $forgetTitlePattern = "Text name='" + [regex]::Escape($forgetDialogTitle) + "'"
     $forgetDescriptionPattern = [regex]::Escape($forgetFullDescription)
-    $devicesPagePattern = if ($Language -eq 'ru') { "Text name='Все знакомые наушники в одном месте.'" } else { "Text name='All your familiar headphones in one place.'" }
+    $devicesPagePattern = if ($Language -eq 'ru') { "Text name='Сохранённые наушники и колонки.'" } else { "Text name='Saved headphones and speakers.'" }
     $spaceOneProTextPattern = "Text name='" + [regex]::Escape($spaceOnePro) + "'"
     $connectedTextPattern = "Text name='" + [regex]::Escape($connectedLabel) + "'"
     $disconnectedTextPattern = "Text name='" + [regex]::Escape($disconnectedLabel) + "'"
-    $devicesBottomPattern = if ($Language -eq 'ru') { "Text name='Модель и сопряжённое устройство'" } else { "Text name='A model, then its paired device'" }
+    $devicesBottomPattern = [regex]::Escape("Text name='P20i / P25i / R50i · test'")
     Check 'the added record can be forgotten from its card' (Invoke-Named-At "^$forgetName$" 3)
     $forgetDialogWait = Wait-Tree-Confirmed -Condition {
         param($tree)
@@ -4203,12 +4203,12 @@ closeToTray = false
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
 
     # --- the My devices cards at the application content scales (#342) ---
-    # The card keeps its fixed image and padding while its captions and action are theme dimensions, so a fixed cell
+    # The card's captions and action are theme dimensions. Before #342 a fixed cell
     # height drew the action outside the card's own background at 110 % and 125 %. Every run seeds the application's
     # content scale and theme (not the system DPI): the debug test opener seeds one virtual demo entry and three saved
     # records, and the run measures every card landmark and the Open/Connect action it contains through UI Automation
-    # at 1280 x 820 and at the minimum 800 x 700, scrolls the Add card into the tree at the minimum width and checks
-    # the card row does not meet it, and the 125 % run clicks the saved Liberty 4 Pro card's Connect action to prove
+    # at 1280 x 820 and 800 x 700, checks Add in the heading, scrolls to the last record at the minimum
+    # width, and the 125 % run clicks the saved Liberty 4 Pro card's Connect action to prove
     # the scaled action still works. The element tree, like the real UI Automation tree, excludes clipped content, so
     # a card the viewport cuts keeps its measured rectangle while its action is measured where the viewport has it.
     $deviceCardNames = @('Liberty 4 Pro', 'Liberty 4 Pro · test', 'Space One Pro · test', 'P20i / P25i / R50i · test')
@@ -4246,17 +4246,6 @@ closeToTray = false
         foreach ($button in $buttons) {
             if ($button.Current.Name -eq $openName) { return [pscustomobject]@{ Element = $button; Name = $openName; State = 'connected' } }
             if ($button.Current.Name -eq $connectName) { return [pscustomobject]@{ Element = $button; Name = $connectName; State = 'saved' } }
-        }
-        return $null
-    }
-    # The Add card's cell: the page heading offers an Add device action too, and the cell is the taller of the two.
-    function Find-Devices-Add-Cell([System.Windows.Automation.AutomationElement]$Root, [double]$Dpi, [double]$Factor) {
-        $all = $Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-        foreach ($element in $all) {
-            if ($element.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button) { continue }
-            if ($element.Current.Name -ne $addName) { continue }
-            $rect = $element.Current.BoundingRectangle
-            if ($rect.Height / $Dpi -gt 100 * $Factor) { return $element }
         }
         return $null
     }
@@ -4367,38 +4356,25 @@ closeToTray = false
                 Check "the My devices page $where shows its first card row" (@($measured).Count -ge 2)
                 Check "the My devices page $where keeps a card action inside the viewport" ($actionsSeen -ge 1)
             }
+            # The only Add action is above the cards. The last grid row contains just real records.
+            $addButtons = @(Find-Pattern-Elements "^$([regex]::Escape($addName))$" ([System.Windows.Automation.InvokePattern]::Pattern))
+            $firstRowTop = ($measured | ForEach-Object { $_.Card.Top } | Measure-Object -Minimum).Minimum
+            Check "the only Add action $where is in the page heading" (
+                $addButtons.Count -eq 1 -and $null -ne $firstRowTop -and
+                ($addButtons[0].Current.BoundingRectangle.Bottom / $deviceDpi) -le $firstRowTop + 2)
             if ($sizeName -eq '800') {
-                # At the minimum width the five grid cells take three rows: scroll until the Add card is in the
-                # accessibility tree, which excludes the content the viewport cuts, and check that the last card row
-                # does not meet it.
+                Scroll-Window 16
+                $window = Get-AppAutomationElement $devicesHandle $windowProcessId
+                $lastRow = @(Measure-Devices-Cards $window $deviceDpi)
+                $last = @($lastRow | Where-Object { $_.Name -eq $deviceCardNames[-1] })
+                Check "the last saved device and its action $where are reachable at the bottom" (
+                    $last.Count -eq 1 -and $null -ne $last[0].Action -and
+                    $last[0].Action.Bottom -le $last[0].Card.Bottom + 2 -and
+                    $last[0].Action.Top -ge $last[0].Card.Top - 2)
+                $bottomAdds = @(Find-Pattern-Elements "^$([regex]::Escape($addName))$" ([System.Windows.Automation.InvokePattern]::Pattern))
+                Check "the last row $where has no extra Add action" ($bottomAdds.Count -eq 0)
+                Save-Screenshot "$shotName-bottom" $devicesHandle
                 Scroll-Top
-                $addCell = $null
-                for ($notch = 0; $notch -lt 16 -and $null -eq $addCell; $notch++) {
-                    Scroll-Window 1
-                    Start-Sleep -Milliseconds 300
-                    $windowProcessId = $devicesProcess.Id
-                    $window = Get-AppAutomationElement $devicesHandle $windowProcessId
-                    $addCell = Find-Devices-Add-Cell $window $deviceDpi $deviceFactor
-                }
-                Check "the Add card $where is offered below the card rows" ($null -ne $addCell)
-                if ($null -ne $addCell) {
-                    $addRect = $addCell.Current.BoundingRectangle
-                    $addTop = $addRect.Top / $deviceDpi
-                    $addHeight = $addRect.Height / $deviceDpi
-                    Check ("the Add card {0} keeps the scaled cell height (height {1:0.0} px, expected at least {2:0.0} px)" -f $where, $addHeight, $minimumHeight) ($addHeight -ge $minimumHeight - 2)
-                    $scrolledCards = @(Find-Devices-Cards $window)
-                    Check "the card row above the Add card $where stays in the tree" ($scrolledCards.Count -ge 1)
-                    $rowBottom = 0.0
-                    foreach ($scrolledCard in $scrolledCards) {
-                        $scrolledAction = Find-Devices-Card-Action $scrolledCard
-                        $scrolledRect = $scrolledCard.Current.BoundingRectangle
-                        $cardBottom = $scrolledRect.Bottom / $deviceDpi
-                        if ($cardBottom -gt $rowBottom) { $rowBottom = $cardBottom }
-                        $state = if ($null -ne $scrolledAction) { $scrolledAction.State } else { 'card' }
-                        Check ("the {0} card {1} does not reach the Add card below it (card bottom {2:0.0} px, Add card top {3:0.0} px)" -f $state, $where, $cardBottom, $addTop) ($addTop -ge $cardBottom - 2)
-                    }
-                    Check ("the Add card {0} starts one grid gap below the last card row (gap {1:0.0} px, expected 18 px)" -f $where, ($addTop - $rowBottom)) ([Math]::Abs($addTop - $rowBottom - 18) -le 2)
-                }
             }
             if ($run.Click -and $sizeName -eq '1280') {
                 # The scaled action must still be a working button: invoking the saved Liberty 4 Pro card's Connect
@@ -4910,7 +4886,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         $presetEmptyText = if ($Language -eq 'ru') { 'Ваш звук — в одном пресете' } else { 'Your sound, in one preset' }
         $deleteEqPagePattern = if ($Language -eq 'ru') { "Text name='Подберите профиль или настройте каждую частоту.'" } else { "Text name='Pick a profile or tune every frequency.'" }
         $deletePresetPagePattern = if ($Language -eq 'ru') { "Text name='Один пресет. Ваши настройки.'" } else { "Text name='One preset. Your settings.'" }
-        $deleteDevicesPagePattern = if ($Language -eq 'ru') { "Text name='Все знакомые наушники в одном месте.'" } else { "Text name='All your familiar headphones in one place.'" }
+        $deleteDevicesPagePattern = if ($Language -eq 'ru') { "Text name='Сохранённые наушники и колонки.'" } else { "Text name='Saved headphones and speakers.'" }
         $deleteMyDevices = if ($Language -eq 'ru') { 'Мои устройства' } else { 'My devices' }
         $deletePresetCreatePattern = "Button name='" + [regex]::Escape($createPresetName) + "'"
         $deleteEqBottomPattern = "Button name='" + [regex]::Escape($resetName) + "'"

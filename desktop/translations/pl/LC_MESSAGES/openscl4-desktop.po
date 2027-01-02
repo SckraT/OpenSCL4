@@ -141,8 +141,8 @@ msgstr "Funkcje ekranu etui i jego stan."
 msgid "Battery, firmware and serial numbers."
 msgstr "Bateria, oprogramowanie i numery seryjne."
 
-msgid "All your familiar headphones in one place."
-msgstr "Wszystkie twoje słuchawki w jednym miejscu."
+msgid "Saved headphones and speakers."
+msgstr "Zapisane słuchawki i głośniki."
 
 msgid "An app that feels comfortable to use."
 msgstr "Aplikacja wygodna w użyciu."
@@ -257,6 +257,9 @@ msgstr "Zamknij"
 msgid "Open"
 msgstr "Otwórz"
 
+msgid "Firmware Version"
+msgstr "Wersja oprogramowania układowego"
+
 msgid "Forget device"
 msgstr "Zapomnij urządzenie"
 
@@ -268,9 +271,6 @@ msgstr "Zapisane urządzenie · Nie połączono"
 
 msgid "Add device"
 msgstr "Dodaj urządzenie"
-
-msgid "A model, then its paired device"
-msgstr "Model, a potem sparowane urządzenie"
 
 msgid "Your sound starts here."
 msgstr "Tu zaczyna się twój dźwięk."
