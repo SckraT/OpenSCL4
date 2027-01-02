@@ -1,0 +1,21 @@
+// A named copy action for a confirmed reading. Consumers omit the button for a missing reading.
+import { Icons } from "../icons.slint";
+import { Theme } from "../theme.slint";
+import { Actions } from "../types.slint";
+import { IconButton } from "basics.slint";
+import { DialogItemFocus } from "dialog.slint";
+
+export component CopyValue inherits IconButton {
+    in property <string> name;
+    in property <string> value;
+    icon: Icons.copy;
+    label: @tr("Copy “{}”", root.name);
+    tint: Theme.muted;
+    accessible-enabled: root.value != "";
+    clicked => { if root.value != "" { Actions.copy(root.value); } }
+    DialogItemFocus {
+        enabled: root.value != "";
+        focus-on-click: false;
+        activated => { root.clicked(); }
+    }
+}

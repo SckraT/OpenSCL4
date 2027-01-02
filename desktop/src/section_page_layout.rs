@@ -88,11 +88,22 @@ mod tests {
             state.set_noise_canceling_label("Noise canceling".into());
             state.set_device_name("Liberty 4 Pro".into());
             state.set_device_code("A3954".into());
-            state.set_case_battery("100%".into());
             state.set_has_ldac(true);
             state.set_has_spatial(true);
             state.set_system_settings_available(true);
-            if page != Page::SoundModes {
+            if page == Page::Case {
+                state.set_panels(ModelRc::new(VecModel::from(vec![SettingsPanel {
+                    kind: PanelKind::CaseScreen,
+                    rows: ModelRc::new(VecModel::from(vec![SettingRow {
+                        kind: RowKind::Toggle,
+                        id: "atmospheric".into(),
+                        label: "Show air pressure".into(),
+                        checked: true,
+                        enabled: true,
+                        ..Default::default()
+                    }])),
+                }])));
+            } else if page != Page::SoundModes {
                 state.set_panels(ModelRc::new(VecModel::from(vec![SettingsPanel {
                     kind: PanelKind::Plain,
                     rows: ModelRc::new(VecModel::from(vec![mode_row("Example setting")])),
@@ -622,13 +633,7 @@ mod tests {
     #[test]
     fn the_other_section_pages_keep_their_aside_text_inside_the_column() {
         platform();
-        let pages = [
-            Page::Controls,
-            Page::Comfort,
-            Page::Power,
-            Page::Case,
-            Page::About,
-        ];
+        let pages = [Page::Controls, Page::Comfort, Page::Power, Page::About];
         for (width, content_scale) in [
             (1280.0, 1.0),
             (1280.0, 1.1),
@@ -670,32 +675,222 @@ mod tests {
     }
 
     #[test]
-    fn case_charge_is_a_single_named_reading_and_unknown_charge_takes_no_space() {
+    fn copy_names_the_reading_and_only_copies_a_known_value() {
+        platform();
+        let window = shown_window(800., 600., 1.25, Page::About, 0);
+        let copied = std::rc::Rc::new(std::cell::Cell::new(None));
+        let target = copied.clone();
+        window
+            .global::<Actions>()
+            .on_copy(move |value| target.set(Some(value)));
+        for value in ["01.58", ""] {
+            let row = SettingRow {
+                kind: RowKind::Info,
+                id: "firmwareVersion".into(),
+                label: "Firmware version".into(),
+                text: value.into(),
+                ..Default::default()
+            };
+            window
+                .global::<AppState>()
+                .set_panels(ModelRc::new(VecModel::from(vec![SettingsPanel {
+                    kind: PanelKind::Info,
+                    rows: ModelRc::new(VecModel::from(vec![row])),
+                }])));
+            i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+            let row = one(&window, "SettingRowView");
+            let buttons = row
+                .query_descendants()
+                .match_accessible_role(i_slint_backend_testing::AccessibleRole::Button)
+                .find_all();
+            if value.is_empty() {
+                assert!(buttons.is_empty());
+            } else {
+                assert_eq!(buttons.len(), 1);
+                assert_eq!(
+                    buttons[0].accessible_label().as_deref(),
+                    Some("Copy “Firmware version”")
+                );
+                buttons[0].invoke_accessible_default_action();
+                assert_eq!(copied.take().as_deref(), Some(value));
+            }
+        }
+    }
+
+    fn info(id: &str, label: &str, value: &str) -> SettingRow {
+        SettingRow {
+            kind: RowKind::Info,
+            id: id.into(),
+            label: label.into(),
+            text: value.into(),
+            ..Default::default()
+        }
+    }
+
+    fn case_readings(ru: bool) -> crate::CaseReadings {
+        let [battery, firmware, pressure] = if ru {
+            [
+                "Уровень заряда кейса",
+                "Версия прошивки кейса",
+                "Атмосферное давление",
+            ]
+        } else {
+            [
+                "Case Battery Level",
+                "Case Firmware Version",
+                "Air Pressure",
+            ]
+        };
+        crate::CaseReadings {
+            battery: info("caseBatteryLevel", battery, "100%"),
+            firmware: info("caseFirmwareVersion", firmware, "01.58"),
+            pressure: info("airPressure", pressure, "0.98"),
+        }
+    }
+
+    #[test]
+    fn case_readings_wrap_before_settings_and_absent_values_leave_no_control() {
+        platform();
+        for scale in [1., 1.1, 1.25] {
+            let window = shown_window(800., 600., scale, Page::Case, 0);
+            let state = window.global::<AppState>();
+            for (locale, ru) in [("en", false), ("ru", true)] {
+                slint::select_bundled_translation(locale).unwrap();
+                window.global::<Theme>().set_dark(ru);
+                let readings = case_readings(ru);
+                state.set_case_readings(readings.clone());
+                let wrapped_at = |width: i32| {
+                    let height = if width == 800 { 600. } else { 820. };
+                    window
+                        .window()
+                        .set_size(LogicalSize::new(width as f32, height));
+                    i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+                    let strip = one(&window, "SectionHeader");
+                    let bounds = rectangle(&strip);
+                    assert!(bounds.3 <= rectangle(&one(&window, "MainColumn")).1);
+                    let buttons = strip
+                        .query_descendants()
+                        .match_accessible_role(i_slint_backend_testing::AccessibleRole::Button)
+                        .find_all();
+                    assert_eq!(buttons.len(), 3);
+                    let mut boxes = Vec::new();
+                    for (row, action) in [&readings.battery, &readings.firmware, &readings.pressure]
+                        .iter()
+                        .zip(&buttons)
+                    {
+                        let name = format!("{}: {}", row.label, row.text);
+                        let reading = text_in(&window, &strip, &name);
+                        assert_eq!(
+                            reading.accessible_role(),
+                            Some(i_slint_backend_testing::AccessibleRole::Text)
+                        );
+                        let value = rectangle(&reading);
+                        let button = rectangle(action);
+                        assert!(inside(value, bounds) && inside(button, bounds));
+                        assert!(
+                            value.2 <= button.0 + TOLERANCE,
+                            "{width}: {value:?}, {button:?}"
+                        );
+                        let copy = if ru {
+                            format!("Скопировать «{}»", row.label)
+                        } else {
+                            format!("Copy “{}”", row.label)
+                        };
+                        assert_eq!(action.accessible_label().as_deref(), Some(copy.as_str()));
+                        boxes.push(button);
+                    }
+                    boxes[2].1 > boxes[0].3
+                };
+                for width in [800, 1127, 1280, 1512] {
+                    let wrapped = wrapped_at(width);
+                    if width == 800 && scale == 1.25 {
+                        assert!(wrapped);
+                    }
+                    if width == 1512 {
+                        assert!(!wrapped);
+                    }
+                }
+                if scale == 1.25 {
+                    let (mut narrow, mut wide) = (800, 1512);
+                    while wide > narrow + 1 {
+                        let mid = i32::midpoint(narrow, wide);
+                        if wrapped_at(mid) {
+                            narrow = mid;
+                        } else {
+                            wide = mid;
+                        }
+                    }
+                    assert!(wrapped_at(narrow));
+                    assert!(!wrapped_at(wide));
+                }
+                state.set_case_readings(crate::CaseReadings {
+                    firmware: readings.firmware,
+                    ..Default::default()
+                });
+                i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+                let header = one(&window, "SectionHeader");
+                let copy = one(&window, "CopyValue");
+                assert!(inside(rectangle(&copy), rectangle(&header)));
+                state.set_case_readings(Default::default());
+                i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+                assert!(
+                    ElementHandle::find_by_element_type_name(&window, "SectionHeader")
+                        .next()
+                        .is_none()
+                );
+                assert!(
+                    ElementHandle::find_by_element_type_name(&window, "CopyValue")
+                        .next()
+                        .is_none()
+                );
+                let heading = rectangle(&one(&window, "PageHeading"));
+                let settings = rectangle(&one(&window, "MainColumn"));
+                assert!((settings.1 - heading.3).abs() <= TOLERANCE);
+            }
+        }
+    }
+
+    #[test]
+    fn refreshed_case_readings_preserve_focus_and_copy_in_visual_order() {
+        use std::{cell::RefCell, rc::Rc};
         platform();
         let window = shown_window(800., 600., 1.25, Page::Case, 0);
-        let header = one(&window, "SectionHeader");
-        let reading = text_in(&window, &header, "Case: 100%");
-        assert_eq!(
-            reading.accessible_role(),
-            Some(i_slint_backend_testing::AccessibleRole::Text)
-        );
-        assert!(
-            header
-                .query_descendants()
-                .match_accessible_role(i_slint_backend_testing::AccessibleRole::Image)
-                .find_first()
-                .is_none()
-        );
-        window.global::<AppState>().set_case_battery("".into());
+        let state = window.global::<AppState>();
+        let mut readings = case_readings(false);
+        state.set_case_readings(readings.clone());
+        let values = Rc::new(RefCell::new(Vec::new()));
+        let target = values.clone();
+        window
+            .global::<Actions>()
+            .on_copy(move |value| target.borrow_mut().push(value.to_string()));
         i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
-        assert!(
-            ElementHandle::find_by_element_type_name(&window, "SectionHeader")
+        for _ in 0..40 {
+            key(&window, "\t");
+            let first = ElementHandle::find_by_element_type_name(&window, "CopyValue")
                 .next()
-                .is_none()
-        );
-        let heading = rectangle(&one(&window, "PageHeading"));
-        let settings = rectangle(&one(&window, "MainColumn"));
-        assert!((settings.1 - heading.3).abs() <= TOLERANCE);
+                .unwrap();
+            let focused = first
+                .query_descendants()
+                .match_type_name("DialogItemFocus")
+                .find_first()
+                .unwrap()
+                .query_descendants()
+                .match_type_name("Rectangle")
+                .find_first()
+                .is_some();
+            if focused {
+                break;
+            }
+        }
+        readings.battery.text = "0%".into();
+        state.set_case_readings(readings);
+        i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+        key(&window, "\n");
+        key(&window, "\t");
+        key(&window, " ");
+        key(&window, "\t");
+        key(&window, "\n");
+        assert_eq!(&*values.borrow(), &["0%", "01.58", "0.98"]);
     }
 
     #[test]

@@ -135,8 +135,11 @@ msgstr "Cihazın ne zaman kapandığı ve size neler söylediği."
 msgid "Switch between your phone and computer."
 msgstr "Telefonunuzla bilgisayarınız arasında geçiş yapın."
 
-msgid "The case screen’s features and how the case is doing."
-msgstr "Kutu ekranının işlevleri ve kutunun durumu."
+msgid "Choose the features on the case screen and the menu language."
+msgstr "Kutu ekranı özelliklerini ve menü dilini seçin."
+
+msgid "Show air pressure"
+msgstr "Hava basıncını göster"
 
 msgid "Battery, firmware and serial numbers."
 msgstr "Pil, donanım yazılımı ve seri numaraları."
@@ -502,6 +505,9 @@ msgstr "Düğmelerin fabrika işlevlerini geri getir"
 msgid "dB"
 msgstr "dB"
 
+msgid "Copy “{}”"
+msgstr "“{}” değerini kopyala"
+
 msgid "Copy"
 msgstr "Kopyala"
 
@@ -528,9 +534,6 @@ msgstr "Mod geçişi"
 
 msgid "Case screen"
 msgstr "Kutu ekranı"
-
-msgid "Status"
-msgstr "Durum"
 
 msgid "Sources"
 msgstr "Kaynaklar"
@@ -603,9 +606,6 @@ msgstr "Windows sesi LDAC olmadan çalar. Bu ayar telefonunuz ve LDAC destekli d
 
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "Liberty 4 Pro’da ekolayzeri değiştirmek uzamsal sesi kapatır. Buradan yeniden açabilirsiniz."
-
-msgid "Choose the features available on your case screen. The case language is independent of the app language."
-msgstr "Kutu ekranında bulunacak işlevleri seçin. Kutunun dili uygulama dilinden bağımsızdır."
 
 msgid "The device reports these itself and keeps them up to date."
 msgstr "Cihaz bu bilgileri kendisi bildirir ve güncel tutar."

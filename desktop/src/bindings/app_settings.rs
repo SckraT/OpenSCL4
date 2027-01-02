@@ -60,8 +60,8 @@ pub(super) use self::pages::{
 pub(super) use self::requests::{CaseFeature, RowEdit, SettingRequest};
 
 use self::pages::{
-    case_language_index, control_side, displayed_label, ldac_availability, list_row, panel_row_ids,
-    select_row, setting_group_of, setting_id_str, split_catalog_panels, toggle_row,
+    case_language_index, control_side, displayed_label, ldac_availability, list_row, select_row,
+    setting_group_of, setting_id_str, split_catalog_panels, toggle_row,
 };
 use self::requests::SettingCommand;
 
@@ -252,7 +252,7 @@ impl SettingsBinding {
     pub(super) fn publish(&self, window: &AppWindow) {
         let state = window.global::<AppState>();
         self.publish_control_sides(&state);
-        state.set_case_battery(self.case_battery().into());
+        state.set_case_readings(self.case_readings(window));
         state.set_has_ldac(self.ldac_available());
         state.set_has_spatial(self.has_spatial());
     }
@@ -366,11 +366,22 @@ impl SettingsBinding {
         }
     }
 
-    /// The confirmed charging-case battery as the Case page's card shows it.
-    fn case_battery(&self) -> String {
-        self.confirmed
-            .and_then(|state| state.battery.case)
-            .map_or_else(String::new, |percent| format!("{percent}%"))
+    // Keep confirmed readings separate from the writable panels. A battery update must
+    // not replace a focused switch, and a missing value must retire its own copy action.
+    fn case_readings(&self, window: &AppWindow) -> crate::CaseReadings {
+        let Some(confirmed) = &self.confirmed else {
+            return crate::CaseReadings::default();
+        };
+        let reading = |id| {
+            catalog::setting(confirmed, &self.readout, id)
+                .and_then(|value| self.catalog_setting_row(window, id, &value))
+                .unwrap_or_default()
+        };
+        crate::CaseReadings {
+            battery: reading(SettingId::CaseBatteryLevel),
+            firmware: reading(SettingId::CaseFirmwareVersion),
+            pressure: reading(SettingId::AirPressure),
+        }
     }
 
     /// The shared client's availability of the LDAC flag, from the confirmed facts.
@@ -730,11 +741,6 @@ impl SettingsBinding {
                 rows: ModelRc::new(VecModel::from(rows)),
             });
         }
-        // The case's own confirmed status (battery, pressure and case firmware) is reported as information, not as
-        // a control: the shared catalog gives those rows their translated value, and the page says they are read
-        // back from the device.
-        let built = panel_row_ids(&panels);
-        panels.extend(self.catalog_page_panels(window, Page::Case, &built));
         panels
     }
 

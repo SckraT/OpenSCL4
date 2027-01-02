@@ -135,8 +135,11 @@ msgstr "Quando o dispositivo desliga e o que ele avisa."
 msgid "Switch between your phone and computer."
 msgstr "Alterne entre o celular e o computador."
 
-msgid "The case screen’s features and how the case is doing."
-msgstr "As funções da tela do estojo e o estado dele."
+msgid "Choose the features on the case screen and the menu language."
+msgstr "Escolha os recursos da tela do estojo e o idioma do menu."
+
+msgid "Show air pressure"
+msgstr "Mostrar pressão atmosférica"
 
 msgid "Battery, firmware and serial numbers."
 msgstr "Bateria, firmware e números de série."
@@ -502,6 +505,9 @@ msgstr "Restaurar as funções originais dos botões"
 msgid "dB"
 msgstr "dB"
 
+msgid "Copy “{}”"
+msgstr "Copiar “{}”"
+
 msgid "Copy"
 msgstr "Copiar"
 
@@ -528,9 +534,6 @@ msgstr "Troca de modos"
 
 msgid "Case screen"
 msgstr "Tela do estojo"
-
-msgid "Status"
-msgstr "Estado"
 
 msgid "Sources"
 msgstr "Fontes"
@@ -603,9 +606,6 @@ msgstr "O Windows reproduz o som sem LDAC. A configuração serve para o celular
 
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "No Liberty 4 Pro, mudar o equalizador desliga o áudio espacial. Você pode ligá-lo de novo aqui."
-
-msgid "Choose the features available on your case screen. The case language is independent of the app language."
-msgstr "Escolha as funções disponíveis na tela do estojo. O idioma do estojo é independente do idioma do app."
 
 msgid "The device reports these itself and keeps them up to date."
 msgstr "O próprio dispositivo informa esses dados e os mantém atualizados."

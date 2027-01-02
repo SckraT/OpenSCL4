@@ -948,6 +948,7 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_all_toggles(ModelRc::new(VecModel::default()));
     state.set_quick_toggle_note("".into());
     state.set_panels(ModelRc::new(VecModel::default()));
+    state.set_case_readings(Default::default());
     state.set_eq_available(false);
     state.set_eq_pending(false);
     state.set_has_saved_profiles(false);
@@ -1007,6 +1008,7 @@ fn clear_confirmed(window: &AppWindow) {
     state.set_device_code("".into());
     state.set_device_firmware("".into());
     state.set_batteries(ModelRc::new(VecModel::default()));
+    state.set_case_readings(Default::default());
     state.set_scale_position(-1);
     state.set_one_earbud(false);
     state.set_one_earbud_badge_applies(false);
@@ -3529,6 +3531,10 @@ mod tests {
         actions.invoke_set_language(ru);
         assert_eq!(ru, state.get_app_language());
         assert_eq!(
+            state.get_case_readings().battery.label,
+            "Уровень заряда кейса"
+        );
+        assert_eq!(
             "Обычный",
             state.get_normal_label().as_str(),
             "the confirmed mode label is published again in Russian"
@@ -3579,6 +3585,10 @@ mod tests {
         // Back to English through the same handler.
         actions.invoke_set_language(en);
         assert_eq!(en, state.get_app_language());
+        assert_eq!(
+            state.get_case_readings().battery.label,
+            "Case Battery Level"
+        );
         assert_eq!("Normal", state.get_normal_label().as_str());
         assert_eq!("Settings", strings.invoke_title(Page::Settings).as_str());
         assert_eq!(
@@ -4127,6 +4137,7 @@ mod tests {
 
         actions.invoke_navigate(Page::Case);
         let panels = window.global::<AppState>().get_panels();
+        assert_eq!(panels.row_count(), 1, "all case settings share one panel");
         let panel = panels.row_data(0).expect("the case panel");
         assert_eq!(crate::PanelKind::CaseScreen, panel.kind);
         let ids: Vec<String> = panel.rows.iter().map(|row| row.id.to_string()).collect();
@@ -4681,18 +4692,22 @@ mod tests {
             );
         }
 
-        // The Case page adds the case's confirmed status as information rows.
+        // The Case page presents all confirmed readings separately from its settings.
         let case = page_row_ids(&window, Page::Case);
-        for id in ["caseBatteryLevel", "caseFirmwareVersion", "airPressure"] {
+        let readings = window.global::<AppState>().get_case_readings();
+        for (row, id) in [
+            (readings.battery, "caseBatteryLevel"),
+            (readings.firmware, "caseFirmwareVersion"),
+            (readings.pressure, "airPressure"),
+        ] {
+            assert_eq!(row.id, id);
+            assert_eq!(row.kind, crate::RowKind::Info);
+            assert!(!row.text.is_empty(), "{id} is named");
             assert!(
-                case.iter().any(|known| known == id),
-                "{id} is listed: {case:?}"
+                !case.iter().any(|known| known == id),
+                "{id} is not repeated in settings"
             );
         }
-        let battery =
-            setting_row(&window, Page::Case, "caseBatteryLevel").expect("the case battery");
-        assert_eq!(crate::RowKind::Info, battery.kind);
-        assert!(!battery.text.is_empty(), "the battery is named");
 
         // The saved P20i/P25i/R50i record is the third reference model: its gaming mode and touch tone are its own
         // rows, and a model without comfort settings gets no empty comfort page.
@@ -5131,11 +5146,10 @@ mod tests {
             comfort.iter().any(|id| id == "wearingTone"),
             "the wearing tone is a comfort setting: {comfort:?}"
         );
-        let case = page_row_ids(&window, Page::Case);
-        assert!(
-            case.iter().any(|id| id == "caseBatteryLevel"),
-            "the case status names the battery: {case:?}"
-        );
+        window.global::<Actions>().invoke_navigate(Page::Case);
+        let battery = window.global::<AppState>().get_case_readings().battery;
+        assert_eq!(battery.id, "caseBatteryLevel");
+        assert!(!battery.text.is_empty());
 
         // The Motion+ reports the volume and the acknowledged power-off action.
         window
@@ -5144,6 +5158,10 @@ mod tests {
         wait(&window, &events, "the Motion+", |window| {
             window.global::<AppState>().get_device_code().as_str() == "A3116"
         });
+        let readings = window.global::<AppState>().get_case_readings();
+        assert!(readings.battery.text.is_empty());
+        assert!(readings.firmware.text.is_empty());
+        assert!(readings.pressure.text.is_empty());
         let volume = setting_row(&window, Page::Comfort, "volume").expect("the volume row");
         assert_eq!(window.global::<AppState>().get_page_target(), Page::Comfort);
         assert_eq!(crate::RowKind::Range, volume.kind);
@@ -9653,6 +9671,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let row =
             setting_row(&window, Page::Case, "caseLanguage").expect("the prompt language row");
         assert_eq!(3, row.options.row_count());
+        let app_language = window.global::<AppState>().get_app_language();
         let target = (row.index + 1).rem_euclid(3);
         window
             .global::<Actions>()
@@ -9666,6 +9685,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     .is_some_and(|row| row.index == target)
             },
         );
+        assert_eq!(app_language, window.global::<AppState>().get_app_language());
         assert_eq!(1, opener.opens());
         super::stop();
     }

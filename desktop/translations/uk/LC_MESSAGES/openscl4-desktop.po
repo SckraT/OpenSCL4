@@ -135,8 +135,11 @@ msgstr "Коли пристрій вимикається і що він пові
 msgid "Switch between your phone and computer."
 msgstr "Перемикайтеся між телефоном і комп’ютером."
 
-msgid "The case screen’s features and how the case is doing."
-msgstr "Функції екрана кейса та його стан."
+msgid "Choose the features on the case screen and the menu language."
+msgstr "Виберіть функції екрана футляра та мову меню."
+
+msgid "Show air pressure"
+msgstr "Показувати атмосферний тиск"
 
 msgid "Battery, firmware and serial numbers."
 msgstr "Акумулятор, прошивка та серійні номери."
@@ -502,6 +505,9 @@ msgstr "Повернути заводські дії кнопок"
 msgid "dB"
 msgstr "дБ"
 
+msgid "Copy “{}”"
+msgstr "Копіювати «{}»"
+
 msgid "Copy"
 msgstr "Копіювати"
 
@@ -528,9 +534,6 @@ msgstr "Перемикання режимів"
 
 msgid "Case screen"
 msgstr "Екран кейса"
-
-msgid "Status"
-msgstr "Стан"
 
 msgid "Sources"
 msgstr "Джерела"
@@ -603,9 +606,6 @@ msgstr "Windows передає звук без LDAC. Налаштування п
 
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "На Liberty 4 Pro зміна еквалайзера вимикає просторовий звук. Його можна знову ввімкнути тут."
-
-msgid "Choose the features available on your case screen. The case language is independent of the app language."
-msgstr "Виберіть функції, доступні на екрані кейса. Мова кейса не залежить від мови застосунку."
 
 msgid "The device reports these itself and keeps them up to date."
 msgstr "Пристрій сам повідомляє ці дані й оновлює їх."

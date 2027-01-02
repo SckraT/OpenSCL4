@@ -92,6 +92,7 @@ Rules:
 | ------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `Button`      | one action, pointer and keyboard; `quiet` switches the foreground to `Theme.muted`       | `text`, `icon`, `has-icon`, `kind`: `normal`, `primary`, `soft`, `ghost`, `danger`; `enabled`, `quiet`, `text-weight`; `clicked` |
 | `IconButton`  | icon-only action                                                                         | `icon`, `label`, `tint`; `clicked`                                                                                               |
+| `CopyValue`   | named copy action for a confirmed reading                                                | `name`, `value`, `tint`                                                                                                          |
 | `TextLink`    | inline navigation action                                                                 | `text`, `chevron`; `clicked`                                                                                                     |
 | `Chip`        | compact selection or immediate action                                                    | `text`, `selected`, `icon`, `has-icon`, `enabled`, `on-card`; `clicked`                                                          |
 | `Toggle`      | one boolean setting                                                                      | `checked`, `enabled`, `label`, `viewport-height`; `toggled(bool)`                                                                |
@@ -119,6 +120,7 @@ Rules:
 | `SettingsPanelView`                               | a panel of setting rows                                                                                                              | `data` (`SettingsPanel`)                                                                                       |
 | `PageHeading`                                     | breadcrumb, title, slogan, description and the page's actions                                                                        | `page`; child action buttons                                                                                   |
 | `SectionHeader`                                   | optional identity and page-supplied controls or readings on a sage surface                                                           | `art`, `eyebrow`, `title`, `description`, child groups                                                         |
+| `CaseReading` in `pages/sections.slint`           | labeled, confirmed value inside a `SectionHeader`, with decorative icon and `CopyValue`                                              | `reading: SettingRow`, `icon`                                                                                  |
 | `DialogFrame`                                     | the modal card: veil, title, description, close, content                                                                             | `opened`, `title`, `description`, `scroll-description`, `dialog-width`; `close`                                |
 | `ConfirmDialog`                                   | the destructive confirmation: 520 px card, title, description, Close, Cancel and the danger action                                   | `title`, `description`, `action-label`, `action-kind`, `action-icon`; `cancel`, `confirm`                      |
 | `ModesPanel`, `ModeTiles`, `ModeScale`, `ModeRow` | sound mode as tiles or as the 1–11 scale, with the current mode's rows (a `select`, a `range` or a `toggle` from the shared catalog) | see `components/modes.slint`                                                                                   |
@@ -350,6 +352,11 @@ Visible states:
   pointer and default-action controls. The tray panel's mode tiles and preset buttons take focus and Enter/Space
   like `ModeTile`; its connection and footer actions use `Button`. The dialog Close and device Forget buttons also take
   keyboard focus. A disabled entry leaves the Tab chain.
+- `CopyValue` uses an `IconButton` with a reading-specific accessible name and a keyboard ring. Tab reaches it.
+  Enter, Space and the default action copy only the value. Omit the button for a missing reading.
+- A case reading exposes its name and value together as text. It has no action of its own.
+  Tab visits the available copy buttons in battery, firmware and pressure order before the settings.
+  A value change updates the reading in place, keeping the focused copy button or setting.
 - `SectionHeader` groups existing content. Decorative art has no action or separate announcement.
   The controls inside keep their own names, checked states and focus rings. Tab visits the side choice
   before the settings and the reset action. Resizing preserves the focused instance and the current choice.
@@ -426,7 +433,8 @@ Rules:
   `Theme.sage` surface uses `Theme.on-sage` text. A title enables the identity group. Missing art,
   eyebrow, description or additional controls leave no gap. After `space-5` padding on each side,
   the identity reserves up to 320 logical px × scale before another group can share the row.
-  Groups wrap inside the header with a `space-4` gap. A reading can occupy the header on its own.
+  Groups wrap inside the header with a `space-4` gap. Each case reading reserves 196 logical px × scale
+  and wraps as one unit. Missing readings leave no empty slot. Omit the header when all three are absent.
   On Controls the switch wraps inside the header. When the section is wide and has at least 900 logical px
   free after margins, gestures and common actions sit side by side. Otherwise Tab follows the same order
   down the page. A device without a gesture panel keeps its controls in the main column.
@@ -545,7 +553,7 @@ The sidebar groups the sound pages under **SOUND** and the rest under **DEVICE**
 | Controls                                                 | the selected earbud above its press and slide assignments, with mode cycling, device-wide reset and the platform media-key note in the secondary group                                                                                                                                                                                             |
 | Comfort, Power and prompts, Sleep, Lights, Alarms, Other | the settings panels the shared catalog places on the page, plus the page's own note or showcase                                                                                                                                                                                                                                                    |
 | Connections                                              | the multipoint setting and remembered sources with system Bluetooth and sound links on the right or above the settings                                                                                                                                                                                                                             |
-| Case                                                     | the reported charge in a header above case screen features, language and status rows                                                                                                                                                                                                                                                               |
+| Case                                                     | One header with known battery, firmware and air pressure from the shared catalog. A single Case screen panel contains supported features and the separate case language selector. The air pressure switch controls only the feature on the case screen.                                                                                            |
 | About the device                                         | the device header above the read-only battery, firmware and identifier rows, plus confirmed per-earbud charging, TWS-status and host-device information rows (#372)                                                                                                                                                                                |
 | Settings                                                 | Appearance (theme, content scale, palette swatches, device colour, sound-mode view, one-earbud badge, app language), Home screen → Edit, Diagnostics → Open, Desktop and quick access (tray icon, Windows menu items, close to tray, quit), then About (build version, GNU GPL 3, credit for the original authors and links to both project pages) |
 | Diagnostics                                              | heading with **Copy logs**, the Device → Capture → Review → Done step strip, the three read-only probes with live progress, the optional note, the archive summary and the Save ZIP / Open GitHub issue actions                                                                                                                                    |

@@ -608,6 +608,7 @@ impl Backend {
         }
         self.library.publish(window);
         self.catalog.publish(window, color);
+        self.settings.publish(window);
         self.eq.retranslate(window, numbers);
         self.modes.retranslate(window);
         self.publish_overview();

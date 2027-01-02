@@ -5,7 +5,8 @@ import { ControlRowRules } from "../layout_rules.slint";
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { AppState, Actions, RowKind, SettingRow, SettingsPanel, PanelKind } from "../types.slint";
-import { Icon, IconButton, Button, ButtonKind, Toggle, Panel, PanelHeading, Note, Divider } from "basics.slint";
+import { CopyValue } from "copy_value.slint";
+import { Icon, Button, ButtonKind, Toggle, Panel, PanelHeading, Note, Divider } from "basics.slint";
 import { RangeSlider } from "range_slider.slint";
 
 // Names, descriptions and units the library has no words for, by setting id.
@@ -129,8 +130,8 @@ export component Segmented inherits Rectangle {
 export component SettingRowView inherits Rectangle {
     in property <SettingRow> setting;
     in property <bool> first;
-    // information with a copy button, as serial numbers are
     in property <bool> copyable;
+    private property <bool> can-copy: copyable && setting.text != "";
     private property <string> label: SettingText.short-label(setting.id) != "" ? SettingText.short-label(setting.id) : setting.label;
     private property <string> description: SettingText.description(setting.id, AppState.device-is-speaker);
     // the rows of a list; empty for every other kind
@@ -152,7 +153,7 @@ export component SettingRowView inherits Rectangle {
         : (root.setting.kind == RowKind.range || root.setting.kind == RowKind.hue) ? 260px
         : root.setting.kind == RowKind.time ? 186px
         : root.setting.kind == RowKind.toggle ? 39px
-        : root.setting.kind == RowKind.info ? root.field-text-width + (root.copyable ? 4px + 32px : 0px)
+        : root.setting.kind == RowKind.info ? root.field-text-width + (root.can-copy ? 4px + 32px : 0px)
         : root.setting.kind == RowKind.action ? root.field-text-width + 14px + 14px + 8px + Theme.icon-small
         : 0px;
     private property <length> field-minimum:
@@ -267,12 +268,10 @@ export component SettingRowView inherits Rectangle {
                     font-size: 13px;
                     vertical-alignment: center;
                 }
-                if root.copyable: IconButton {
-                    icon: Icons.copy;
-                    label: @tr("Copy");
-                    tint: Theme.muted;
+                if root.can-copy: CopyValue {
+                    name: root.label;
+                    value: root.setting.text;
                     y: (parent.height - self.height) / 2;
-                    clicked => { Actions.copy(root.setting.text); }
                 }
             }
             if root.setting.kind == RowKind.action: Button {
@@ -376,7 +375,6 @@ export global PanelText {
         if kind == PanelKind.presses { return @tr("Presses"); }
         if kind == PanelKind.cycle { return @tr("Switching modes"); }
         if kind == PanelKind.case-screen { return @tr("Case screen"); }
-        if kind == PanelKind.case-status { return @tr("Status"); }
         if kind == PanelKind.dual-devices { return @tr("Sources"); }
         return "";
     }
@@ -387,7 +385,6 @@ export global PanelText {
         if kind == PanelKind.presses { return Icons.hand; }
         if kind == PanelKind.cycle { return Icons.noise; }
         if kind == PanelKind.case-screen { return Icons.case; }
-        if kind == PanelKind.case-status { return Icons.info; }
         return Icons.devices;
     }
 
@@ -423,7 +420,7 @@ export component SettingsPanelView inherits Panel {
     for row[i] in root.data.rows: SettingRowView {
         setting: row;
         first: i == 0;
-        copyable: root.data.kind == PanelKind.info || root.data.kind == PanelKind.case-status;
+        copyable: root.data.kind == PanelKind.info;
     }
     if PanelText.note(root.data.kind, AppState.device-is-speaker) != "": VerticalLayout {
         padding-top: 14px;
