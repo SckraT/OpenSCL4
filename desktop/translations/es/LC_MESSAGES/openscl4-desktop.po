@@ -135,8 +135,11 @@ msgstr "Cuándo se apaga el dispositivo y qué te avisa."
 msgid "Switch between your phone and computer."
 msgstr "Cambia entre tu teléfono y tu ordenador."
 
-msgid "The case screen’s features and how the case is doing."
-msgstr "Las funciones de la pantalla del estuche y su estado."
+msgid "Choose the features on the case screen and the menu language."
+msgstr "Elige las funciones de la pantalla del estuche y el idioma del menú."
+
+msgid "Show air pressure"
+msgstr "Mostrar presión atmosférica"
 
 msgid "Battery, firmware and serial numbers."
 msgstr "Batería, firmware y números de serie."
@@ -526,9 +529,6 @@ msgstr "Cambio de modos"
 msgid "Case screen"
 msgstr "Pantalla del estuche"
 
-msgid "Status"
-msgstr "Estado"
-
 msgid "Sources"
 msgstr "Fuentes"
 
@@ -600,9 +600,6 @@ msgstr "Windows reproduce el sonido sin LDAC. El ajuste es para tu teléfono y o
 
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "En los Liberty 4 Pro, cambiar el ecualizador desactiva el audio espacial. Puedes volver a activarlo aquí."
-
-msgid "Choose the features available on your case screen. The case language is independent of the app language."
-msgstr "Elige las funciones disponibles en la pantalla del estuche. El idioma del estuche es independiente del idioma de la aplicación."
 
 msgid "The device reports these itself and keeps them up to date."
 msgstr "El dispositivo informa de estos datos y los mantiene al día."

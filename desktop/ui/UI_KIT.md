@@ -120,6 +120,7 @@ Rules:
 | `SettingsPanelView`                               | a panel of setting rows                                                                                                              | `data` (`SettingsPanel`)                                                                                       |
 | `PageHeading`                                     | breadcrumb, title, slogan, description and the page's actions                                                                        | `page`; child action buttons                                                                                   |
 | `SectionHeader`                                   | optional identity and page-supplied controls or readings on a sage surface                                                           | `art`, `eyebrow`, `title`, `description`, child groups                                                         |
+| `CaseReading` in `pages/sections.slint`           | labeled, confirmed value inside a `SectionHeader`, with decorative icon and `CopyValue`                                              | `reading: SettingRow`, `icon`                                                                                  |
 | `DialogFrame`                                     | the modal card: veil, title, description, close, content                                                                             | `opened`, `title`, `description`, `scroll-description`, `dialog-width`; `close`                                |
 | `ConfirmDialog`                                   | the destructive confirmation: 520 px card, title, description, Close, Cancel and the danger action                                   | `title`, `description`, `action-label`, `action-kind`, `action-icon`; `cancel`, `confirm`                      |
 | `ModesPanel`, `ModeTiles`, `ModeScale`, `ModeRow` | sound mode as tiles or as the 1–11 scale, with the current mode's rows (a `select`, a `range` or a `toggle` from the shared catalog) | see `components/modes.slint`                                                                                   |
@@ -353,6 +354,9 @@ Visible states:
   focus. A disabled entry leaves the Tab chain.
 - `CopyValue` uses an `IconButton` with a reading-specific accessible name and a keyboard ring. Tab reaches it.
   Enter, Space and the default action copy only the value. Omit the button for a missing reading.
+- A case reading exposes its name and value together as text. It has no action of its own.
+  Tab visits the available copy buttons in battery, firmware and pressure order before the settings.
+  A value change updates the reading in place, keeping the focused copy button or setting.
 - `SectionHeader` groups existing content. Decorative art has no action or separate announcement.
   The controls inside keep their own names, checked states and focus rings. Tab visits the side choice
   before the settings and the reset action. Resizing preserves the focused instance and the current choice.
@@ -405,7 +409,8 @@ Rules:
   `Theme.sage` surface uses `Theme.on-sage` text. A title enables the identity group. Missing art,
   eyebrow, description or additional controls leave no gap. After `space-5` padding on each side,
   the identity reserves up to 320 logical px × scale before another group can share the row.
-  Groups wrap inside the header with a `space-4` gap. A reading can occupy the header on its own.
+  Groups wrap inside the header with a `space-4` gap. Each case reading reserves 196 logical px × scale
+  and wraps as one unit. Missing readings leave no empty slot. Omit the header when all three are absent.
 - In a narrow section the system actions precede the settings and explanatory notes follow them.
   In a wide section the secondary group uses the right column. With only one group present it takes
   the full inner width. The layout changes direction in place and leaves scrolling to the window.
@@ -509,7 +514,7 @@ The sidebar groups the sound pages under **SOUND** and the rest under **DEVICE**
 | Controls                                                 | the device header with a side choice when the model has sides, then the press and gesture panels                                                                                                                                                                                                                                                   |
 | Comfort, Power and prompts, Sleep, Lights, Alarms, Other | the settings panels the shared catalog places on the page, plus the page's own note or showcase                                                                                                                                                                                                                                                    |
 | Connections                                              | the multipoint setting and remembered sources with system Bluetooth and sound links on the right or above the settings                                                                                                                                                                                                                             |
-| Case                                                     | the reported charge in a header above case screen features, language and status rows                                                                                                                                                                                                                                                               |
+| Case                                                     | One header with known battery, firmware and air pressure from the shared catalog. A single Case screen panel contains supported features and the separate case language selector. The air pressure switch controls only the feature on the case screen.                                                                                            |
 | About the device                                         | the device header above the read-only battery, firmware and identifier rows, plus confirmed per-earbud charging, TWS-status and host-device information rows (#372)                                                                                                                                                                                |
 | Settings                                                 | Appearance (theme, content scale, palette swatches, device colour, sound-mode view, one-earbud badge, app language), Desktop and quick access (tray icon and its items — Battery, Sound mode, optional Airplane Mode, Quick presets, LDAC where available — close to tray, quit), home-screen edit, About and one compact **Open diagnostics** row |
 | Diagnostics                                              | heading with **Copy logs**, the Device → Capture → Review → Done step strip, the three read-only probes with live progress, the optional note, the archive summary and the Save ZIP / Open GitHub issue actions                                                                                                                                    |

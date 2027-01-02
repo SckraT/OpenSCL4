@@ -135,8 +135,11 @@ msgstr "Quand l’appareil s’éteint et ce qu’il vous annonce."
 msgid "Switch between your phone and computer."
 msgstr "Passez de votre téléphone à votre ordinateur."
 
-msgid "The case screen’s features and how the case is doing."
-msgstr "Les fonctions de l’écran du boîtier et son état."
+msgid "Choose the features on the case screen and the menu language."
+msgstr "Choisissez les fonctions de l’écran du boîtier et la langue du menu."
+
+msgid "Show air pressure"
+msgstr "Afficher la pression atmosphérique"
 
 msgid "Battery, firmware and serial numbers."
 msgstr "Batterie, micrologiciel et numéros de série."
@@ -526,9 +529,6 @@ msgstr "Changement de mode"
 msgid "Case screen"
 msgstr "Écran du boîtier"
 
-msgid "Status"
-msgstr "État"
-
 msgid "Sources"
 msgstr "Sources"
 
@@ -600,9 +600,6 @@ msgstr "Windows diffuse le son sans LDAC. Ce réglage sert à votre téléphone 
 
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "Sur les Liberty 4 Pro, modifier l’égaliseur désactive l’audio spatial. Vous pouvez le réactiver ici."
-
-msgid "Choose the features available on your case screen. The case language is independent of the app language."
-msgstr "Choisissez les fonctions disponibles sur l’écran du boîtier. La langue du boîtier est indépendante de celle de l’application."
 
 msgid "The device reports these itself and keeps them up to date."
 msgstr "L’appareil fournit ces informations lui-même et les tient à jour."

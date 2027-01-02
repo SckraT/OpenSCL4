@@ -135,8 +135,11 @@ msgstr "الجهاز بيقفل إمتى وبيقولك إيه."
 msgid "Switch between your phone and computer."
 msgstr "بدّل بين الموبايل والكمبيوتر."
 
-msgid "The case screen’s features and how the case is doing."
-msgstr "وظايف شاشة العلبة وحالتها."
+msgid "Choose the features on the case screen and the menu language."
+msgstr "اختار خصائص شاشة العلبة ولغة القائمة."
+
+msgid "Show air pressure"
+msgstr "عرض ضغط الهواء"
 
 msgid "Battery, firmware and serial numbers."
 msgstr "البطارية والسوفت وير والأرقام التسلسلية."
@@ -526,9 +529,6 @@ msgstr "تبديل الأوضاع"
 msgid "Case screen"
 msgstr "شاشة العلبة"
 
-msgid "Status"
-msgstr "الحالة"
-
 msgid "Sources"
 msgstr "المصادر"
 
@@ -600,9 +600,6 @@ msgstr "Windows بيشغّل الصوت من غير LDAC. الإعداد ده ل
 
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "في Liberty 4 Pro، تغيير معادل الصوت بيقفل الصوت المجسم. تقدر تشغّله تاني من هنا."
-
-msgid "Choose the features available on your case screen. The case language is independent of the app language."
-msgstr "اختار الوظايف اللي تظهر على شاشة العلبة. لغة العلبة مش مرتبطة بلغة التطبيق."
 
 msgid "The device reports these itself and keeps them up to date."
 msgstr "الجهاز بيبلّغ عن البيانات دي بنفسه وبيحدّثها."

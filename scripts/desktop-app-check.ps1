@@ -2684,7 +2684,7 @@ try {
     $rightSide = if ($Language -eq 'ru') { 'Правый наушник' } else { 'Right earbud' }
     $volumeUp = if ($Language -eq 'ru') { 'Увеличить громкость' } else { 'Volume up' }
     $reset = if ($Language -eq 'ru') { 'Сбросить' } else { 'Reset' }
-    $features = if ($Language -eq 'ru') { @('Атмосферное давление', 'Дистанционное управление камерой', 'Поиск устройства') } else { @('Atmospheric', 'Remote Camera', 'Find Device') }
+    $features = if ($Language -eq 'ru') { @('Показывать атмосферное давление', 'Дистанционное управление камерой', 'Поиск устройства') } else { @('Show air pressure', 'Remote Camera', 'Find Device') }
     $sources = if ($Language -eq 'ru') { 'Наушники не сообщили о сопряжённых устройствах|Устройство ' } else { 'No paired devices reported|Device ' }
     $diagnostics = if ($Language -eq 'ru') { 'Диагностика' } else { 'Diagnostics' }
     $wearing = if ($Language -eq 'ru') { 'Обнаружение наушника в ухе' } else { 'Wearing Detection' }

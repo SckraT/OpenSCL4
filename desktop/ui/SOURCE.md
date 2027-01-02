@@ -51,7 +51,8 @@ The donor revision below is the same `c1bf3e6` for every entry unless stated oth
 
 The section header and ordering of system actions, settings and explanations (#671) are local to
 OpenSCL4. `components/section_header.slint` extracts the identity from `pages/sections.slint` and
-uses the existing `Row` and `Stack` primitives.
+uses the existing `Row` and `Stack` primitives. The named `CopyValue` action and the case reading groups
+(#679, #680) are OpenSCL4 additions using the same primitives, `IconButton` and the existing keyboard focus ring.
 
 The monotonic page-width and single-instance responsive layouts (#621) in the shell, ScrollArea and page
 components are OpenSCL4's own changes. They use Slint's runtime layout positions and direction; no further donor source was copied.

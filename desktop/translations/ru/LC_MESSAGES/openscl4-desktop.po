@@ -135,8 +135,11 @@ msgstr "Когда устройство выключается и что оно 
 msgid "Switch between your phone and computer."
 msgstr "Переключайтесь между телефоном и компьютером."
 
-msgid "The case screen’s features and how the case is doing."
-msgstr "Функции экрана кейса и его состояние."
+msgid "Choose the features on the case screen and the menu language."
+msgstr "Выберите функции экрана кейса и язык меню."
+
+msgid "Show air pressure"
+msgstr "Показывать атмосферное давление"
 
 msgid "Battery, firmware and serial numbers."
 msgstr "Заряд, прошивка и серийные номера."
@@ -526,9 +529,6 @@ msgstr "Смена режимов"
 msgid "Case screen"
 msgstr "Экран кейса"
 
-msgid "Status"
-msgstr "Состояние"
-
 msgid "Sources"
 msgstr "Источники"
 
@@ -600,9 +600,6 @@ msgstr "Windows передаёт звук без LDAC. Настройка нуж
 
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "На Liberty 4 Pro настройка эквалайзера отключит пространственный звук. Его можно включить снова здесь."
-
-msgid "Choose the features available on your case screen. The case language is independent of the app language."
-msgstr "Здесь выбираются функции экрана кейса. Язык кейса не зависит от языка приложения."
 
 msgid "The device reports these itself and keeps them up to date."
 msgstr "Сведения приходят от устройства и обновляются сами."
@@ -1563,9 +1560,6 @@ msgstr "Выключить"
 
 msgid "Multipoint"
 msgstr "Многоточечное подключение"
-
-msgid "Atmospheric"
-msgstr "Атмосферное давление"
 
 msgid "Remote Camera"
 msgstr "Дистанционное управление камерой"

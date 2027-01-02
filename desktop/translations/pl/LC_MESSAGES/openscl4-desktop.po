@@ -135,8 +135,11 @@ msgstr "Kiedy urządzenie się wyłącza i co ci komunikuje."
 msgid "Switch between your phone and computer."
 msgstr "Przełączaj się między telefonem a komputerem."
 
-msgid "The case screen’s features and how the case is doing."
-msgstr "Funkcje ekranu etui i jego stan."
+msgid "Choose the features on the case screen and the menu language."
+msgstr "Wybierz funkcje ekranu etui i język menu."
+
+msgid "Show air pressure"
+msgstr "Pokaż ciśnienie atmosferyczne"
 
 msgid "Battery, firmware and serial numbers."
 msgstr "Bateria, oprogramowanie i numery seryjne."
@@ -526,9 +529,6 @@ msgstr "Przełączanie trybów"
 msgid "Case screen"
 msgstr "Ekran etui"
 
-msgid "Status"
-msgstr "Stan"
-
 msgid "Sources"
 msgstr "Źródła"
 
@@ -600,9 +600,6 @@ msgstr "Windows odtwarza dźwięk bez LDAC. To ustawienie jest dla telefonu i in
 
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "W Liberty 4 Pro zmiana korektora wyłącza dźwięk przestrzenny. Możesz go tu włączyć ponownie."
-
-msgid "Choose the features available on your case screen. The case language is independent of the app language."
-msgstr "Wybierz funkcje dostępne na ekranie etui. Język etui jest niezależny od języka aplikacji."
 
 msgid "The device reports these itself and keeps them up to date."
 msgstr "Urządzenie samo podaje te dane i je aktualizuje."

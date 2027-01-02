@@ -135,8 +135,11 @@ msgstr "Wann sich das Gerät ausschaltet und was es dir ansagt."
 msgid "Switch between your phone and computer."
 msgstr "Wechsle zwischen Smartphone und Computer."
 
-msgid "The case screen’s features and how the case is doing."
-msgstr "Die Funktionen des Case-Displays und der Zustand des Case."
+msgid "Choose the features on the case screen and the menu language."
+msgstr "Funktionen des Case-Displays und Menüsprache wählen."
+
+msgid "Show air pressure"
+msgstr "Luftdruck anzeigen"
 
 msgid "Battery, firmware and serial numbers."
 msgstr "Akku, Firmware und Seriennummern."
@@ -526,9 +529,6 @@ msgstr "Moduswechsel"
 msgid "Case screen"
 msgstr "Case-Display"
 
-msgid "Status"
-msgstr "Status"
-
 msgid "Sources"
 msgstr "Quellen"
 
@@ -600,9 +600,6 @@ msgstr "Windows gibt Klang ohne LDAC wieder. Die Einstellung gilt für dein Smar
 
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "Beim Liberty 4 Pro schaltet eine Änderung des Equalizers den räumlichen Klang aus. Hier kannst du ihn wieder einschalten."
-
-msgid "Choose the features available on your case screen. The case language is independent of the app language."
-msgstr "Wähle die Funktionen, die auf deinem Case-Display verfügbar sind. Die Sprache des Case ist unabhängig von der App-Sprache."
 
 msgid "The device reports these itself and keeps them up to date."
 msgstr "Das Gerät meldet diese Angaben selbst und hält sie aktuell."

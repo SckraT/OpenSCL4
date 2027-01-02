@@ -7,7 +7,7 @@ use openscl4_lib::client::groups::{SettingGroup, setting_group};
 use openscl4_lib::settings::{Setting as LibrarySetting, SettingId};
 use openscl4_models::CaseLanguage;
 use openscl4_session::DeviceState;
-use slint::{Model, ModelRc, VecModel};
+use slint::{ModelRc, VecModel};
 
 use crate::{LocalizedText, Page, PanelKind, QuickToggle, RowKind, SettingRow, SettingsPanel};
 
@@ -99,7 +99,6 @@ pub(super) fn setting_group_of(page: Page) -> Option<SettingGroup> {
         Page::Comfort => Some(SettingGroup::Comfort),
         Page::Power => Some(SettingGroup::Power),
         Page::Connections => Some(SettingGroup::Connections),
-        Page::Case => Some(SettingGroup::Case),
         Page::Effects => Some(SettingGroup::SoundEffects),
         Page::Sleep => Some(SettingGroup::Sleep),
         Page::Lights => Some(SettingGroup::Lights),
@@ -118,20 +117,6 @@ pub(super) fn control_side(id: &str) -> Option<crate::ControlSide> {
     } else {
         None
     }
-}
-
-/// The ids of the rows a page already built, so the catalog rows do not show them a second time.
-pub(super) fn panel_row_ids(panels: &[SettingsPanel]) -> Vec<String> {
-    panels
-        .iter()
-        .flat_map(|panel| {
-            panel
-                .rows
-                .iter()
-                .map(|row| row.id.to_string())
-                .collect::<Vec<_>>()
-        })
-        .collect()
 }
 
 /// Splits one page's catalog rows into the panels the release window shows them in.
@@ -182,10 +167,6 @@ pub(super) fn split_catalog_panels(page: Page, rows: Vec<SettingRow>) -> Vec<Set
             .flatten()
             .collect()
         }
-        Page::Case => [panel(PanelKind::CaseStatus, rows)]
-            .into_iter()
-            .flatten()
-            .collect(),
         _ => [panel(PanelKind::Plain, rows)]
             .into_iter()
             .flatten()

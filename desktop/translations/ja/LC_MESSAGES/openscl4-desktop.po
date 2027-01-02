@@ -135,8 +135,11 @@ msgstr "デバイスの電源が切れるタイミングと音声ガイド。"
 msgid "Switch between your phone and computer."
 msgstr "スマートフォンとコンピューターを切り替えます。"
 
-msgid "The case screen’s features and how the case is doing."
-msgstr "ケース画面の機能とケースの状態。"
+msgid "Choose the features on the case screen and the menu language."
+msgstr "ケース画面の機能とメニューの言語を選択します。"
+
+msgid "Show air pressure"
+msgstr "気圧を表示"
 
 msgid "Battery, firmware and serial numbers."
 msgstr "バッテリー、ファームウェア、シリアル番号。"
@@ -526,9 +529,6 @@ msgstr "モードの切り替え"
 msgid "Case screen"
 msgstr "ケース画面"
 
-msgid "Status"
-msgstr "状態"
-
 msgid "Sources"
 msgstr "接続元"
 
@@ -600,9 +600,6 @@ msgstr "Windows は LDAC を使わずに再生します。この設定はスマ�
 
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "Liberty 4 Pro では、イコライザーを変更すると空間オーディオがオフになります。ここで再びオンにできます。"
-
-msgid "Choose the features available on your case screen. The case language is independent of the app language."
-msgstr "ケース画面で使える機能を選びます。ケースの言語はアプリの言語とは別です。"
 
 msgid "The device reports these itself and keeps them up to date."
 msgstr "これらの情報はデバイスが自ら報告し、常に最新に保ちます。"

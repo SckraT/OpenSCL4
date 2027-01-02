@@ -374,7 +374,6 @@ export global PanelText {
         if kind == PanelKind.presses { return @tr("Presses"); }
         if kind == PanelKind.cycle { return @tr("Switching modes"); }
         if kind == PanelKind.case-screen { return @tr("Case screen"); }
-        if kind == PanelKind.case-status { return @tr("Status"); }
         if kind == PanelKind.dual-devices { return @tr("Sources"); }
         return "";
     }
@@ -384,7 +383,6 @@ export global PanelText {
         if kind == PanelKind.presses { return Icons.hand; }
         if kind == PanelKind.cycle { return Icons.noise; }
         if kind == PanelKind.case-screen { return Icons.case; }
-        if kind == PanelKind.case-status { return Icons.info; }
         return Icons.devices;
     }
 
@@ -420,7 +418,7 @@ export component SettingsPanelView inherits Panel {
     for row[i] in root.data.rows: SettingRowView {
         setting: row;
         first: i == 0;
-        copyable: root.data.kind == PanelKind.info || root.data.kind == PanelKind.case-status;
+        copyable: root.data.kind == PanelKind.info;
     }
     if PanelText.note(root.data.kind, AppState.device-is-speaker) != "": VerticalLayout {
         padding-top: 14px;

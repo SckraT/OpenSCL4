@@ -135,8 +135,11 @@ msgstr "מתי המכשיר נכבה ומה הוא מודיע לך."
 msgid "Switch between your phone and computer."
 msgstr "מעבר בין הטלפון למחשב."
 
-msgid "The case screen’s features and how the case is doing."
-msgstr "הפונקציות של מסך הקייס ומצב הקייס."
+msgid "Choose the features on the case screen and the menu language."
+msgstr "בחירת תכונות מסך המארז ושפת התפריט."
+
+msgid "Show air pressure"
+msgstr "הצגת לחץ האוויר"
 
 msgid "Battery, firmware and serial numbers."
 msgstr "סוללה, קושחה ומספרים סידוריים."
@@ -526,9 +529,6 @@ msgstr "החלפת מצבים"
 msgid "Case screen"
 msgstr "מסך הקייס"
 
-msgid "Status"
-msgstr "מצב"
-
 msgid "Sources"
 msgstr "מקורות"
 
@@ -600,9 +600,6 @@ msgstr "Windows מנגן צליל בלי LDAC. ההגדרה מיועדת לטל�
 
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "ב-Liberty 4 Pro, שינוי האיקוולייזר מכבה את השמע המרחבי. אפשר להפעיל אותו שוב כאן."
-
-msgid "Choose the features available on your case screen. The case language is independent of the app language."
-msgstr "בחר את הפונקציות שזמינות במסך הקייס. שפת הקייס אינה תלויה בשפת האפליקציה."
 
 msgid "The device reports these itself and keeps them up to date."
 msgstr "המכשיר מדווח על הנתונים האלה בעצמו ושומר אותם מעודכנים."

@@ -196,6 +196,10 @@ fn a_transport_failure_keeps_the_selected_model_until_retry() {
     wait_for_connected(&window, &events);
     let actions = window.global::<Actions>();
     let app = window.global::<AppState>();
+    let case = app.get_case_readings();
+    assert!(!case.battery.text.is_empty());
+    assert!(!case.firmware.text.is_empty());
+    assert!(!case.pressure.text.is_empty());
     for expected in [FailureKind::NotFound, FailureKind::TimedOut] {
         actions.invoke_connect("2".into());
         let error = wait_for_open_failure(&events);
@@ -207,6 +211,10 @@ fn a_transport_failure_keeps_the_selected_model_until_retry() {
             app.get_failure_message().key
         );
         assert!(app.get_device_code().is_empty());
+        let case = app.get_case_readings();
+        assert!(case.battery.text.is_empty());
+        assert!(case.firmware.text.is_empty());
+        assert!(case.pressure.text.is_empty());
         assert!(bands(&window).is_empty());
     }
     actions.invoke_connect("2".into());

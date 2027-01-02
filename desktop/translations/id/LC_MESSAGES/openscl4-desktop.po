@@ -135,8 +135,11 @@ msgstr "Kapan perangkat mati dan apa yang diberitahukannya."
 msgid "Switch between your phone and computer."
 msgstr "Beralih antara ponsel dan komputer."
 
-msgid "The case screen’s features and how the case is doing."
-msgstr "Fungsi layar casing dan kondisinya."
+msgid "Choose the features on the case screen and the menu language."
+msgstr "Pilih fitur layar casing dan bahasa menu."
+
+msgid "Show air pressure"
+msgstr "Tampilkan tekanan udara"
 
 msgid "Battery, firmware and serial numbers."
 msgstr "Baterai, firmware, dan nomor seri."
@@ -526,9 +529,6 @@ msgstr "Pergantian mode"
 msgid "Case screen"
 msgstr "Layar casing"
 
-msgid "Status"
-msgstr "Status"
-
 msgid "Sources"
 msgstr "Sumber"
 
@@ -600,9 +600,6 @@ msgstr "Windows memutar suara tanpa LDAC. Pengaturan ini untuk ponsel dan sumber
 
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "Pada Liberty 4 Pro, mengubah equalizer mematikan audio spasial. Kamu bisa menyalakannya lagi di sini."
-
-msgid "Choose the features available on your case screen. The case language is independent of the app language."
-msgstr "Pilih fungsi yang tersedia di layar casing. Bahasa casing tidak bergantung pada bahasa aplikasi."
 
 msgid "The device reports these itself and keeps them up to date."
 msgstr "Perangkat melaporkan data ini sendiri dan selalu memperbaruinya."
