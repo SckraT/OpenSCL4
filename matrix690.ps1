@@ -371,8 +371,14 @@ function Test-Plan690Diagnostics {
             [math]::Abs($results[1].X - $results[0].X) -le 2 -and $results[0].Y + $results[0].H -le $results[1].Y)
     }
 
-    $null = Wait-ScrolledTree -Pattern ([regex]::Escape($note)) -MaxNotches 24 -TimeoutSeconds 20
-    Require-Plan690 'focus the diagnostics note' (Focus-Named (Name-Pattern $note))
+    $null = Wait-ScrolledTree -Pattern ([regex]::Escape("Edit name='$note'")) -MaxNotches 24 -TimeoutSeconds 20
+    Ensure-Foreground
+    $noteEdit = Find-Edit-Named (Name-Pattern $note)
+    Require-Plan690 'review exposes a named edit separately from its heading' ($null -ne $noteEdit)
+    $noteEdit.SetFocus()
+    Start-Sleep -Milliseconds 400
+    $current = Focused-Element
+    Require-Plan690 'focus the diagnostics note' ($current -and $current.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and $current.Current.Name -eq $note)
     $noteText = 'OpenSCL4 QA resize note'
     Require-Plan690 'enter a diagnostics note through the native value pattern' (Set-Edit-Named-Text (Name-Pattern $note) $noteText)
     foreach ($size in @(@($wideClient,1062),@(800,600))) {
@@ -440,7 +446,7 @@ function Test-Plan690Settings {
 
     Set-Plan690Size $wideClient 1062
     Open-Plan690Page $settings
-    $newScale = if ($matrixScale -eq 125) { 100 } else { 125 }
+    $newScale = if ($matrixScale -eq 125) { 110 } else { 125 }
     Require-Plan690 "focus scale $newScale%" (Focus-Named "^$newScale%$")
     Press-Key 0x20
     Require-Plan690 'changing scale through Settings retains focus and saves preference' (
