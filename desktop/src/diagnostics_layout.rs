@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, mock_elapsed_time};
 use slint::{ComponentHandle, LogicalSize, ModelRc, VecModel};
 
 use crate::{
@@ -48,6 +48,22 @@ fn check_rows(
             .match_type_name("StatusIcon")
             .find_first()
             .unwrap();
+        let russian = title == "Пробы";
+        let (english_label, russian_label) = match item.state {
+            ProbeState::Waiting => ("Not run", "Не запускалось"),
+            ProbeState::Done => ("Succeeded", "Успешно"),
+            ProbeState::NoAnswer
+            | ProbeState::EmptyReply
+            | ProbeState::Unexpected
+            | ProbeState::BadChecksum => ("Failed", "Ошибка"),
+        };
+        let expected = if russian {
+            russian_label
+        } else {
+            english_label
+        };
+        assert_eq!(icon.accessible_role(), Some(AccessibleRole::Text));
+        assert_eq!(icon.accessible_label().as_deref(), Some(expected));
         let name = row_text(row, label);
         let word = window.global::<Messages>().invoke_text(item.status.clone());
         let status = row_text(row, &word);
@@ -111,6 +127,23 @@ fn review_aligns_the_probe_columns_without_restarting_or_losing_the_note() {
                     ),
                     probe(2, ProbeState::Waiting, messages::DIAGNOSTICS_PROBE_WAITING),
                 ];
+                let unrecognized = [
+                    probe(
+                        0,
+                        ProbeState::EmptyReply,
+                        messages::DIAGNOSTICS_PROBE_EMPTY_REPLY,
+                    ),
+                    probe(
+                        1,
+                        ProbeState::Unexpected,
+                        messages::DIAGNOSTICS_PROBE_UNEXPECTED,
+                    ),
+                    probes[2].clone(),
+                ];
+                state.set_diagnostic_probes(ModelRc::new(VecModel::from(unrecognized.to_vec())));
+                window.window().set_size(LogicalSize::new(1280., 820.));
+                mock_elapsed_time(Duration::from_millis(100));
+                check_rows(&window, title, labels, &unrecognized, false);
                 for long in [false, true] {
                     if long {
                         probes[0] = probe(

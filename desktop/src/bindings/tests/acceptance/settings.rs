@@ -14,6 +14,9 @@ fn project_links(window: &AppWindow) -> Vec<ElementHandle> {
     let panel = ElementHandle::find_by_element_type_name(window, "AboutPanel")
         .next()
         .expect("About strip");
+    assert_eq!(panel.accessible_role(), Some(AccessibleRole::Region));
+    let version = window.global::<AppState>().get_app_version();
+    let heading = format!("OpenSCL4 {version} · ");
     let links = panel
         .query_descendants()
         .match_accessible_role(AccessibleRole::Button)
@@ -30,7 +33,7 @@ fn project_links(window: &AppWindow) -> Vec<ElementHandle> {
             .iter()
             .any(|text| {
                 text.accessible_label().is_some_and(|label| {
-                    label.contains(env!("CARGO_PKG_VERSION"))
+                    label.starts_with(&heading)
                         && label.contains("GNU GPL 3")
                         && label.contains("Kyle Scheuing")
                         && label.contains(upstream.as_str())
@@ -38,6 +41,80 @@ fn project_links(window: &AppWindow) -> Vec<ElementHandle> {
             })
     );
     links
+}
+
+#[test]
+fn settings_about_uses_the_build_version_without_a_fixed_demo_copy() {
+    element_platform();
+    let window = element_window(|state| state.set_page(Page::Settings));
+    window
+        .window()
+        .set_size(slint::LogicalSize::new(1280., 2400.));
+    let state = window.global::<AppState>();
+    let built = env!("CARGO_PKG_VERSION");
+    assert_eq!(state.get_app_version().as_str(), built);
+    project_links(&window);
+
+    // A hardcoded copy of today's version must not survive a change to the binding.
+    state.set_app_version("test-build".into());
+    mock_elapsed_time(Duration::from_millis(32));
+    project_links(&window);
+    assert!(
+        ElementHandle::find_by_element_type_name(&window, "Text")
+            .all(|text| !text.accessible_label().is_some_and(|s| s.contains(built)))
+    );
+}
+
+// WCAG relative luminance of the opaque sRGB theme tokens.
+fn luminance(color: slint::Color) -> f64 {
+    let linear = |channel: u8| {
+        let c = f64::from(channel) / 255.;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(color.red()) + 0.7152 * linear(color.green()) + 0.0722 * linear(color.blue())
+}
+
+#[test]
+fn settings_selections_keep_contrast_across_themes_and_palettes() {
+    use crate::PaletteChoice::{Purple, Rose, Sage};
+
+    element_platform();
+    let window = element_window(|state| state.set_page(Page::Settings));
+    window
+        .window()
+        .set_size(slint::LogicalSize::new(1280., 820.));
+    let theme = window.global::<crate::Theme>();
+    for dark in [false, true] {
+        theme.set_dark(dark);
+        for (index, palette) in [(0, Purple), (1, Sage), (2, Rose)] {
+            theme.set_palette(palette);
+            window.global::<AppState>().set_app_palette(index);
+            mock_elapsed_time(Duration::from_millis(32));
+            for (choice, label) in [(0, "Purple"), (1, "Sage"), (2, "Rose")] {
+                let checked = ElementHandle::find_by_accessible_label(&window, label)
+                    .find_map(|swatch| swatch.accessible_checked());
+                assert_eq!(checked, Some(choice == index), "{label}, dark={dark}");
+            }
+            let accent = luminance(theme.get_primary());
+            let contrast = |color| {
+                let other = luminance(color);
+                (accent.max(other) + 0.05) / (accent.min(other) + 0.05)
+            };
+            // Segmented uses accent text on Surface. Swatch draws its check over the accent.
+            assert!(
+                contrast(theme.get_surface()) >= 4.5,
+                "{palette:?}, dark={dark}"
+            );
+            assert!(
+                contrast(theme.get_on_primary()) >= 3.,
+                "{palette:?}, dark={dark}"
+            );
+        }
+    }
 }
 
 #[test]

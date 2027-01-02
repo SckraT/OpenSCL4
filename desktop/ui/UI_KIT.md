@@ -346,10 +346,14 @@ Visible states:
   done reply and error for every other typed end. Success and error only come from the result.
 - **Keyboard participation:** `Button`, `Select`, `RangeSlider`, `ModeTile`, `TextField`, `DeviceSwitch`, `NavItem`,
   `Toggle`, `CheckRow`, `Segmented` and `Swatch` take focus and support Space/Enter.
-  `IconButton`, `TextLink` and `MenuItem` are
-  pointer and default-action controls. The tray panel's mode tiles and preset buttons take focus and Enter/Space
-  like `ModeTile`; its connection and footer actions use `Button`. The dialog Close and device Forget buttons also take
-  keyboard focus. A disabled entry leaves the Tab chain.
+  `IconButton`, `TextLink` and `MenuItem` provide pointer and accessible default actions. In a saved
+  profile, `DialogItemFocus` gives the enabled `ProfileRow`, its **More** button and the **Save to file**
+  and **Delete** menu items separate keyboard stops. Enter or Space applies the profile, opens the menu
+  or activates its focused item. The dialog Close and device Forget buttons also take keyboard focus.
+  The tray panel's mode tiles and preset buttons take focus and support Enter/Space like `ModeTile`.
+  Its connection and footer actions use `Button`. Disabled actions leave the Tab chain.
+- In Settings, `AboutPanel` is a region named **About**. Its label identifies the landmark to assistive
+  technology. The region itself adds no Tab stop. Its project links retain their own actions.
 - `SectionHeader` groups existing content. Decorative art has no action or separate announcement.
   The controls inside keep their own names, checked states and focus rings. Tab visits the side choice
   before the settings and the reset action. Resizing preserves the focused instance and the current choice.
@@ -539,11 +543,14 @@ The name starts at `PanelHeading.title-inset` and uses a common bounded column. 
 the remaining width and wraps, increasing the row height. Preserve catalog order and the accessible status
 text alongside each `StatusIcon`. Resizing keeps the note and never starts another capture.
 
-Dialogs: Add device (model, then the paired device), Forget confirmation, Edit device screen (the block rows with
-move and visibility controls and the Minimal/Standard/Full sets), Quick toggles, Save profile, Delete profile,
-Import profiles, Create preset, Preset editor, Load current settings into a preset, Delete preset. Toasts report
-short results (copied, saved, imported, applied); the error banner above the page carries the failed-change message
-with Retry and Close, and the recovering-link banner quotes the typed reason.
+Dialogs include Add device (model, then the paired device), Forget confirmation, Edit device screen
+(block rows, move and visibility controls, Minimal/Standard/Full sets), Quick toggles, Save profile,
+Delete profile, Import profiles, Create preset, Preset editor, Load current settings into a preset and
+Delete preset. The compact equalizer opens **My profiles** or **Import and export** in `ProfileToolsDialog`.
+Resizing or recovering a connection while the editor stays visible preserves the dialog and draft.
+Leaving the equalizer or replacing the editor with a connection screen dismisses these tools.
+Reconnecting does not reopen them. Toasts report short results (copied, saved, imported, applied). The error banner above the page carries the failed-change message with Retry and Close,
+and the recovering-link banner quotes the typed reason.
 
 ### Windows tray panel (#441)
 

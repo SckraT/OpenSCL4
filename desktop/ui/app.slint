@@ -87,6 +87,10 @@ export component AppWindow inherits Window {
     private property <bool> own-page: AppState.page == Page.overview || AppState.page == Page.equalizer || AppState.page == Page.presets
         || AppState.page == Page.diagnostics;
 
+    // The profile popup lives outside the editor but must leave with it.
+    private property <bool> equalizer-visible: AppState.page == Page.equalizer
+        && (AppState.connection == Connection.connected || AppState.connection == Connection.recovering);
+
     // the standard widgets (lists, number fields) follow the app's theme
     private property <bool> dark: Theme.dark;
     init => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
@@ -146,7 +150,7 @@ export component AppWindow inherits Window {
                     if AppState.page == Page.overview && (AppState.connection == Connection.connected || AppState.connection == Connection.recovering): OverviewPage {
                         wide: root.wide-page;
                     }
-                    if AppState.page == Page.equalizer && (AppState.connection == Connection.connected || AppState.connection == Connection.recovering): EqualizerPage {
+                    if root.equalizer-visible: EqualizerPage {
                         // Keep room for the eight band values next to the file actions (#674).
                         wide: root.wide-page && root.page-width >= 900px;
                     }
@@ -176,7 +180,7 @@ export component AppWindow inherits Window {
     ConfirmForgetDialog { opened: AppState.confirm-forget-mac != ""; }
     LayoutDialog { opened: AppState.editing-layout; }
     QuickTogglesDialog { opened: AppState.choosing-toggles; }
-    ProfileToolsDialog { }
+    ProfileToolsDialog { available: root.equalizer-visible && AppState.has-saved-profiles; }
     SaveProfileDialog { opened: AppState.eq-saving; }
     DeleteProfileDialog { opened: AppState.eq-deleting != ""; }
     ImportDialog { opened: AppState.importing; }

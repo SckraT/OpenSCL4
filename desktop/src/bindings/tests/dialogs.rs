@@ -214,7 +214,7 @@ fn unique(window: &AppWindow, kind: &str) -> ElementHandle {
     item
 }
 
-fn eq_button(window: &AppWindow, label: &str) -> ElementHandle {
+fn unique_button(window: &AppWindow, label: &str) -> ElementHandle {
     let mut choices = ElementHandle::find_by_accessible_label(window, label).filter(|item| {
         item.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button)
     });
@@ -242,10 +242,10 @@ fn equalizer_tools_follow_the_editor_without_duplicating_actions() {
                 actions.invoke_set_content_scale(scale);
                 resize(window, 800., 600.);
                 for label in [profiles, transfer] {
-                    click(&eq_button(window, label));
+                    click(&unique_button(window, label));
                     check_frame(window, 1);
                     key(window, Key::Escape);
-                    assert!(focus_ring(&eq_button(window, label)).is_some());
+                    assert!(focus_ring(&unique_button(window, label)).is_some());
                 }
                 for (width, theme) in [
                     (1602., 1),
@@ -260,7 +260,7 @@ fn equalizer_tools_follow_the_editor_without_duplicating_actions() {
                     actions.invoke_set_app_theme(theme);
                     resize(window, width, 2400.);
                     let bands = unique(window, "BandsPanel");
-                    let save_action = eq_button(window, save);
+                    let save_action = unique_button(window, save);
                     if width >= threshold {
                         let list = unique(window, "SavedProfiles");
                         let exchange = unique(window, "TransferPanel");
@@ -277,7 +277,7 @@ fn equalizer_tools_follow_the_editor_without_duplicating_actions() {
                         assert_inside(&unique(window, "EqualizerPage"), &exchange, 0.);
                     } else {
                         for label in [profiles, transfer] {
-                            let opener = eq_button(window, label);
+                            let opener = unique_button(window, label);
                             assert!(
                                 opener.absolute_position().y + opener.size().height
                                     < bands.absolute_position().y
@@ -299,17 +299,190 @@ fn equalizer_tools_follow_the_editor_without_duplicating_actions() {
 }
 
 #[test]
+fn diagnostics_copy_logs_writes_the_current_log_without_starting_a_capture() {
+    device_test(|window, seams| {
+        window
+            .global::<Actions>()
+            .invoke_navigate(Page::Diagnostics);
+        resize(window, 1280., 820.);
+        let state = window.global::<AppState>();
+        let step = state.get_diagnostic_step();
+        click(&unique_button(window, "Copy logs"));
+        let clipboard = seams.clipboard.lock().unwrap();
+        let copied = clipboard.as_deref().expect("logs on the clipboard");
+        assert!(copied.starts_with(concat!("OpenSCL4 ", env!("CARGO_PKG_VERSION"), " ")));
+        assert!(copied == crate::logs::recent());
+        assert_eq!(state.get_toast(), crate::ToastKind::Copied);
+        assert_eq!(state.get_diagnostic_step(), step);
+    });
+}
+
+#[test]
+fn disconnected_equalizer_dismisses_profile_tools_without_replaying_actions() {
+    device_test(|window, _| {
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        actions.invoke_navigate(Page::Equalizer);
+        actions.invoke_save_equalizer_profile("Studio".into(), false);
+        let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+        actions.on_apply_equalizer_profile({
+            let calls = calls.clone();
+            move |_| calls.set(calls.get() + 1)
+        });
+        actions.on_eq_import_paste({
+            let calls = calls.clone();
+            move || calls.set(calls.get() + 1)
+        });
+        let dialog_open = || {
+            ElementHandle::find_by_element_id(window, "DialogFrame::card")
+                .next()
+                .is_some()
+        };
+        for (label, connection) in [
+            ("Import and export", ConnectionView::Lost),
+            ("My profiles", ConnectionView::Failed),
+            ("Import and export", ConnectionView::Off),
+            ("My profiles", ConnectionView::Connecting),
+        ] {
+            let previous = calls.get();
+            settle();
+            click(&unique_button(window, label));
+            check_frame(window, 1);
+            if label == "Import and export" {
+                click(&unique_button(window, "Paste"));
+                assert!(focus_ring(&unique_button(window, "Paste")).is_some());
+                assert_eq!(calls.get(), previous + 1);
+            } else {
+                // From the dialog close button, move to the saved profile.
+                key(window, Key::Tab);
+            }
+            state.set_connection(ConnectionView::Recovering);
+            settle();
+            assert!(
+                dialog_open(),
+                "{label} dismissed while the editor was visible"
+            );
+            let expected = calls.get();
+            state.set_connection(connection);
+            settle();
+            unique(window, "ConnectionState");
+            assert!(!dialog_open(), "{label} covered {connection:?}");
+            key(window, Key::Return);
+            assert_eq!(calls.get(), expected);
+            state.set_connection(ConnectionView::Connected);
+            settle();
+            assert!(!dialog_open(), "{label} reopened on reconnection");
+            assert_eq!(calls.get(), expected);
+            assert_eq!(saved_profile_names(window), ["Studio"]);
+            click(&unique_button(window, label));
+            check_frame(window, 1);
+            key(window, Key::Escape);
+            assert!(focus_ring(&unique_button(window, label)).is_some());
+        }
+    });
+}
+
+#[test]
+fn empty_profile_tools_explain_saving_and_keep_the_warning_on_the_page() {
+    device_test(|window, _| {
+        window.global::<Actions>().invoke_navigate(Page::Equalizer);
+        let state = window.global::<AppState>();
+        assert!(saved_profile_names(window).is_empty());
+        assert!(state.get_has_spatial());
+        for width in [1602., 800.] {
+            resize(window, width, 1400.);
+            let page = unique(window, "EqualizerPage");
+            let note = last_in(&page, "Note");
+            assert_inside(&page, &note, 0.);
+            state.set_has_spatial(false);
+            settle();
+            assert!(
+                page.query_descendants()
+                    .match_inherits("Note")
+                    .find_first()
+                    .is_none()
+            );
+            state.set_has_spatial(true);
+            settle();
+            for (opener, message) in [
+                (
+                    "My profiles",
+                    "Save the current sound to come back to it later.",
+                ),
+                ("Import and export", "Save a profile to export it."),
+            ] {
+                if width == 800. {
+                    click(&unique_button(window, opener));
+                    check_frame(window, 1);
+                }
+                assert!(has_label(window, message), "missing {message}");
+                assert!(!has_label(window, "Save to file"));
+                assert!(!has_label(window, "Copy"));
+                if width == 800. {
+                    key(window, Key::Escape);
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn profile_export_buttons_require_a_nonempty_unambiguous_selection() {
+    device_test(|window, _| {
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        actions.invoke_navigate(Page::Equalizer);
+        for name in ["Studio", "Room"] {
+            actions.invoke_save_equalizer_profile(name.into(), false);
+        }
+        let toggle = |label: &str| {
+            ElementHandle::find_by_accessible_label(window, label)
+                .find(|row| row.accessible_checked().is_some())
+                .unwrap_or_else(|| panic!("missing export checkbox {label}"))
+                .invoke_accessible_default_action();
+        };
+        let check_export = |count, enabled| {
+            settle();
+            assert_eq!(state.get_eq_export_count(), count);
+            for name in ["Save to file", "Copy"] {
+                assert_eq!(
+                    unique_button(window, name).accessible_enabled(),
+                    Some(enabled)
+                );
+            }
+        };
+        settle();
+        click(&unique_button(window, "Import and export"));
+        check_frame(window, 1);
+        check_export(2, true);
+        toggle("Select all");
+        check_export(0, false);
+        toggle("Studio");
+        check_export(1, true);
+        resize(window, 1602., 1400.);
+        key(window, Key::Escape);
+        check_export(1, true);
+        // Model detection of padded-name conflicts is tested separately in window.rs.
+        toggle("Select all");
+        state.set_eq_export_conflict(true);
+        check_export(2, false);
+        toggle("Studio");
+        check_export(1, true);
+    });
+}
+
+#[test]
 fn compact_transfer_keeps_its_preview_selection_and_keyboard_return_path() {
     device_test(|window, seams| {
         let state = window.global::<AppState>();
         window.global::<Actions>().invoke_navigate(Page::Equalizer);
         settle();
-        click(&eq_button(window, "Import and export"));
+        click(&unique_button(window, "Import and export"));
         check_frame(window, 1);
         assert!(saved_profile_names(window).is_empty());
         let rows = (1..=24).map(|i| (format!("Studio {i:02}"), vec![0.; 8]));
         *seams.clipboard.lock().unwrap() = Some(profile_file(rows));
-        click(&eq_button(window, "Paste"));
+        click(&unique_button(window, "Paste"));
         check_frame(window, 2);
         resize(window, 1602., 820.);
         assert_eq!(state.get_import_items().row_count(), 24);
@@ -334,15 +507,15 @@ fn compact_transfer_keeps_its_preview_selection_and_keyboard_return_path() {
         assert_eq!(state.get_eq_export_count(), count);
         key(window, Key::Escape);
         assert_eq!(state.get_eq_export_count(), count);
-        assert!(focus_ring(&eq_button(window, "Open file")).is_some());
+        assert!(focus_ring(&unique_button(window, "Open file")).is_some());
         resize(window, 800., 600.);
         // The wide page scrolled to Open file below 24 profiles.
         scroll(window, slint::LogicalPosition::new(765., 300.), 4000.);
-        click(&eq_button(window, "My profiles"));
+        click(&unique_button(window, "My profiles"));
         let body = check_frame(window, 1);
         scroll_to_end(window, &body, "ProfileRow", "Studio 24");
         click(&last_in(&dialog_card(window), "Button"));
-        assert!(focus_ring(&eq_button(window, "My profiles")).is_some());
+        assert!(focus_ring(&unique_button(window, "My profiles")).is_some());
     });
 }
 
@@ -353,14 +526,14 @@ fn read_only_profiles_return_to_an_available_action_after_widening() {
         let state = window.global::<AppState>();
         state.set_eq_read_only(true);
         settle();
-        click(&eq_button(window, "My profiles"));
+        click(&unique_button(window, "My profiles"));
         check_frame(window, 1);
         resize(window, 1602., 820.);
         key(window, Key::Escape);
-        assert!(focus_ring(&eq_button(window, "Open file")).is_some());
+        assert!(focus_ring(&unique_button(window, "Open file")).is_some());
         state.set_eq_read_only(false);
         settle();
-        assert!(focus_ring(&eq_button(window, "Open file")).is_some());
+        assert!(focus_ring(&unique_button(window, "Open file")).is_some());
     });
 }
 
@@ -371,13 +544,13 @@ fn import_started_inline_returns_to_the_compact_opener_after_resize() {
         window.global::<Actions>().invoke_navigate(Page::Equalizer);
         resize(window, 1280., 820.);
         *seams.clipboard.lock().unwrap() = Some(profile_file([("Studio".into(), vec![0.; 8])]));
-        click(&eq_button(window, "Paste"));
+        click(&unique_button(window, "Paste"));
         assert!(state.get_importing());
         resize(window, 800., 600.);
         key(window, Key::Escape);
         assert!(!state.get_importing());
         assert!(saved_profile_names(window).is_empty());
-        assert!(focus_ring(&eq_button(window, "Import and export")).is_some());
+        assert!(focus_ring(&unique_button(window, "Import and export")).is_some());
     });
 }
 
@@ -391,20 +564,20 @@ fn compact_profiles_keep_their_target_through_delete_and_apply() {
         actions.invoke_save_equalizer_profile(name.clone().into(), false);
         actions.invoke_save_equalizer_profile("Control profile".into(), false);
         resize(window, 1097., 820.);
-        click(&eq_button(window, "My profiles"));
+        click(&unique_button(window, "My profiles"));
         let body = check_frame(window, 1);
         let menu = format!("More for “{name}”");
-        let more = eq_button(window, &menu);
+        let more = unique_button(window, &menu);
         assert_inside(&body, &more, 0.);
         click(&more);
-        click(&eq_button(window, "Delete"));
+        click(&unique_button(window, "Delete"));
         assert_eq!(state.get_eq_deleting(), name.as_str());
         resize(window, 800., 600.);
         key(window, Key::Escape);
         assert_eq!(state.get_eq_deleting(), "");
         assert_eq!(saved_profile_names(window).len(), 2);
-        click(&eq_button(window, &menu));
-        click(&eq_button(window, "Delete"));
+        click(&unique_button(window, &menu));
+        click(&unique_button(window, "Delete"));
         click(&last_in(&dialog_card(window), "Button"));
         assert_eq!(saved_profile_names(window), ["Control profile"]);
         let applied = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
@@ -412,10 +585,10 @@ fn compact_profiles_keep_their_target_through_delete_and_apply() {
             let applied = applied.clone();
             move |name| applied.borrow_mut().push(name)
         });
-        click(&eq_button(window, "Control profile"));
+        click(&unique_button(window, "Control profile"));
         assert_eq!(applied.borrow().len(), 1);
         assert_eq!(applied.borrow()[0], "Control profile");
-        assert!(focus_ring(&eq_button(window, "My profiles")).is_some());
+        assert!(focus_ring(&unique_button(window, "My profiles")).is_some());
     });
 }
 
@@ -446,7 +619,7 @@ fn widening_the_editor_does_not_commit_or_drop_a_draft() {
         key(window, Key::Return);
         assert_eq!(edits.borrow().len(), 1);
         assert_eq!(edits.borrow()[0].1, "1,5");
-        click(&eq_button(window, "Save profile"));
+        click(&unique_button(window, "Save profile"));
         check_frame(window, 2);
         key(window, "A");
         resize(window, 1097., 1400.);
@@ -454,7 +627,7 @@ fn widening_the_editor_does_not_commit_or_drop_a_draft() {
         key(window, "B");
         key(window, Key::Return);
         assert_eq!(saved_profile_names(window), ["AB"]);
-        assert!(focus_ring(&eq_button(window, "Save profile")).is_some());
+        assert!(focus_ring(&unique_button(window, "Save profile")).is_some());
         assert_eq!(edits.borrow().len(), 1);
     });
 }
@@ -505,7 +678,7 @@ fn equalizer_chart_and_slider_target_the_same_band_across_layouts() {
             assert_eq!(changes.borrow().len(), count + 1);
             assert!(changes.borrow().iter().all(|(index, _)| *index == 7));
             changes.borrow_mut().clear();
-            click(&eq_button(window, "Reset"));
+            click(&unique_button(window, "Reset"));
         }
         assert_eq!(resets.get(), 2);
     });

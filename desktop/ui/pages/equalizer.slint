@@ -540,6 +540,8 @@ component ProfileList inherits VerticalLayout {
     alignment: start;
     if AppState.eq-profiles.length == 0: Text {
         text: @tr("Save the current sound to come back to it later.");
+        accessible-role: text;
+        accessible-label: self.text;
         color: Theme.muted;
         font-size: Theme.font-small;
         wrap: word-wrap;
@@ -637,6 +639,8 @@ component ExportBlock inherits VerticalLayout {
     BlockTitle { text: @tr("Export"); }
     if AppState.eq-profiles.length == 0: Text {
         text: @tr("Save a profile to export it.");
+        accessible-role: text;
+        accessible-label: self.text;
         color: Theme.muted;
         font-size: Theme.font-small;
         wrap: word-wrap;
@@ -753,7 +757,7 @@ component TransferPanel inherits Panel {
 }
 
 export component ProfileToolsDialog inherits DialogFrame {
-    private property <bool> available: AppState.page == Page.equalizer && AppState.has-saved-profiles;
+    in property <bool> available;
     changed available => {
         if !root.available {
             Tools.current = ProfileTool.none;
@@ -873,21 +877,20 @@ export component EqualizerPage inherits VerticalLayout {
             text: @tr("Only one earbud is connected. The equalizer is unavailable, LDAC cannot be switched, and other settings can still be changed.");
         }
         // set widths: the chips wrap, and need to know their width to know their height
-        GridLayout {
-            spacing: root.paired ? 20px : root.has-note ? Theme.space-4 : 0px;
+        HorizontalLayout {
+            spacing: 20px;
+            private property <length> aside-width: GridRules.aside-width(self.width, 280px, 380px, 0.34);
             MainColumn {
                 compact: !root.paired;
-                row: 0;
-                col: 0;
-                width: root.paired ? GridRules.main-width(parent.width, parent.spacing, aside.width) : parent.width;
+                width: root.paired ? GridRules.main-width(parent.width, parent.spacing, parent.aside-width) : parent.width;
             }
-            aside := AsideColumn {
-                wide: root.paired;
-                row: root.paired ? 0 : 1;
-                col: root.paired ? 1 : 0;
-                width: root.paired ? GridRules.aside-width(parent.width, 280px, 380px, 0.34) : parent.width;
+            if root.paired: AsideColumn {
+                wide: true;
+                width: parent.aside-width;
             }
         }
+        // Keep the compact warning in the page's scroll extent, even with wrapped chips.
+        if !root.paired && root.has-note: AsideColumn { wide: false; }
     }
 }
 

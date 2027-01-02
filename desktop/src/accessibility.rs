@@ -1391,6 +1391,16 @@ mod device_cards {
         i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(20));
     }
 
+    // The shared Button paints an outward keyboard ring only while it has focus.
+    fn has_focus_ring(button: &ElementHandle) -> bool {
+        button
+            .query_descendants()
+            .match_type_name("Rectangle")
+            .find_all()
+            .into_iter()
+            .any(|element| element.size().width > button.size().width)
+    }
+
     #[test]
     fn cancelled_add_and_forget_keep_records_and_removal_restores_add_focus() {
         install_platform();
@@ -1402,7 +1412,8 @@ mod device_cards {
         let forgotten = Rc::new(Cell::new(None));
         let target = forgotten.clone();
         actions.on_forget(move |mac| target.set(Some(mac)));
-        for count in (1..=3).rev() {
+        // Cover a middle removal too: the next card slides into the old slot.
+        for (count, removed) in [(3, 1), (3, 2), (2, 1), (1, 0)] {
             let cards = (0..count)
                 .map(|index| {
                     card(
@@ -1415,23 +1426,37 @@ mod device_cards {
                 .collect::<Vec<_>>();
             state.set_devices(ModelRc::new(VecModel::from(cards.clone())));
             settle(&window);
-            let last = &cards[count - 1];
+            let chosen = &cards[removed];
             for confirm in [false, true] {
-                let row = card_region(&window, &last.name);
+                let row = card_region(&window, &chosen.name);
                 action_button(&row, "Forget device").invoke_accessible_default_action();
                 settle(&window);
-                assert_eq!(state.get_confirm_forget_mac(), last.mac);
+                assert_eq!(state.get_confirm_forget_mac(), chosen.mac);
                 assert!(forgotten.take().is_none());
                 button(&window, if confirm { "Forget" } else { "Cancel" })
                     .invoke_accessible_default_action();
                 settle(&window);
                 assert!(state.get_confirm_forget_mac().is_empty());
-                assert_eq!(forgotten.take(), confirm.then(|| last.mac.clone()));
+                assert_eq!(forgotten.take(), confirm.then(|| chosen.mac.clone()));
             }
             // Only the catalog's successful response changes the model.
-            state.set_devices(ModelRc::new(VecModel::from(cards[..count - 1].to_vec())));
+            let mut remaining = cards;
+            remaining.remove(removed);
+            state.set_devices(ModelRc::new(VecModel::from(remaining)));
             settle(&window);
             assert_eq!(elements(&window, AccessibleRole::Region).len(), count - 1);
+            for (width, height) in [(800., 1100.), (1280., 820.), (800., 600.)] {
+                window
+                    .window()
+                    .set_size(slint::LogicalSize::new(width, height));
+                settle(&window);
+                let add = button(&window, "Add device");
+                assert!(
+                    has_focus_ring(&add),
+                    "Add focus after removing {removed} of {count}"
+                );
+                assert!(Rect::of(&add).bottom <= height);
+            }
             key(&window, "\n");
             assert!(
                 state.get_adding(),
@@ -1439,6 +1464,9 @@ mod device_cards {
                 count - 1
             );
             button(&window, "Close").invoke_accessible_default_action();
+            window
+                .window()
+                .set_size(slint::LogicalSize::new(800., 1100.));
             settle(&window);
             assert!(!state.get_adding());
             assert_eq!(elements(&window, AccessibleRole::Region).len(), count - 1);
@@ -1550,13 +1578,7 @@ mod device_cards {
             else {
                 continue;
             };
-            let ring = connect
-                .query_descendants()
-                .match_type_name("Rectangle")
-                .find_all()
-                .into_iter()
-                .any(|element| element.size().width > connect.size().width);
-            if ring {
+            if has_focus_ring(&connect) {
                 assert!(Rect::of(&connect).bottom <= 600.);
                 window
                     .window()
