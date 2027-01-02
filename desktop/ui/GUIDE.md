@@ -70,6 +70,10 @@ Use `text <=> model` only when the model itself is intentionally two-way. For a 
 
 1. Define the page in the `Page` enum (`desktop/ui/types.slint`), give it its title, slogan, description, icon and
    section in `strings.slint`, and route it in `app.slint`. Do not create a parallel navigation system.
+   To combine existing pages, keep their original targets in `view::page_of` and the Overview blocks. Enable the
+   pair in `view::SECTIONS` only with its complete screen. Use `AppState.page` for the owning page and
+   `AppState.page-target` to reveal the requested block after navigation. Test each target alone and together,
+   including a model without either target.
 2. Add only state the backend can really publish. A control the model has no data for stays absent rather than
    becoming a decorative one; a disabled row needs a reason from state, not an invented explanation.
 3. Compose with `Panel`, `PanelHeading`, `BodyText`, `CaptionText`, `Button`, `Chip`, `Banner`, `Note`, `Tag`,

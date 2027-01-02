@@ -157,6 +157,11 @@ export component AppWindow inherits Window {
         }
     }
 
+    // Explicit navigation starts at the destination. Never reset on a resize or state refresh.
+    public function reveal-page-target() {
+        scroll.content-y = 0px;
+    }
+
     AddDeviceDialog { opened: AppState.adding; }
     ConfirmForgetDialog { opened: AppState.confirm-forget-mac != ""; }
     LayoutDialog { opened: AppState.editing-layout; }

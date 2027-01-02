@@ -2,7 +2,7 @@
 //! active target before any page sees an event. Preferences owns changes
 //! to presentation and TrayWindows manages the notification area.
 
-use openscl4_lib::{client::groups::SettingGroup, settings::SettingId};
+use openscl4_lib::settings::SettingId;
 use openscl4_models::{DeviceState, ModelDriver};
 use openscl4_session::{CommandResult, ConnectionState, SessionView};
 use openscl4_transport::RedactedMac;
@@ -228,13 +228,9 @@ impl Backend {
             }
             Event::ReadoutFinished { report, .. } => {
                 self.settings.apply_readout(report);
-                let groups = self.settings.page_groups();
                 self.settings.publish(&window);
-                sound_modes::publish_sound_pages(
-                    &window,
-                    self.target.devices.confirmed.as_ref(),
-                    &groups,
-                );
+                self.publish_navigation(&window);
+                self.publish_overview();
                 self.publish_panels();
             }
             // The modular diagnostics page: a probe of the running capture, the run's end and the save's end. All
@@ -340,8 +336,7 @@ impl Backend {
         self.library.apply_view(&window, view, profile_ready);
         self.eq.publish(&window, view);
         self.modes.publish(&window, view);
-        let groups = self.settings.page_groups();
-        sound_modes::publish_sound_pages(&window, view.last_confirmed.as_ref(), &groups);
+        self.publish_navigation(&window);
         self.publish_overview();
         self.publish_panels();
         self.retire_unoffered_mode_retry();
@@ -412,8 +407,7 @@ impl Backend {
             return;
         };
         let state = window.global::<AppState>();
-        let page = state.get_page();
-        let panels = self.settings.panels(&window, page);
+        let panels = self.settings.panels(&window, state.get_page_target());
         let fingerprint = panels_fingerprint(&panels);
         if fingerprint != self.panels_fingerprint {
             self.panels_fingerprint = fingerprint;
@@ -448,7 +442,7 @@ impl Backend {
         let confirmed = self.target.devices.confirmed;
         let quick = self.quick_toggles(&localized, confirmed.as_ref());
         let layout = self.preferences.layout().clone();
-        let wired = self.wired_pages();
+        let wired = self.shortcut_targets();
         let supported = |block: OverviewBlock| {
             block_supported(block, confirmed.as_ref(), self.library_ready(), &wired)
         };
@@ -522,25 +516,39 @@ impl Backend {
             .is_some_and(|window| window.global::<AppState>().get_has_saved_profiles())
     }
 
-    /// The pages this backend fills that an overview shortcut can open.
-    ///
-    /// The settings binding publishes the device pages and fills the Sound and effects page from the shared catalog,
-    /// the audio binding owns the Equalizer page and the library binding owns the Presets page, so each of those
-    /// shortcuts stays a real navigation. The sound-mode page is not filled here: the window presents the sound mode
-    /// on the Overview itself, so its block keeps its shortcut hidden instead of opening an empty page. The Sound and
-    /// effects page is a SOUND-section page since #358, so it is named here instead of coming from the device list.
-    fn wired_pages(&self) -> Vec<Page> {
-        let mut pages = self.settings.device_pages();
-        pages.push(Page::Equalizer);
-        pages.push(Page::Presets);
-        if self
-            .settings
-            .page_groups()
-            .contains(&SettingGroup::SoundEffects)
+    /// Keep a target for every group the device exposes, including temporarily disabled settings.
+    fn section_targets(&self) -> [Vec<Page>; 2] {
+        let groups = self.settings.page_groups();
+        [
+            sound_modes::sound_pages(self.target.devices.confirmed.as_ref(), &groups),
+            crate::view::device_section(&groups),
+        ]
+    }
+
+    fn publish_navigation(&self, window: &AppWindow) {
+        let state = window.global::<AppState>();
+        let sections = crate::view::SECTIONS;
+        let [mut sound, device] = self.section_targets();
+        if let Some(model) = crate::models::updated(&state.get_sound_pages(), sections.menu(&sound))
         {
-            pages.push(Page::Effects);
+            state.set_sound_pages(model);
         }
-        pages
+        if let Some(model) =
+            crate::models::updated(&state.get_device_pages(), sections.menu(&device))
+        {
+            state.set_device_pages(model);
+        }
+        sound.extend(device);
+        sections.select(window, state.get_page_target(), &sound);
+    }
+
+    /// Overview already embeds the sound-mode controls. Other links keep their original group.
+    fn shortcut_targets(&self) -> Vec<Page> {
+        self.section_targets()
+            .into_iter()
+            .flatten()
+            .filter(|target| *target != Page::SoundModes)
+            .collect()
     }
 
     /// The blocks the layout editor lists, in the saved order: the cards this backend fills, as
@@ -551,7 +559,7 @@ impl Backend {
     /// does not report, so a row must be mapped to its block before the saved order is changed.
     fn listed_layout_blocks(&self) -> Vec<OverviewBlock> {
         let confirmed = self.target.devices.confirmed;
-        let wired = self.wired_pages();
+        let wired = self.shortcut_targets();
         self.preferences
             .layout()
             .blocks
@@ -1236,7 +1244,8 @@ impl Backend {
         let Some(window) = self.window() else {
             return;
         };
-        window.global::<AppState>().set_page(page);
+        let targets = self.section_targets().concat();
+        crate::view::SECTIONS.select(&window, page, &targets);
         // The diagnostics page owns the session's opt-in frame capture while it is shown; another page stops it. A
         // run or save in flight keeps its capture until it publishes, so the export contains what it recorded.
         if page == Page::Diagnostics {

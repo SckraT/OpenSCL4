@@ -303,7 +303,9 @@ export struct PairedOption {
 }
 
 export global AppState {
+    // The single selected sidebar item and the original destination within it.
     in-out property <Page> page: Page.devices;
+    in property <Page> page-target: page;
     // the pages of the connected device, under "Sound" and "Device" in the sidebar
     in property <[Page]> sound-pages;
     in property <[Page]> device-pages;
