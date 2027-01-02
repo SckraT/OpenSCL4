@@ -54,6 +54,7 @@ OpenSCL4. `components/section_header.slint` extracts the identity from `pages/se
 uses the existing `Row` and `Stack` primitives. The Controls layout (#678) keeps the side selection
 in this header and separates common actions from assignments using the existing panel kinds. The named `CopyValue` action and the case reading groups
 (#679, #680) are OpenSCL4 additions using the same primitives, `IconButton` and the existing keyboard focus ring.
+The responsive OS links and source actions bound to stable ordinals (#681) are also local to OpenSCL4.
 
 The monotonic page-width and single-instance responsive layouts (#621) in the shell, ScrollArea and page
 components are OpenSCL4's own changes. They use Slint's runtime layout positions and direction; no further donor source was copied.

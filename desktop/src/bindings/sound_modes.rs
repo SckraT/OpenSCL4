@@ -698,15 +698,9 @@ fn select_row(setting: SettingId, options: Vec<slint::SharedString>, index: i32)
         kind: RowKind::Select,
         label: setting.translate().into(),
         enabled: true,
-        reason: slint::SharedString::default(),
-        checked: false,
         options: ModelRc::new(slint::VecModel::from(options)),
         index,
-        minimum: 0,
-        maximum: 0,
-        step: 0,
-        value: 0,
-        text: slint::SharedString::default(),
+        ..Default::default()
     }
 }
 

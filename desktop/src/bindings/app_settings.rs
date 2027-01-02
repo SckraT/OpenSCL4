@@ -118,10 +118,12 @@ pub(super) struct SettingsBinding {
     readout_attempts: u8,
     /// The read of the current connection's targeted reports, so a new connection can replace it.
     readout_waiting: Option<tokio::task::JoinHandle<()>>,
-    /// The remembered sources with their session-local ordinals.
+    /// The remembered sources and their stable handles.
     sources: Vec<PeerSlot>,
     /// Whether the current view publishes a confirmed source list.
     peers_published: bool,
+    // Handles outlive a session so a delayed action cannot target another device. Only labels restart.
+    first_source: i32,
     next_source: i32,
     /// The one settings command in flight, so a second submission cannot overtake it.
     busy: bool,
@@ -155,6 +157,7 @@ impl SettingsBinding {
             readout_waiting: None,
             sources: Vec::new(),
             peers_published: false,
+            first_source: 0,
             next_source: 0,
             busy: false,
             pending: None,
@@ -198,7 +201,7 @@ impl SettingsBinding {
         }
         self.sources.clear();
         self.peers_published = false;
-        self.next_source = 0;
+        self.first_source = self.next_source;
         self.busy = false;
         self.pending = None;
         if let Some(waiting) = self.waiting.take() {
@@ -241,7 +244,7 @@ impl SettingsBinding {
         if self.multipoint_confirmed_off(view) {
             self.sources.clear();
             self.peers_published = false;
-            self.next_source = 0;
+            // A delayed Forget from the previous list must not address a new peer on re-enable.
         } else {
             self.sync_sources(view.peers.as_deref());
         }
@@ -454,30 +457,26 @@ impl SettingsBinding {
                 self.blocked_text(),
             ));
         }
-        let sources: Vec<slint::SharedString> = self
+        let sources = self
             .sources
             .iter()
-            .map(|slot| texts.invoke_source_label(slot.handle))
+            .filter(|_| self.peers_published)
+            .map(|slot| crate::RememberedSource {
+                label: texts.invoke_source_label(slot.handle - self.first_source),
+                handle: slot.handle,
+            })
             .collect();
         rows.push(list_row(
             &localized,
             SettingId::DualConnectionsDevices,
             sources,
             writable && self.peers_published && capabilities.dual_connections_peer_forget,
-            self.sources_reason(&capabilities),
+            self.blocked_text(),
         ));
         vec![SettingsPanel {
             kind: PanelKind::DualDevices,
             rows: ModelRc::new(VecModel::from(rows)),
         }]
-    }
-
-    /// Why the remembered sources cannot be changed right now.
-    fn sources_reason(&self, capabilities: &openscl4_models::Capabilities) -> &'static str {
-        if !capabilities.dual_connections_peer_read || self.peers_published {
-            return "";
-        }
-        self.blocked_text()
     }
 
     /// The panels of one page filled from the shared catalog, except the ids `excluded` rows already show.
@@ -543,15 +542,7 @@ impl SettingsBinding {
             kind: RowKind::Toggle,
             label: localized.invoke_setting_label(id.into(), setting.translate().into()),
             enabled: writable,
-            reason: "".into(),
-            checked: false,
-            options: ModelRc::new(VecModel::default()),
-            index: 0,
-            minimum: 0,
-            maximum: 0,
-            step: 0,
-            value: 0,
-            text: slint::SharedString::default(),
+            ..Default::default()
         };
         match reported {
             LibrarySetting::Toggle { value } => row.checked = *value,
@@ -888,7 +879,7 @@ impl SettingsBinding {
         self.peers_published = true;
     }
 
-    /// The opaque identity of the source under a session-local ordinal, when the list still holds it.
+    /// The opaque identity of the source under a window-local handle, when the list still holds it.
     fn source_id(&self, handle: i32) -> Option<PeerId> {
         if !self.peers_published {
             return None;
@@ -1129,8 +1120,8 @@ impl SettingsBinding {
     }
 
     /// Forgets the remembered source under a session-local ordinal.
-    pub(super) fn forget_source(&mut self, window: &AppWindow, index: i32) {
-        self.submit(window, SettingRequest::ForgetSource(index), None);
+    pub(super) fn forget_source(&mut self, window: &AppWindow, handle: i32) {
+        self.submit(window, SettingRequest::ForgetSource(handle), None);
     }
 
     /// Repeats the exact request the banner belongs to.
@@ -1156,6 +1147,9 @@ impl SettingsBinding {
         };
         // The remembered source is addressed by its opaque identity, resolved from the list the window shows.
         let command = if let SettingRequest::ForgetSource(handle) = request {
+            if !confirmed.model.capabilities().dual_connections_peer_forget {
+                return;
+            }
             let Some(id) = self.source_id(handle) else {
                 return;
             };
@@ -1756,6 +1750,49 @@ mod tests {
             shown.iter().all(|toggle| toggle.reason.is_empty()),
             "the connection banner names the state instead of a second sentence"
         );
+    }
+
+    #[test]
+    fn remembered_sources_do_not_cross_session_or_publication_boundaries() {
+        let runtime = build_runtime().expect("the session runtime");
+        let peers = runtime.block_on(async {
+            let handle =
+                lifecycle::start_virtual_session(ModelDriver::A3062).expect("an A3062 responder");
+            let mut views = handle.subscribe();
+            tokio::time::timeout(std::time::Duration::from_secs(8), async {
+                loop {
+                    if let Some(peers) = views.borrow_and_update().peers.clone() {
+                        return peers;
+                    }
+                    views
+                        .changed()
+                        .await
+                        .expect("the virtual session stays open");
+                }
+            })
+            .await
+            .expect("the virtual peer list")
+        });
+        let mut settings = SettingsBinding::new(
+            crate::bindings::app_session::SessionRef::new(),
+            runtime.handle().clone(),
+            Arc::new(|_| {}),
+            crate::bindings::banner::BannerBinding::new(),
+        );
+        settings.sync_sources(Some(&peers));
+        let (first_handle, first_id) = (settings.sources[0].handle, settings.sources[0].id);
+        settings.sync_sources(None);
+        assert!(settings.source_id(first_handle).is_none());
+        settings.sync_sources(Some(&peers));
+        assert_eq!(settings.source_id(first_handle), Some(first_id));
+        settings.sync_sources(Some(&[]));
+        assert!(settings.sources.is_empty());
+        assert!(settings.source_id(first_handle).is_none());
+        settings.detach();
+        settings.attach(2);
+        settings.sync_sources(Some(&peers));
+        assert!(settings.source_id(first_handle).is_none());
+        assert_eq!(settings.sources[0].handle - settings.first_source, 0);
     }
 
     #[test]
