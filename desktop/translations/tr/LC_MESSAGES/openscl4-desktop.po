@@ -141,8 +141,8 @@ msgstr "Kutu ekranının işlevleri ve kutunun durumu."
 msgid "Battery, firmware and serial numbers."
 msgstr "Pil, donanım yazılımı ve seri numaraları."
 
-msgid "All your familiar headphones in one place."
-msgstr "Tanıdık tüm kulaklıklarınız tek bir yerde."
+msgid "Saved headphones and speakers."
+msgstr "Kayıtlı kulaklıklar ve hoparlörler."
 
 msgid "An app that feels comfortable to use."
 msgstr "Kullanması rahat bir uygulama."
@@ -257,6 +257,9 @@ msgstr "Kapat"
 msgid "Open"
 msgstr "Aç"
 
+msgid "Firmware Version"
+msgstr "Ürün yazılımı sürümü"
+
 msgid "Forget device"
 msgstr "Cihazı unut"
 
@@ -268,9 +271,6 @@ msgstr "Kayıtlı cihaz · Bağlı değil"
 
 msgid "Add device"
 msgstr "Cihaz ekle"
-
-msgid "A model, then its paired device"
-msgstr "Önce model, sonra eşlenmiş cihaz"
 
 msgid "Your sound starts here."
 msgstr "Sesiniz burada başlar."
@@ -759,8 +759,8 @@ msgstr "Ekolayzeri değiştirmek uzamsal sesi kapatır."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Grafikteki noktaları sürükleyin, kaydırıcıları ↑ ↓ tuşlarıyla hareket ettirin veya değerleri yazın."
 
-msgid "Equalizer profiles"
-msgstr "Ekolayzer profilleri"
+msgid "My profiles"
+msgstr "Profillerim"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Daha sonra geri dönmek için geçerli sesi kaydedin."
@@ -1073,12 +1073,6 @@ msgstr "Yalnızca bir kulaklık bağlıyken göster"
 
 msgid "App language"
 msgstr "Uygulama dili"
-
-msgid "Your color.\nYour mood."
-msgstr "Sizin renginiz.\nSizin ruh haliniz."
-
-msgid "A familiar character. A new space."
-msgstr "Tanıdık bir karakter. Yeni bir alan."
 
 msgid "Home screen"
 msgstr "Ana ekran"

@@ -141,8 +141,8 @@ msgstr "Функції екрана кейса та його стан."
 msgid "Battery, firmware and serial numbers."
 msgstr "Акумулятор, прошивка та серійні номери."
 
-msgid "All your familiar headphones in one place."
-msgstr "Усі ваші знайомі навушники в одному місці."
+msgid "Saved headphones and speakers."
+msgstr "Збережені навушники та колонки."
 
 msgid "An app that feels comfortable to use."
 msgstr "Застосунок, яким зручно користуватися."
@@ -257,6 +257,9 @@ msgstr "Закрити"
 msgid "Open"
 msgstr "Відкрити"
 
+msgid "Firmware Version"
+msgstr "Версія прошивки"
+
 msgid "Forget device"
 msgstr "Забути пристрій"
 
@@ -268,9 +271,6 @@ msgstr "Збережений пристрій · Не підключено"
 
 msgid "Add device"
 msgstr "Додати пристрій"
-
-msgid "A model, then its paired device"
-msgstr "Модель, потім сполучений пристрій"
 
 msgid "Your sound starts here."
 msgstr "Ваш звук починається тут."
@@ -759,8 +759,8 @@ msgstr "Зміна еквалайзера вимикає просторовий 
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Перетягуйте точки на графіку, рухайте повзунки клавішами ↑ ↓ або вводьте значення."
 
-msgid "Equalizer profiles"
-msgstr "Профілі еквалайзера"
+msgid "My profiles"
+msgstr "Мої профілі"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Збережіть поточний звук, щоб повернутися до нього пізніше."
@@ -1076,12 +1076,6 @@ msgstr "Показувати, коли підключено лише один н
 
 msgid "App language"
 msgstr "Мова застосунку"
-
-msgid "Your color.\nYour mood."
-msgstr "Ваш колір.\nВаш настрій."
-
-msgid "A familiar character. A new space."
-msgstr "Знайомий характер. Новий простір."
 
 msgid "Home screen"
 msgstr "Головний екран"

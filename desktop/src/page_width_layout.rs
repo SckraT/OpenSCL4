@@ -360,10 +360,10 @@ mod tests {
         window.global::<AppState>().set_page(Page::Settings);
         window.window().set_size(LogicalSize::new(800., 1200.));
         mock_elapsed_time(Duration::from_millis(16));
-        let has_focus = || {
-            let button = ElementHandle::find_by_accessible_label(&window, "Dark")
+        let has_focus = |label: &str| {
+            let button = ElementHandle::find_by_accessible_label(&window, label)
                 .find(|e| e.accessible_role() == Some(AccessibleRole::Button))
-                .expect("the Dark theme choice is present");
+                .expect("the setting choice is present");
             let p = button.absolute_position();
             let s = button.size();
             button
@@ -379,13 +379,13 @@ mod tests {
                 })
         };
         for _ in 0..40 {
-            if has_focus() {
+            if has_focus("Dark") {
                 break;
             }
             key(&window, Key::Tab);
         }
         assert!(
-            has_focus(),
+            has_focus("Dark"),
             "keyboard navigation reaches the Dark theme choice"
         );
         let invoked = Rc::new(RefCell::new(Vec::new()));
@@ -397,12 +397,37 @@ mod tests {
             window.window().set_size(LogicalSize::new(width, 1200.));
             mock_elapsed_time(Duration::from_millis(16));
             assert!(
-                has_focus(),
+                has_focus("Dark"),
                 "the focused control survives the arrangement change at {width}"
             );
             key(&window, Key::Return);
         }
         assert_eq!(*invoked.borrow(), vec![2, 2]);
+
+        // Changing the scale on Settings itself folds a 1280 px window into one column.
+        window.window().set_size(LogicalSize::new(1280., 820.));
+        window.global::<Actions>().on_set_content_scale({
+            let weak = window.as_weak();
+            move |index| {
+                let window = weak.unwrap();
+                window.global::<AppState>().set_app_content_scale(index);
+                window
+                    .global::<Theme>()
+                    .set_content_scale([1., 1.1, 1.25][index as usize]);
+            }
+        });
+        for label in ["100%", "110%", "125%"] {
+            key(&window, Key::Tab);
+            assert!(has_focus(label), "Tab reaches {label}");
+            key(&window, Key::Return);
+            assert!(has_focus(label), "focus remains on {label}");
+            let choice = ElementHandle::find_by_accessible_label(&window, label)
+                .find(|e| e.accessible_role() == Some(AccessibleRole::Button))
+                .unwrap();
+            assert_eq!(choice.accessible_checked(), Some(true));
+            let pos = choice.absolute_position();
+            assert!(pos.y >= 2. && pos.y + choice.size().height + 2. < 820.);
+        }
     }
 
     #[test]

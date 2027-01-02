@@ -141,8 +141,8 @@ msgstr "কেসের স্ক্রিনের ফাংশন এবং �
 msgid "Battery, firmware and serial numbers."
 msgstr "ব্যাটারি, ফার্মওয়্যার এবং সিরিয়াল নম্বর।"
 
-msgid "All your familiar headphones in one place."
-msgstr "আপনার পরিচিত সব হেডফোন এক জায়গায়।"
+msgid "Saved headphones and speakers."
+msgstr "সংরক্ষিত হেডফোন ও স্পিকার।"
 
 msgid "An app that feels comfortable to use."
 msgstr "ব্যবহারে আরামদায়ক একটি অ্যাপ।"
@@ -257,6 +257,9 @@ msgstr "বন্ধ করুন"
 msgid "Open"
 msgstr "খুলুন"
 
+msgid "Firmware Version"
+msgstr "ফার্মওয়্যার সংস্করণ"
+
 msgid "Forget device"
 msgstr "ডিভাইস ভুলে যান"
 
@@ -268,9 +271,6 @@ msgstr "সংরক্ষিত ডিভাইস · সংযুক্ত ন
 
 msgid "Add device"
 msgstr "ডিভাইস যোগ করুন"
-
-msgid "A model, then its paired device"
-msgstr "প্রথমে মডেল, তারপর জোড়া লাগানো ডিভাইস"
 
 msgid "Your sound starts here."
 msgstr "আপনার সাউন্ড এখান থেকে শুরু।"
@@ -759,8 +759,8 @@ msgstr "ইকুয়ালাইজার বদলালে স্পেশ�
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "গ্রাফের বিন্দু টানুন, ↑ ↓ দিয়ে স্লাইডার সরান বা মান লিখুন।"
 
-msgid "Equalizer profiles"
-msgstr "ইকুয়ালাইজার প্রোফাইল"
+msgid "My profiles"
+msgstr "আমার প্রোফাইলগুলি"
 
 msgid "Save the current sound to come back to it later."
 msgstr "বর্তমান সাউন্ড সংরক্ষণ করুন, যাতে পরে ফিরে আসতে পারেন।"
@@ -1073,12 +1073,6 @@ msgstr "শুধু একটি ইয়ারবাড সংযুক্ত
 
 msgid "App language"
 msgstr "অ্যাপের ভাষা"
-
-msgid "Your color.\nYour mood."
-msgstr "আপনার রং।\nআপনার মেজাজ।"
-
-msgid "A familiar character. A new space."
-msgstr "পরিচিত চরিত্র। নতুন পরিসর।"
 
 msgid "Home screen"
 msgstr "হোম স্ক্রিন"

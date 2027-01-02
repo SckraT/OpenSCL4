@@ -103,7 +103,7 @@ class ClientSurfaceNamesTest(unittest.TestCase):
         for path in (DESKTOP / "translations").glob("*/LC_MESSAGES/*.po"):
             text = path.read_text(encoding="utf-8")
             self.assertIn('msgid "Last applied preset"', text, path)
-            self.assertIn('msgid "Equalizer profiles"', text, path)
+            self.assertIn('msgid "My profiles"', text, path)
         for locale, expected_forms in (("en", {"one", "other"}), ("ru", {"one", "few", "many", "other"})):
             node = android_value(locale, "sound_profile_strings.xml", "sound_profile_legacy_found")
             self.assertEqual({item.get("quantity") for item in node}, expected_forms)

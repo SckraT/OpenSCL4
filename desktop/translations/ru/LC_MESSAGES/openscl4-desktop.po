@@ -141,8 +141,8 @@ msgstr "Функции экрана кейса и его состояние."
 msgid "Battery, firmware and serial numbers."
 msgstr "Заряд, прошивка и серийные номера."
 
-msgid "All your familiar headphones in one place."
-msgstr "Все знакомые наушники в одном месте."
+msgid "Saved headphones and speakers."
+msgstr "Сохранённые наушники и колонки."
 
 msgid "An app that feels comfortable to use."
 msgstr "Приложение, которым удобно пользоваться."
@@ -268,9 +268,6 @@ msgstr "Сохранённое устройство · Не подключено
 
 msgid "Add device"
 msgstr "Добавить устройство"
-
-msgid "A model, then its paired device"
-msgstr "Модель и сопряжённое устройство"
 
 msgid "Your sound starts here."
 msgstr "Ваш звук начинается здесь."
@@ -759,8 +756,8 @@ msgstr "Изменение эквалайзера отключает прост�
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Перетаскивайте точки на графике, двигайте ползунки клавишами ↑ ↓ или вводите значения."
 
-msgid "Equalizer profiles"
-msgstr "Профили эквалайзера"
+msgid "My profiles"
+msgstr "Мои профили"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Сохраните текущий звук, чтобы вернуться к нему позже."
@@ -1076,12 +1073,6 @@ msgstr "Показывать, когда подключён только оди�
 
 msgid "App language"
 msgstr "Язык приложения"
-
-msgid "Your color.\nYour mood."
-msgstr "Ваш цвет.\nВаше настроение."
-
-msgid "A familiar character. A new space."
-msgstr "Знакомый характер. Новое пространство."
 
 msgid "Home screen"
 msgstr "Главный экран"

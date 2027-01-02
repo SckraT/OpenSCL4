@@ -141,8 +141,8 @@ msgstr "Fungsi layar casing dan kondisinya."
 msgid "Battery, firmware and serial numbers."
 msgstr "Baterai, firmware, dan nomor seri."
 
-msgid "All your familiar headphones in one place."
-msgstr "Semua headphone yang kamu kenal di satu tempat."
+msgid "Saved headphones and speakers."
+msgstr "Headphone dan speaker tersimpan."
 
 msgid "An app that feels comfortable to use."
 msgstr "Aplikasi yang nyaman digunakan."
@@ -257,6 +257,9 @@ msgstr "Tutup"
 msgid "Open"
 msgstr "Buka"
 
+msgid "Firmware Version"
+msgstr "Versi firmware"
+
 msgid "Forget device"
 msgstr "Lupakan perangkat"
 
@@ -268,9 +271,6 @@ msgstr "Perangkat tersimpan · Tidak terhubung"
 
 msgid "Add device"
 msgstr "Tambah perangkat"
-
-msgid "A model, then its paired device"
-msgstr "Sebuah model, lalu perangkat yang dipasangkan"
 
 msgid "Your sound starts here."
 msgstr "Suaramu dimulai di sini."
@@ -759,8 +759,8 @@ msgstr "Mengubah equalizer mematikan audio spasial."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Seret titik pada grafik, gerakkan penggeser dengan ↑ ↓, atau ketik nilainya."
 
-msgid "Equalizer profiles"
-msgstr "Profil equalizer"
+msgid "My profiles"
+msgstr "Profil saya"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Simpan suara saat ini untuk kembali nanti."
@@ -1070,12 +1070,6 @@ msgstr "Tampilkan saat hanya satu earbud terhubung"
 
 msgid "App language"
 msgstr "Bahasa aplikasi"
-
-msgid "Your color.\nYour mood."
-msgstr "Warnamu.\nSuasana hatimu."
-
-msgid "A familiar character. A new space."
-msgstr "Karakter yang akrab. Ruang yang baru."
 
 msgid "Home screen"
 msgstr "Layar utama"

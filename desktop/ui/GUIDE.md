@@ -26,8 +26,11 @@ you are changing.
 | a user-visible sentence the window writes itself                    | the page or component, as a `@tr` source                                                                                 |
 
 Reference consumers: **Overview** for configurable content, grids and quick toggles; **Diagnostics** for a step flow,
-progress, status and a review; **Settings** for panels and asides; **My devices** for a grid with empty and
-connection states.
+progress, status and a review; **Settings** for shortcuts above desktop controls and a full-width About strip;
+**My devices** for a model-driven layout.
+Count the records in `AppState.devices`, including a virtual entry when present. Use the empty state for zero, a compact
+row for one and a grid for two or more. Keep Add outside the grid. Check the real component with
+`cargo test --locked -p openscl4-desktop --lib device_cards`.
 
 ## 2. Add or change a shared component
 

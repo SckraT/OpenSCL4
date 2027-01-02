@@ -141,8 +141,8 @@ msgstr "ケース画面の機能とケースの状態。"
 msgid "Battery, firmware and serial numbers."
 msgstr "バッテリー、ファームウェア、シリアル番号。"
 
-msgid "All your familiar headphones in one place."
-msgstr "おなじみのヘッドホンをひとつの場所に。"
+msgid "Saved headphones and speakers."
+msgstr "保存済みのヘッドホンとスピーカー。"
 
 msgid "An app that feels comfortable to use."
 msgstr "使いやすいアプリ。"
@@ -257,6 +257,9 @@ msgstr "閉じる"
 msgid "Open"
 msgstr "開く"
 
+msgid "Firmware Version"
+msgstr "ファームウェアのバージョン"
+
 msgid "Forget device"
 msgstr "デバイスを削除"
 
@@ -268,9 +271,6 @@ msgstr "保存済みのデバイス · 未接続"
 
 msgid "Add device"
 msgstr "デバイスを追加"
-
-msgid "A model, then its paired device"
-msgstr "モデルを選び、ペアリング済みのデバイスを選択"
 
 msgid "Your sound starts here."
 msgstr "あなたのサウンドはここから。"
@@ -759,8 +759,8 @@ msgstr "イコライザーを変更すると空間オーディオがオフにな
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "グラフの点をドラッグするか、↑ ↓ キーでスライダーを動かすか、値を入力します。"
 
-msgid "Equalizer profiles"
-msgstr "イコライザープロファイル"
+msgid "My profiles"
+msgstr "マイプロファイル"
 
 msgid "Save the current sound to come back to it later."
 msgstr "今のサウンドを保存して、あとで戻れるようにします。"
@@ -1070,12 +1070,6 @@ msgstr "イヤホンが1つだけ接続されているときに表示"
 
 msgid "App language"
 msgstr "アプリの言語"
-
-msgid "Your color.\nYour mood."
-msgstr "あなたの色。\nあなたの気分。"
-
-msgid "A familiar character. A new space."
-msgstr "おなじみの個性。新しい空間。"
 
 msgid "Home screen"
 msgstr "ホーム画面"

@@ -7,6 +7,8 @@ mod art;
 pub mod bindings;
 mod config;
 mod curve;
+#[cfg(test)]
+mod diagnostics_layout;
 pub mod entry;
 mod equalizer;
 #[cfg(any(target_os = "linux", test))]

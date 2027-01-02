@@ -141,8 +141,8 @@ msgstr "Las funciones de la pantalla del estuche y su estado."
 msgid "Battery, firmware and serial numbers."
 msgstr "Batería, firmware y números de serie."
 
-msgid "All your familiar headphones in one place."
-msgstr "Todos tus auriculares de siempre en un solo lugar."
+msgid "Saved headphones and speakers."
+msgstr "Auriculares y altavoces guardados."
 
 msgid "An app that feels comfortable to use."
 msgstr "Una aplicación cómoda de usar."
@@ -257,6 +257,9 @@ msgstr "Cerrar"
 msgid "Open"
 msgstr "Abrir"
 
+msgid "Firmware Version"
+msgstr "Versión del firmware"
+
 msgid "Forget device"
 msgstr "Olvidar dispositivo"
 
@@ -268,9 +271,6 @@ msgstr "Dispositivo guardado · No conectado"
 
 msgid "Add device"
 msgstr "Añadir dispositivo"
-
-msgid "A model, then its paired device"
-msgstr "Un modelo y luego su dispositivo emparejado"
 
 msgid "Your sound starts here."
 msgstr "Tu sonido empieza aquí."
@@ -759,8 +759,8 @@ msgstr "Cambiar el ecualizador desactiva el audio espacial."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Arrastra los puntos del gráfico, mueve los controles con ↑ ↓ o escribe los valores."
 
-msgid "Equalizer profiles"
-msgstr "Perfiles del ecualizador"
+msgid "My profiles"
+msgstr "Mis perfiles"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Guarda el sonido actual para volver a él más tarde."
@@ -1073,12 +1073,6 @@ msgstr "Mostrar cuando solo hay un auricular conectado"
 
 msgid "App language"
 msgstr "Idioma de la aplicación"
-
-msgid "Your color.\nYour mood."
-msgstr "Tu color.\nTu estado de ánimo."
-
-msgid "A familiar character. A new space."
-msgstr "Un carácter familiar. Un espacio nuevo."
 
 msgid "Home screen"
 msgstr "Pantalla de inicio"

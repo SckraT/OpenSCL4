@@ -141,8 +141,8 @@ msgstr "Funkcje ekranu etui i jego stan."
 msgid "Battery, firmware and serial numbers."
 msgstr "Bateria, oprogramowanie i numery seryjne."
 
-msgid "All your familiar headphones in one place."
-msgstr "Wszystkie twoje słuchawki w jednym miejscu."
+msgid "Saved headphones and speakers."
+msgstr "Zapisane słuchawki i głośniki."
 
 msgid "An app that feels comfortable to use."
 msgstr "Aplikacja wygodna w użyciu."
@@ -257,6 +257,9 @@ msgstr "Zamknij"
 msgid "Open"
 msgstr "Otwórz"
 
+msgid "Firmware Version"
+msgstr "Wersja oprogramowania układowego"
+
 msgid "Forget device"
 msgstr "Zapomnij urządzenie"
 
@@ -268,9 +271,6 @@ msgstr "Zapisane urządzenie · Nie połączono"
 
 msgid "Add device"
 msgstr "Dodaj urządzenie"
-
-msgid "A model, then its paired device"
-msgstr "Model, a potem sparowane urządzenie"
 
 msgid "Your sound starts here."
 msgstr "Tu zaczyna się twój dźwięk."
@@ -759,8 +759,8 @@ msgstr "Zmiana korektora wyłącza dźwięk przestrzenny."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Przeciągaj punkty na wykresie, przesuwaj suwaki klawiszami ↑ ↓ lub wpisuj wartości."
 
-msgid "Equalizer profiles"
-msgstr "Profile korektora"
+msgid "My profiles"
+msgstr "Moje profile"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Zapisz bieżący dźwięk, aby do niego wrócić."
@@ -1076,12 +1076,6 @@ msgstr "Pokazuj, gdy połączona jest tylko jedna słuchawka"
 
 msgid "App language"
 msgstr "Język aplikacji"
-
-msgid "Your color.\nYour mood."
-msgstr "Twój kolor.\nTwój nastrój."
-
-msgid "A familiar character. A new space."
-msgstr "Znajomy charakter. Nowa przestrzeń."
 
 msgid "Home screen"
 msgstr "Ekran główny"

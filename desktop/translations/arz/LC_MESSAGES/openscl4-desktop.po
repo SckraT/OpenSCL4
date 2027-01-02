@@ -141,8 +141,8 @@ msgstr "وظايف شاشة العلبة وحالتها."
 msgid "Battery, firmware and serial numbers."
 msgstr "البطارية والسوفت وير والأرقام التسلسلية."
 
-msgid "All your familiar headphones in one place."
-msgstr "كل سماعاتك اللي تعرفها في مكان واحد."
+msgid "Saved headphones and speakers."
+msgstr "السماعات ومكبرات الصوت المحفوظة."
 
 msgid "An app that feels comfortable to use."
 msgstr "تطبيق مريح في الاستخدام."
@@ -257,6 +257,9 @@ msgstr "اقفل"
 msgid "Open"
 msgstr "افتح"
 
+msgid "Firmware Version"
+msgstr "إصدار البرنامج الثابت"
+
 msgid "Forget device"
 msgstr "انسى الجهاز"
 
@@ -268,9 +271,6 @@ msgstr "جهاز محفوظ · مش متصل"
 
 msgid "Add device"
 msgstr "ضيف جهاز"
-
-msgid "A model, then its paired device"
-msgstr "موديل، وبعدين الجهاز المقترن بيه"
 
 msgid "Your sound starts here."
 msgstr "صوتك بيبدأ من هنا."
@@ -759,8 +759,8 @@ msgstr "تغيير معادل الصوت بيقفل الصوت المجسم."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "اسحب النقط على الرسم، حرّك المؤشرات بـ ↑ ↓ أو اكتب القيم."
 
-msgid "Equalizer profiles"
-msgstr "بروفايلات الإيكولايزر"
+msgid "My profiles"
+msgstr "بروفايلاتي"
 
 msgid "Save the current sound to come back to it later."
 msgstr "احفظ الصوت الحالي علشان ترجعله بعدين."
@@ -1085,12 +1085,6 @@ msgstr "اعرضها لما سماعة واحدة بس تكون متصلة"
 
 msgid "App language"
 msgstr "لغة التطبيق"
-
-msgid "Your color.\nYour mood."
-msgstr "لونك.\nمزاجك."
-
-msgid "A familiar character. A new space."
-msgstr "شخصية مألوفة. مساحة جديدة."
 
 msgid "Home screen"
 msgstr "الشاشة الرئيسية"

@@ -141,8 +141,8 @@ msgstr "케이스 화면 기능과 케이스 상태."
 msgid "Battery, firmware and serial numbers."
 msgstr "배터리, 펌웨어, 일련번호."
 
-msgid "All your familiar headphones in one place."
-msgstr "익숙한 모든 헤드폰을 한곳에서."
+msgid "Saved headphones and speakers."
+msgstr "저장된 헤드폰 및 스피커입니다."
 
 msgid "An app that feels comfortable to use."
 msgstr "사용하기 편한 앱."
@@ -257,6 +257,9 @@ msgstr "닫기"
 msgid "Open"
 msgstr "열기"
 
+msgid "Firmware Version"
+msgstr "펌웨어 버전"
+
 msgid "Forget device"
 msgstr "기기 삭제"
 
@@ -268,9 +271,6 @@ msgstr "저장된 기기 · 연결되지 않음"
 
 msgid "Add device"
 msgstr "기기 추가"
-
-msgid "A model, then its paired device"
-msgstr "모델을 고른 다음 페어링된 기기 선택"
 
 msgid "Your sound starts here."
 msgstr "나만의 사운드가 여기서 시작됩니다."
@@ -759,8 +759,8 @@ msgstr "이퀄라이저를 바꾸면 공간 음향이 꺼집니다."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "그래프의 점을 드래그하거나, ↑ ↓ 키로 슬라이더를 움직이거나, 값을 입력하세요."
 
-msgid "Equalizer profiles"
-msgstr "이퀄라이저 프로필"
+msgid "My profiles"
+msgstr "내 프로필"
 
 msgid "Save the current sound to come back to it later."
 msgstr "현재 사운드를 저장해 나중에 다시 사용하세요."
@@ -1070,12 +1070,6 @@ msgstr "이어폰이 하나만 연결되었을 때 표시"
 
 msgid "App language"
 msgstr "앱 언어"
-
-msgid "Your color.\nYour mood."
-msgstr "나의 색.\n나의 기분."
-
-msgid "A familiar character. A new space."
-msgstr "익숙한 개성. 새로운 공간."
 
 msgid "Home screen"
 msgstr "홈 화면"

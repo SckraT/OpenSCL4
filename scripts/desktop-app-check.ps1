@@ -140,8 +140,8 @@ param(
 #      application content scale (100/110/125 %): each run opens the virtual demo entry and the three saved records
 #      the test opener seeds, measures every card landmark and the Open/Connect action inside it with UI Automation
 #      at 1280 x 820 and at the minimum 800 x 700, checks each card keeps the scaled cell height and its action stays
-#      inside the card's own rectangle, scrolls the Add card into the tree at the minimum width and checks the last
-#      card row does not meet it, and the 125 % run clicks the saved Liberty 4 Pro card's Connect action to prove the
+#      inside the card's own rectangle, checks the single Add action in the heading, scrolls to the last record at
+#      the minimum width, and the 125 % run clicks the saved Liberty 4 Pro card's Connect action to prove the
 #      scaled action still works and the demo state is drawn; the dark theme repeats the 125 % cards at both window
 #      sizes, and the screenshots name the scale, size and theme in the committed set; the empty state is the devices
 #      page with no cards, which this scenario never reaches because its virtual entry is always offered, so the
@@ -1750,7 +1750,7 @@ function Invoke-WindowLayoutScenario {
     $confirmName = if ($Language -eq 'ru') { 'Название' } else { 'Name' }
     $confirmCreatePreset = if ($Language -eq 'ru') { 'Создать пресет' } else { 'Create preset' }
     $confirmCreate = if ($Language -eq 'ru') { 'Создать' } else { 'Create' }
-    $confirmProfilesHeading = if ($Language -eq 'ru') { 'Профили эквалайзера' } else { 'Equalizer profiles' }
+    $confirmProfilesHeading = if ($Language -eq 'ru') { 'Мои профили' } else { 'My profiles' }
     $confirmSaveProfileDescription = if ($Language -eq 'ru') { 'Сохраните текущие значения эквалайзера устройства для повторного использования.' } else { 'Save the current device equalizer values as a reusable profile.' }
     $confirmProfileName = '312 profile'
     $confirmPresetName = '312 preset'
@@ -1772,11 +1772,11 @@ function Invoke-WindowLayoutScenario {
     $confirmAppearance = if ($Language -eq 'ru') { 'Внешний вид' } else { 'Appearance' }
     $confirmEqPagePattern = if ($Language -eq 'ru') { "Text name='Подберите профиль или настройте каждую частоту.'" } else { "Text name='Pick a profile or tune every frequency.'" }
     $confirmPresetPagePattern = if ($Language -eq 'ru') { "Text name='Один пресет. Ваши настройки.'" } else { "Text name='One preset. Your settings.'" }
-    $confirmDevicesPagePattern = if ($Language -eq 'ru') { "Text name='Все знакомые наушники в одном месте.'" } else { "Text name='All your familiar headphones in one place.'" }
+    $confirmDevicesPagePattern = if ($Language -eq 'ru') { "Text name='Сохранённые наушники и колонки.'" } else { "Text name='Saved headphones and speakers.'" }
     $confirmProfilesEmpty = if ($Language -eq 'ru') { 'Сохраните текущий звук, чтобы вернуться к нему позже.' } else { 'Save the current sound to come back to it later.' }
     $confirmPresetEmpty = if ($Language -eq 'ru') { 'Ваш звук — в одном пресете' } else { 'Your sound, in one preset' }
-    $confirmEqBottomPattern = if ($Language -eq 'ru') { "Button name='Открыть файл'" } else { "Button name='Open file'" }
-    $confirmDevicesBottomPattern = if ($Language -eq 'ru') { "Text name='Ваш звук начинается здесь.'|Text name='Модель и сопряжённое устройство'" } else { "Text name='Your sound starts here.'|Text name='A model, then its paired device'" }
+    $confirmEqBottomPattern = if ($Language -eq 'ru') { "Button name='Сбросить'" } else { "Button name='Reset'" }
+    $confirmDevicesBottomPattern = [regex]::Escape("Text name='P20i / P25i / R50i · test'")
     $confirmRuns = if ($Language -eq 'ru') {
         @(
             @{ Size = '1280x820'; Width = 1280; Height = 820; Scale = '100'; Theme = 'light' },
@@ -1842,6 +1842,12 @@ closeToTray = false
             Check "the profile name can be written $confirmCase" (Set-Edit-Named-Text (Name-Pattern $confirmName) $confirmProfileName)
             Check "the Save profile dialog accepts the name $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmSave))$")
             $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($confirmSaveProfileDescription) } 15
+            $confirmCompactProfiles = $confirmRun.Width -eq 800
+            $confirmProfileOpener = "Button name='" + [regex]::Escape($confirmProfilesHeading) + "'"
+            if ($confirmCompactProfiles) {
+                $null = Wait-ScrolledTree $confirmProfileOpener
+                Check "My profiles opens from the compact editor $confirmCase" (Invoke-Named (Name-Pattern $confirmProfilesHeading))
+            }
             $confirmProfileMenu = Wait-ScrolledTree ([regex]::Escape($confirmMoreProfile)) 30 20
             Check "the saved profile offers its menu $confirmCase" ($confirmProfileMenu -match [regex]::Escape($confirmMoreProfile))
             Check "the profile menu opens the Delete profile confirmation $confirmCase" (Open-ConfirmDeleteDialog -MoreLabel $confirmMoreProfile -DeleteLabel $confirmDelete -Title $confirmProfileDeleteTitle -Description $confirmProfileDeleteDescription)
@@ -1880,15 +1886,27 @@ closeToTray = false
             $confirmProfileLeftTree = ''
             $confirmProfileScan = [pscustomobject]@{ Complete = $false; Tree = ''; Steps = 0; Error = 'the confirmation did not close' }
             if ($confirmProfileDeleted.Confirmed) {
+                if ($confirmCompactProfiles) {
+                    $null = Wait-Tree $confirmProfileEmptyPattern
+                    Press-Key 0x1B
+                    $null = Wait-Tree $confirmProfileOpener
+                }
                 $null = Invoke-Named "^$([regex]::Escape($confirmMyDevices))$"
                 $confirmProfileLeftTree = Wait-ScrolledTree $confirmDevicesPagePattern 12 15
                 $null = Invoke-Named "^$([regex]::Escape($confirmEqName))$"
                 $confirmProfileScan = Read-FullPageTree -TopPattern $confirmEqPagePattern -BottomPattern $confirmEqBottomPattern
+                if ($confirmCompactProfiles -and $confirmProfileScan.Complete) {
+                    $null = Wait-ScrolledTree $confirmProfileOpener
+                    Check "My profiles reopens after deletion $confirmCase" (Invoke-Named (Name-Pattern $confirmProfilesHeading))
+                    $confirmProfileScan.Tree += "`n" + (Wait-Tree $confirmProfileEmptyPattern)
+                    Press-Key 0x1B
+                    $null = Wait-Tree $confirmProfileOpener
+                }
             }
             Check "the Equalizer page reopens after Delete profile $confirmCase" ($confirmProfileDeleted.Confirmed -and ($confirmProfileLeftTree -match $confirmDevicesPagePattern) -and $confirmProfileScan.Complete -and ($confirmProfileScan.Tree -match $confirmEqPagePattern))
             $confirmProfilePost = Test-DeletionPostcondition -Tree $confirmProfileScan.Tree -DialogPattern $confirmProfileTitlePattern -RequiredPatterns @($confirmEqPagePattern, $confirmProfilePanelPattern, $confirmProfileEmptyPattern) -AbsentPatterns @($confirmProfileMorePattern, $confirmProfileRowPattern)
             Check "Enter on the focused Delete profile action removes the profile $confirmCase" ($confirmProfileScan.Complete -and $confirmProfilePost.Passed)
-            Check "the Delete profile confirmation leaves the empty Equalizer profiles state reachable $confirmCase" ($confirmProfileScan.Complete -and ($confirmProfileScan.Tree -match $confirmProfilePanelPattern) -and ($confirmProfileScan.Tree -match $confirmProfileEmptyPattern))
+            Check "My profiles shows the empty state after deletion $confirmCase" ($confirmProfileScan.Complete -and ($confirmProfileScan.Tree -match $confirmProfilePanelPattern) -and ($confirmProfileScan.Tree -match $confirmProfileEmptyPattern))
 
             # Delete preset: create one through Quick presets, finish its editor, then use its card menu's Delete.
             Check "the release sidebar opens Quick presets for the confirm run $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmPresetsName))$")
@@ -2574,7 +2592,7 @@ try {
     $bandsTitle = if ($Language -eq 'ru') { 'Полосы эквалайзера: 8' } else { 'Equalizer bands: 8' }
     $rangeTitle = if ($Language -eq 'ru') { 'Значения в децибелах' } else { 'Values in decibels' }
     $ownSettings = if ($Language -eq 'ru') { 'Свои настройки' } else { 'Your own settings' }
-    $myProfiles = if ($Language -eq 'ru') { 'Профили эквалайзера' } else { 'Equalizer profiles' }
+    $myProfiles = if ($Language -eq 'ru') { 'Мои профили' } else { 'My profiles' }
     $saveProfile = if ($Language -eq 'ru') { 'Сохранить профиль' } else { 'Save profile' }
     $resetName = if ($Language -eq 'ru') { 'Сбросить' } else { 'Reset' }
     Check 'the sidebar offers the confirmed Equalizer page' ($null -ne (Find-Element "^$eqName$"))
@@ -3055,15 +3073,8 @@ try {
     $null = Focus-Named (Name-Pattern $trayTitle)
     Press-Key 0x20
     Check 'the icon choice is saved off again' (Wait-Config 'tray = false')
-    # the home-screen editor is wired: it is reachable from the page by name and opens its dialog. At 125 % the page
-    # is one column and the aside with the editor action follows the panels below the visible part of the page, so
-    # the page has to be scrolled to the aside before it can be focused or invoked.
-    $settingsAsideTree = Read-Tree
-    for ($settingsScroll = 0; $settingsScroll -lt 8; $settingsScroll++) {
-        if ($settingsAsideTree -match [regex]::Escape("Button name='$editHome'")) { break }
-        Scroll-Window 2
-        $settingsAsideTree = Read-Tree
-    }
+    # The editor now precedes the tray controls. Start from the top after testing the tray.
+    $settingsAsideTree = Scroll-Tree ([regex]::Escape("Button name='$editHome'")) 16
     Check 'the Settings page offers the wired home-screen editor' ($settingsAsideTree -match [regex]::Escape("Button name='$editHome'"))
     Check 'the home-screen editor can be focused with the keyboard' (Focus-Named "^$editHome$")
     $null = Dump-Tree 'Settings page before the home-screen editor'
@@ -3239,11 +3250,11 @@ try {
     $forgetFullDescription = if ($Language -eq 'ru') { 'Устройство пропадёт из списка вместе с его профилями и пресетами в приложении. Сопряжение в Windows сохранится.' } else { 'The device leaves this list together with its profiles and presets in the app. Its pairing with Windows stays.' }
     $forgetTitlePattern = "Text name='" + [regex]::Escape($forgetDialogTitle) + "'"
     $forgetDescriptionPattern = [regex]::Escape($forgetFullDescription)
-    $devicesPagePattern = if ($Language -eq 'ru') { "Text name='Все знакомые наушники в одном месте.'" } else { "Text name='All your familiar headphones in one place.'" }
+    $devicesPagePattern = if ($Language -eq 'ru') { "Text name='Сохранённые наушники и колонки.'" } else { "Text name='Saved headphones and speakers.'" }
     $spaceOneProTextPattern = "Text name='" + [regex]::Escape($spaceOnePro) + "'"
     $connectedTextPattern = "Text name='" + [regex]::Escape($connectedLabel) + "'"
     $disconnectedTextPattern = "Text name='" + [regex]::Escape($disconnectedLabel) + "'"
-    $devicesBottomPattern = if ($Language -eq 'ru') { "Text name='Модель и сопряжённое устройство'" } else { "Text name='A model, then its paired device'" }
+    $devicesBottomPattern = [regex]::Escape("Text name='P20i / P25i / R50i · test'")
     Check 'the added record can be forgotten from its card' (Invoke-Named-At "^$forgetName$" 3)
     $forgetDialogWait = Wait-Tree-Confirmed -Condition {
         param($tree)
@@ -3777,10 +3788,10 @@ $gridSeededToggles
     # asides start in the left column, and the created preset card fills the one-column page. Each run screenshots the
     # Settings page; the 125 % runs also screenshot the other three pages and the settings aside below the main column.
     $scaleAppearance = if ($Language -eq 'ru') { 'Внешний вид' } else { 'Appearance' }
-    $scaleAside = if ($Language -eq 'ru') { 'Ваш цвет' } else { 'Your color' }
+    $scaleAside = if ($Language -eq 'ru') { '^Главный экран$' } else { '^Home screen$' }
     $scaleThemeDark = if ($Language -eq 'ru') { 'Тёмная' } else { 'Dark' }
     $scaleDeviceBlack = if ($Language -eq 'ru') { 'Чёрный' } else { 'Black' }
-    $scaleProfilesTitle = if ($Language -eq 'ru') { 'Профили эквалайзера' } else { 'Equalizer profiles' }
+    $scaleProfilesTitle = if ($Language -eq 'ru') { 'Мои профили' } else { 'My profiles' }
     $scaleSectionName = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
     $scaleSectionAside = if ($Language -eq 'ru') { 'Маленькие детали' } else { 'Small details' }
     $scalePresetName = '341 preset'
@@ -3842,11 +3853,10 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
                 Bottom = $rect.Bottom / $scaleDpi
             }
         }
-        # Scrolls the page down to an element the one-column arrangement put below the main column. The page clamps
-        # the scroll at its end, so an overshoot stops at the bottom instead of hiding the element again.
+        # A shortcut between cards may already be visible. Only jump ahead for a section near the bottom.
         $scaleFindScrolledRect = {
-            param($namePattern)
-            Scroll-Window 8
+            param($namePattern, [int]$firstNotches = 8)
+            Scroll-Window $firstNotches
             for ($scaleAttempt = 0; $scaleAttempt -lt 8; $scaleAttempt++) {
                 $scaleElement = Find-Element $namePattern
                 if ($null -ne $scaleElement -and -not $scaleElement.Current.IsOffscreen) { return (& $scaleRectOf $scaleElement) }
@@ -3885,8 +3895,8 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
         $scaleOverflow = @($scaleChoices | Where-Object { $_.Rect.Right -gt $scaleWindowRight - 4 })
         Check "no appearance choice leaves the window at $scalePercent % in the $scaleTheme theme (right edge of $([Math]::Round($scaleWindowRight)): $(($scaleOverflow | ForEach-Object { "$($_.Name) $([Math]::Round($_.Rect.Right))" }) -join ', '))" ($scaleOverflow.Count -eq 0)
         if ($scaleTwoColumns) {
-            $scaleAsideElement = Find-Element ([regex]::Escape($scaleAside))
-            Check "the aside showcase is drawn at $scalePercent % in the $scaleTheme theme" ($null -ne $scaleAsideElement)
+            $scaleAsideElement = Find-Element $scaleAside
+            Check "the Home screen shortcut is drawn at $scalePercent % in the $scaleTheme theme" ($null -ne $scaleAsideElement)
             if ($null -ne $scaleAsideElement -and $scaleChoices.Count -eq 3) {
                 $scaleAsideRect = & $scaleRectOf $scaleAsideElement
                 Check "the aside is the right column at $scalePercent % in the $scaleTheme theme (left $([Math]::Round($scaleAsideRect.Left)) of window $([Math]::Round($scaleWindowRight)))" ($scaleAsideRect.Left -gt $scaleWindowLeft + $scaleWindowWidth * 0.5)
@@ -3894,26 +3904,29 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
                 Check "the appearance choices end before the aside at $scalePercent % in the $scaleTheme theme (past it: $(($scalePastAside | ForEach-Object { $_.Name }) -join ', '))" ($scalePastAside.Count -eq 0)
             }
         } else {
-            # One column: no aside is drawn beside the main column at the top of the page. The page scrolled down
-            # publishes the aside below the main column, and its left edge tells the column it starts in.
-            $scaleAsideAtTop = Find-Element ([regex]::Escape($scaleAside))
-            Check "no aside is drawn beside the page at 125 % in the $scaleTheme theme" (($null -eq $scaleAsideAtTop) -or $scaleAsideAtTop.Current.IsOffscreen)
-            $scaleAsideRect = & $scaleFindScrolledRect ([regex]::Escape($scaleAside))
+            # A short Appearance card can leave the Home screen row visible even before scrolling.
+            $scaleAsideAtTop = Find-Element $scaleAside
+            Check "no shortcuts beside Appearance at 125 % in the $scaleTheme theme" (($null -eq $scaleAsideAtTop) -or $scaleAsideAtTop.Current.IsOffscreen -or ((& $scaleRectOf $scaleAsideAtTop).Left -lt $scaleWindowLeft + $scaleWindowWidth * 0.5))
+            $scaleAsideRect = & $scaleFindScrolledRect $scaleAside 0
             Check "the aside follows the main column at 125 % in the $scaleTheme theme (left $([Math]::Round($scaleAsideRect.Left)), window centre $([Math]::Round($scaleWindowLeft + $scaleWindowWidth * 0.5)))" (($null -ne $scaleAsideRect) -and ($scaleAsideRect.Left -lt $scaleWindowLeft + $scaleWindowWidth * 0.5))
             Save-Screenshot "settings-125-$scaleTheme-aside" $scaleHandle
         }
 
         if ($scalePages) {
-            # The Equalizer keeps the aside panel with the saved profiles; in one column it follows the main column.
+            # At 125 % the compact Equalizer exposes both tools above the chart (#674).
             Check "the sidebar opens the Equalizer page at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($eqName))$")
             Start-Sleep -Milliseconds 700
             Scroll-Top
             $scaleEqTree = Wait-Tree 'Equalizer bands|Полосы эквалайзера' 20
             Check "the Equalizer page is drawn at 125 % in the $scaleTheme theme" ($scaleEqTree -match 'Equalizer bands|Полосы эквалайзера')
             Save-Screenshot "equalizer-125-$scaleTheme" $scaleHandle
-            $scaleEqAsideRect = & $scaleFindScrolledRect ([regex]::Escape($scaleProfilesTitle))
-            Check "the saved-profile aside follows the equalizer at 125 % in the $scaleTheme theme (left $([Math]::Round($scaleEqAsideRect.Left)), window centre $([Math]::Round($scaleWindowLeft + $scaleWindowWidth * 0.5)))" (($null -ne $scaleEqAsideRect) -and ($scaleEqAsideRect.Left -lt $scaleWindowLeft + $scaleWindowWidth * 0.5))
-            Save-Screenshot "equalizer-125-$scaleTheme-aside" $scaleHandle
+            $scaleBands = Find-Element 'Equalizer bands|Полосы эквалайзера'
+            foreach ($toolName in @($scaleProfilesTitle, $scaleWords.importExport)) {
+                $tool = Find-Control $toolName ([System.Windows.Automation.ControlType]::Button)
+                Check "$toolName is above the chart at 125 % in the $scaleTheme theme" (
+                    ($null -ne $scaleBands) -and ($null -ne $tool) -and -not $tool.Current.IsOffscreen -and
+                    ($tool.Current.BoundingRectangle.Bottom -le $scaleBands.Current.BoundingRectangle.Top))
+            }
 
             # A preset card fills the one-column page; the card's name takes the card's own width. The sidebar
             # carries Quick presets in SOUND since #358; the Overview's own "All presets" shortcut stays an
@@ -4190,12 +4203,12 @@ closeToTray = false
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
 
     # --- the My devices cards at the application content scales (#342) ---
-    # The card keeps its fixed image and padding while its captions and action are theme dimensions, so a fixed cell
+    # The card's captions and action are theme dimensions. Before #342 a fixed cell
     # height drew the action outside the card's own background at 110 % and 125 %. Every run seeds the application's
     # content scale and theme (not the system DPI): the debug test opener seeds one virtual demo entry and three saved
     # records, and the run measures every card landmark and the Open/Connect action it contains through UI Automation
-    # at 1280 x 820 and at the minimum 800 x 700, scrolls the Add card into the tree at the minimum width and checks
-    # the card row does not meet it, and the 125 % run clicks the saved Liberty 4 Pro card's Connect action to prove
+    # at 1280 x 820 and 800 x 700, checks Add in the heading, scrolls to the last record at the minimum
+    # width, and the 125 % run clicks the saved Liberty 4 Pro card's Connect action to prove
     # the scaled action still works. The element tree, like the real UI Automation tree, excludes clipped content, so
     # a card the viewport cuts keeps its measured rectangle while its action is measured where the viewport has it.
     $deviceCardNames = @('Liberty 4 Pro', 'Liberty 4 Pro · test', 'Space One Pro · test', 'P20i / P25i / R50i · test')
@@ -4233,17 +4246,6 @@ closeToTray = false
         foreach ($button in $buttons) {
             if ($button.Current.Name -eq $openName) { return [pscustomobject]@{ Element = $button; Name = $openName; State = 'connected' } }
             if ($button.Current.Name -eq $connectName) { return [pscustomobject]@{ Element = $button; Name = $connectName; State = 'saved' } }
-        }
-        return $null
-    }
-    # The Add card's cell: the page heading offers an Add device action too, and the cell is the taller of the two.
-    function Find-Devices-Add-Cell([System.Windows.Automation.AutomationElement]$Root, [double]$Dpi, [double]$Factor) {
-        $all = $Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-        foreach ($element in $all) {
-            if ($element.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button) { continue }
-            if ($element.Current.Name -ne $addName) { continue }
-            $rect = $element.Current.BoundingRectangle
-            if ($rect.Height / $Dpi -gt 100 * $Factor) { return $element }
         }
         return $null
     }
@@ -4354,38 +4356,30 @@ closeToTray = false
                 Check "the My devices page $where shows its first card row" (@($measured).Count -ge 2)
                 Check "the My devices page $where keeps a card action inside the viewport" ($actionsSeen -ge 1)
             }
+            # The only Add action is above the cards. The last grid row contains just real records.
+            $addButtons = @(Find-Pattern-Elements "^$([regex]::Escape($addName))$" ([System.Windows.Automation.InvokePattern]::Pattern))
+            $firstRowTop = ($measured | ForEach-Object { $_.Card.Top } | Measure-Object -Minimum).Minimum
+            Check "the only Add action $where is in the page heading" (
+                $addButtons.Count -eq 1 -and $null -ne $firstRowTop -and
+                ($addButtons[0].Current.BoundingRectangle.Bottom / $deviceDpi) -le $firstRowTop + 2)
             if ($sizeName -eq '800') {
-                # At the minimum width the five grid cells take three rows: scroll until the Add card is in the
-                # accessibility tree, which excludes the content the viewport cuts, and check that the last card row
-                # does not meet it.
+                Scroll-Window 16
+                $window = Get-AppAutomationElement $devicesHandle $windowProcessId
+                $lastRow = @(Measure-Devices-Cards $window $deviceDpi)
+                $last = @($lastRow | Where-Object { $_.Name -eq $deviceCardNames[-1] })
+                Check "the last saved device and its action $where are reachable at the bottom" (
+                    $last.Count -eq 1 -and $null -ne $last[0].Action -and
+                    $last[0].Action.Bottom -le $last[0].Card.Bottom + 2 -and
+                    $last[0].Action.Top -ge $last[0].Card.Top - 2)
+                $bottomAdds = @(Find-Pattern-Elements "^$([regex]::Escape($addName))$" ([System.Windows.Automation.InvokePattern]::Pattern))
+                # UIA may retain the scrolled heading. A duplicate anywhere, or an Add action
+                # at the height of the last row or below it, is still a failure.
+                Check "the last row $where has no extra Add action" (
+                    $bottomAdds.Count -eq 0 -or
+                    ($bottomAdds.Count -eq 1 -and $last.Count -eq 1 -and
+                        ($bottomAdds[0].Current.BoundingRectangle.Bottom / $deviceDpi) -le $last[0].Card.Top + 2))
+                Save-Screenshot "$shotName-bottom" $devicesHandle
                 Scroll-Top
-                $addCell = $null
-                for ($notch = 0; $notch -lt 16 -and $null -eq $addCell; $notch++) {
-                    Scroll-Window 1
-                    Start-Sleep -Milliseconds 300
-                    $windowProcessId = $devicesProcess.Id
-                    $window = Get-AppAutomationElement $devicesHandle $windowProcessId
-                    $addCell = Find-Devices-Add-Cell $window $deviceDpi $deviceFactor
-                }
-                Check "the Add card $where is offered below the card rows" ($null -ne $addCell)
-                if ($null -ne $addCell) {
-                    $addRect = $addCell.Current.BoundingRectangle
-                    $addTop = $addRect.Top / $deviceDpi
-                    $addHeight = $addRect.Height / $deviceDpi
-                    Check ("the Add card {0} keeps the scaled cell height (height {1:0.0} px, expected at least {2:0.0} px)" -f $where, $addHeight, $minimumHeight) ($addHeight -ge $minimumHeight - 2)
-                    $scrolledCards = @(Find-Devices-Cards $window)
-                    Check "the card row above the Add card $where stays in the tree" ($scrolledCards.Count -ge 1)
-                    $rowBottom = 0.0
-                    foreach ($scrolledCard in $scrolledCards) {
-                        $scrolledAction = Find-Devices-Card-Action $scrolledCard
-                        $scrolledRect = $scrolledCard.Current.BoundingRectangle
-                        $cardBottom = $scrolledRect.Bottom / $deviceDpi
-                        if ($cardBottom -gt $rowBottom) { $rowBottom = $cardBottom }
-                        $state = if ($null -ne $scrolledAction) { $scrolledAction.State } else { 'card' }
-                        Check ("the {0} card {1} does not reach the Add card below it (card bottom {2:0.0} px, Add card top {3:0.0} px)" -f $state, $where, $cardBottom, $addTop) ($addTop -ge $cardBottom - 2)
-                    }
-                    Check ("the Add card {0} starts one grid gap below the last card row (gap {1:0.0} px, expected 18 px)" -f $where, ($addTop - $rowBottom)) ([Math]::Abs($addTop - $rowBottom - 18) -le 2)
-                }
             }
             if ($run.Click -and $sizeName -eq '1280') {
                 # The scaled action must still be a working button: invoking the saved Liberty 4 Pro card's Connect
@@ -4708,11 +4702,10 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         $null = Wait-Tree "Slider name='Sound mode|Режим звука'"
         Check 'the library phase shows the confirmed sound-mode scale' ($null -ne (Find-Slider 'Sound mode|Режим звука'))
 
-        # The Equalizer page's transfer panel sits below the window viewport, so the scenario scrolls it into the
-        # accessibility tree before using it. A control outside the viewport is not in the tree at all.
+        # The wide transfer panel follows the profiles in the right column.
         Check 'the library phase opens the Equalizer page' (Invoke-Named "^$eqName$")
         $null = Wait-Tree 'Equalizer bands|Полосы эквалайзера'
-        # The transfer panel is taller than the viewport: scroll its action into the tree, not only its heading.
+        # Read the controls where they are actually visible in the viewport.
         $transferTree = Scroll-Until-Tree ([regex]::Escape("Button name='$($words.openFile)'"))
         Save-Screenshot 'equalizer-transfer'
         Check 'the Equalizer page offers the wired import and export panels' (
@@ -4894,14 +4887,14 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         $presetDeleteTitle = if ($Language -eq 'ru') { 'Удалить пресет?' } else { 'Delete preset?' }
         $presetDeleteDescription = if ($Language -eq 'ru') { "Удалить «$presetName»? Текущие настройки устройства сохранятся." } else { "Delete `u{201C}$presetName`u{201D}? Your current device settings will be kept." }
         $morePreset = if ($Language -eq 'ru') { "Действия с пресетом «$presetName»" } else { "More actions for $presetName" }
-        $profilePanelHeading = if ($Language -eq 'ru') { 'Профили эквалайзера' } else { 'Equalizer profiles' }
+        $profilePanelHeading = if ($Language -eq 'ru') { 'Мои профили' } else { 'My profiles' }
         $presetEmptyText = if ($Language -eq 'ru') { 'Ваш звук — в одном пресете' } else { 'Your sound, in one preset' }
         $deleteEqPagePattern = if ($Language -eq 'ru') { "Text name='Подберите профиль или настройте каждую частоту.'" } else { "Text name='Pick a profile or tune every frequency.'" }
         $deletePresetPagePattern = if ($Language -eq 'ru') { "Text name='Один пресет. Ваши настройки.'" } else { "Text name='One preset. Your settings.'" }
-        $deleteDevicesPagePattern = if ($Language -eq 'ru') { "Text name='Все знакомые наушники в одном месте.'" } else { "Text name='All your familiar headphones in one place.'" }
+        $deleteDevicesPagePattern = if ($Language -eq 'ru') { "Text name='Сохранённые наушники и колонки.'" } else { "Text name='Saved headphones and speakers.'" }
         $deleteMyDevices = if ($Language -eq 'ru') { 'Мои устройства' } else { 'My devices' }
         $deletePresetCreatePattern = "Button name='" + [regex]::Escape($createPresetName) + "'"
-        $deleteEqBottomPattern = "Button name='" + [regex]::Escape($words.openFile) + "'"
+        $deleteEqBottomPattern = "Button name='" + [regex]::Escape($resetName) + "'"
         $profileDeleteTitlePattern = "Text name='" + [regex]::Escape($profileDeleteTitle) + "'"
         $profileMoreAltPattern = "name='" + [regex]::Escape($moreProfileAlt) + "'"
         $profileAltRowPattern = "name='" + [regex]::Escape($altProfileName) + "'"

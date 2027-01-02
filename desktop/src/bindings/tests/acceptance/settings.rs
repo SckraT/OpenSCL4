@@ -2,6 +2,273 @@ use super::*;
 use crate::test_window::identifiers::{
     CONTROL_DEVICE_MAC, CONTROL_PEER_MACS, assert_markers_absent,
 };
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, mock_elapsed_time};
+
+fn settings_control(window: &AppWindow, label: &str) -> ElementHandle {
+    ElementHandle::find_by_accessible_label(window, label)
+        .find(|element| element.accessible_enabled().is_some())
+        .unwrap_or_else(|| panic!("missing Settings control {label:?}"))
+}
+
+fn project_links(window: &AppWindow) -> Vec<ElementHandle> {
+    let panel = ElementHandle::find_by_element_type_name(window, "AboutPanel")
+        .next()
+        .expect("About strip");
+    assert_eq!(panel.accessible_role(), Some(AccessibleRole::Region));
+    let version = window.global::<AppState>().get_app_version();
+    let heading = format!("OpenSCL4 {version} · ");
+    let links = panel
+        .query_descendants()
+        .match_accessible_role(AccessibleRole::Button)
+        .find_all();
+    assert_eq!(links.len(), 2);
+    assert_eq!(links[0].accessible_label().as_deref(), Some("OpenSCL4"));
+    let upstream = links[1].accessible_label().expect("upstream project name");
+    assert!(!upstream.is_empty() && upstream != "OpenSCL4");
+    assert!(
+        panel
+            .query_descendants()
+            .match_type_name("Text")
+            .find_all()
+            .iter()
+            .any(|text| {
+                text.accessible_label().is_some_and(|label| {
+                    label.starts_with(&heading)
+                        && label.contains("GNU GPL 3")
+                        && label.contains("Kyle Scheuing")
+                        && label.contains(upstream.as_str())
+                })
+            })
+    );
+    links
+}
+
+#[test]
+fn settings_about_uses_the_build_version_without_a_fixed_demo_copy() {
+    element_platform();
+    let window = element_window(|state| state.set_page(Page::Settings));
+    window
+        .window()
+        .set_size(slint::LogicalSize::new(1280., 2400.));
+    let state = window.global::<AppState>();
+    let built = env!("CARGO_PKG_VERSION");
+    assert_eq!(state.get_app_version().as_str(), built);
+    project_links(&window);
+
+    // A hardcoded copy of today's version must not survive a change to the binding.
+    state.set_app_version("test-build".into());
+    mock_elapsed_time(Duration::from_millis(32));
+    project_links(&window);
+    assert!(
+        ElementHandle::find_by_element_type_name(&window, "Text")
+            .all(|text| !text.accessible_label().is_some_and(|s| s.contains(built)))
+    );
+}
+
+// WCAG relative luminance of the opaque sRGB theme tokens.
+fn luminance(color: slint::Color) -> f64 {
+    let linear = |channel: u8| {
+        let c = f64::from(channel) / 255.;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(color.red()) + 0.7152 * linear(color.green()) + 0.0722 * linear(color.blue())
+}
+
+#[test]
+fn settings_selections_keep_contrast_across_themes_and_palettes() {
+    use crate::PaletteChoice::{Purple, Rose, Sage};
+
+    element_platform();
+    let window = element_window(|state| state.set_page(Page::Settings));
+    window
+        .window()
+        .set_size(slint::LogicalSize::new(1280., 820.));
+    let theme = window.global::<crate::Theme>();
+    for dark in [false, true] {
+        theme.set_dark(dark);
+        for (index, palette) in [(0, Purple), (1, Sage), (2, Rose)] {
+            theme.set_palette(palette);
+            window.global::<AppState>().set_app_palette(index);
+            mock_elapsed_time(Duration::from_millis(32));
+            for (choice, label) in [(0, "Purple"), (1, "Sage"), (2, "Rose")] {
+                let checked = ElementHandle::find_by_accessible_label(&window, label)
+                    .find_map(|swatch| swatch.accessible_checked());
+                assert_eq!(checked, Some(choice == index), "{label}, dark={dark}");
+            }
+            let accent = luminance(theme.get_primary());
+            let contrast = |color| {
+                let other = luminance(color);
+                (accent.max(other) + 0.05) / (accent.min(other) + 0.05)
+            };
+            // Segmented uses accent text on Surface. Swatch draws its check over the accent.
+            assert!(
+                contrast(theme.get_surface()) >= 4.5,
+                "{palette:?}, dark={dark}"
+            );
+            assert!(
+                contrast(theme.get_on_primary()) >= 3.,
+                "{palette:?}, dark={dark}"
+            );
+        }
+    }
+}
+
+#[test]
+fn settings_shortcuts_precede_desktop_controls_and_credits_follow_both_columns() {
+    element_platform();
+    let window = element_window(|state| {
+        state.set_page(Page::Settings);
+        state.set_app_mode_view_applies(true);
+        state.set_one_earbud_badge_applies(true);
+        state.set_app_tray(true);
+        state.set_app_tray_items_available(true);
+    });
+    for (width, scale, wide) in [
+        (1280., 1., true),
+        (1097., 1., true),
+        (800., 1., false),
+        (1280., 1.1, true),
+        (1280., 1.25, false),
+        (1500., 1.25, true),
+    ] {
+        window.global::<crate::Theme>().set_content_scale(scale);
+        // A tall viewport exposes the entire page in the accessibility tree.
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(width, 2400.));
+        mock_elapsed_time(Duration::from_millis(32));
+        let language = settings_control(&window, "App language");
+        let edit = settings_control(&window, "Edit home screen");
+        let diagnostics = settings_control(&window, "Open diagnostics");
+        let tray = settings_control(&window, "Notification area icon");
+        let quit = settings_control(&window, "Quit OpenSCL4");
+        let links = project_links(&window);
+        let bottom = |item: &ElementHandle| item.absolute_position().y + item.size().height;
+        for action in [&edit, &diagnostics] {
+            assert!(
+                bottom(action) < tray.absolute_position().y,
+                "shortcuts before the tray at {width} × {scale}: action ends at {}, tray starts at {}",
+                bottom(action),
+                tray.absolute_position().y
+            );
+            if wide {
+                assert!(
+                    action.absolute_position().x
+                        > language.absolute_position().x + language.size().width
+                );
+            } else {
+                assert!(action.absolute_position().y > bottom(&language));
+            }
+        }
+        assert!(
+            links
+                .iter()
+                .all(|link| link.absolute_position().y > bottom(&quit).max(bottom(&language)))
+        );
+        assert_eq!(edit.accessible_enabled(), Some(false));
+        assert_eq!(diagnostics.accessible_enabled(), Some(true));
+        assert_eq!(
+            settings_control(&window, "Close to notification area").accessible_enabled(),
+            Some(false)
+        );
+        assert!(
+            ElementHandle::find_by_element_type_name(&window, "Showcase")
+                .next()
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn settings_shortcuts_open_the_connected_editor_and_the_sidebars_diagnostics_page() {
+    element_platform();
+    let window = reopened_window();
+    let opener = Arc::new(VirtualTestOpener::new());
+    let events = start_for_test(&window, opener.clone());
+    wait_for_connected(&window, &events);
+    window.show().unwrap();
+    window
+        .window()
+        .set_size(slint::LogicalSize::new(1280., 820.));
+    let state = window.global::<AppState>();
+    let actions = window.global::<Actions>();
+    actions.invoke_navigate(Page::Settings);
+    for _ in 0..2 {
+        let edit = settings_control(&window, "Edit home screen");
+        assert_eq!(edit.accessible_enabled(), Some(true));
+        edit.invoke_accessible_default_action();
+        assert!(state.get_editing_layout());
+        press_key(
+            &window,
+            &slint::SharedString::from(slint::platform::Key::Escape),
+        );
+        assert!(!state.get_editing_layout());
+        assert_eq!(state.get_page(), Page::Settings);
+    }
+    settings_control(&window, "Open diagnostics").invoke_accessible_default_action();
+    assert_eq!(state.get_page(), Page::Diagnostics);
+    actions.invoke_navigate(Page::Settings);
+    ElementHandle::find_by_accessible_label(&window, "Diagnostics")
+        .find(|item| item.accessible_role() == Some(AccessibleRole::Tab))
+        .expect("Diagnostics in the sidebar")
+        .invoke_accessible_default_action();
+    assert_eq!(state.get_page(), Page::Diagnostics);
+    assert_eq!(opener.opens(), 1);
+    stop();
+}
+
+#[test]
+fn settings_quit_and_both_project_links_remain_reachable_at_600_px() {
+    element_platform();
+    let window = element_window(|state| {
+        state.set_page(Page::Settings);
+        state.set_app_tray(true);
+        state.set_app_tray_items_available(true);
+        state.set_app_mode_view_applies(true);
+        state.set_one_earbud_badge_applies(true);
+    });
+    let theme = window.global::<crate::Theme>();
+    theme.set_content_scale(1.25);
+    window
+        .window()
+        .set_size(slint::LogicalSize::new(800., 600.));
+    for (locale, quit) in [
+        ("en", "Quit OpenSCL4"),
+        ("ru", "Выйти из OpenSCL4"),
+        ("de", "OpenSCL4 beenden"),
+    ] {
+        slint::select_bundled_translation(locale).unwrap();
+        theme.set_dark(locale == "ru");
+        mock_elapsed_time(Duration::from_millis(32));
+        for _ in 0..8 {
+            window
+                .window()
+                .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+                    position: slint::LogicalPosition::new(400., 300.),
+                    delta_x: 0.,
+                    delta_y: -360.,
+                });
+            mock_elapsed_time(Duration::from_millis(200));
+        }
+        for item in std::iter::once(settings_control(&window, quit)).chain(project_links(&window)) {
+            let label = item.accessible_label().unwrap();
+            let point = item.absolute_position();
+            let size = item.size();
+            assert!(
+                point.x > 0. && point.x + size.width < 800.,
+                "{locale} {label}: {point:?} {size:?}"
+            );
+            assert!(
+                point.y > 0. && point.y + size.height < 600.,
+                "{locale} {label}: {point:?} {size:?}"
+            );
+        }
+    }
+}
 
 fn assert_window_redacted(window: &AppWindow) {
     let app = window.global::<AppState>();

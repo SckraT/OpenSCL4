@@ -141,8 +141,8 @@ msgstr "הפונקציות של מסך הקייס ומצב הקייס."
 msgid "Battery, firmware and serial numbers."
 msgstr "סוללה, קושחה ומספרים סידוריים."
 
-msgid "All your familiar headphones in one place."
-msgstr "כל האוזניות המוכרות שלך במקום אחד."
+msgid "Saved headphones and speakers."
+msgstr "אוזניות ורמקולים שמורים."
 
 msgid "An app that feels comfortable to use."
 msgstr "אפליקציה נוחה לשימוש."
@@ -257,6 +257,9 @@ msgstr "סגור"
 msgid "Open"
 msgstr "פתח"
 
+msgid "Firmware Version"
+msgstr "גרסת קושחה"
+
 msgid "Forget device"
 msgstr "שכח מכשיר"
 
@@ -268,9 +271,6 @@ msgstr "מכשיר שמור · לא מחובר"
 
 msgid "Add device"
 msgstr "הוסף מכשיר"
-
-msgid "A model, then its paired device"
-msgstr "דגם, ואז המכשיר המותאם שלו"
 
 msgid "Your sound starts here."
 msgstr "הצליל שלך מתחיל כאן."
@@ -759,8 +759,8 @@ msgstr "שינוי האיקוולייזר מכבה את השמע המרחבי."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "גרור את הנקודות בגרף, הזז את המחוונים עם ↑ ↓ או הקלד ערכים."
 
-msgid "Equalizer profiles"
-msgstr "פרופילי אקולייזר"
+msgid "My profiles"
+msgstr "הפרופילים שלי"
 
 msgid "Save the current sound to come back to it later."
 msgstr "שמור את הצליל הנוכחי כדי לחזור אליו מאוחר יותר."
@@ -1073,12 +1073,6 @@ msgstr "להציג כשרק אוזנייה אחת מחוברת"
 
 msgid "App language"
 msgstr "שפת האפליקציה"
-
-msgid "Your color.\nYour mood."
-msgstr "הצבע שלך.\nמצב הרוח שלך."
-
-msgid "A familiar character. A new space."
-msgstr "אופי מוכר. מרחב חדש."
 
 msgid "Home screen"
 msgstr "מסך הבית"

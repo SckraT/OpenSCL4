@@ -141,8 +141,8 @@ msgstr "As funções da tela do estojo e o estado dele."
 msgid "Battery, firmware and serial numbers."
 msgstr "Bateria, firmware e números de série."
 
-msgid "All your familiar headphones in one place."
-msgstr "Todos os seus fones conhecidos em um só lugar."
+msgid "Saved headphones and speakers."
+msgstr "Fones de ouvido e caixas de som salvos."
 
 msgid "An app that feels comfortable to use."
 msgstr "Um app confortável de usar."
@@ -257,6 +257,9 @@ msgstr "Fechar"
 msgid "Open"
 msgstr "Abrir"
 
+msgid "Firmware Version"
+msgstr "Versão do firmware"
+
 msgid "Forget device"
 msgstr "Esquecer dispositivo"
 
@@ -268,9 +271,6 @@ msgstr "Dispositivo salvo · Não conectado"
 
 msgid "Add device"
 msgstr "Adicionar dispositivo"
-
-msgid "A model, then its paired device"
-msgstr "Um modelo, depois o dispositivo pareado"
 
 msgid "Your sound starts here."
 msgstr "Seu som começa aqui."
@@ -759,8 +759,8 @@ msgstr "Mudar o equalizador desliga o áudio espacial."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Arraste os pontos do gráfico, mova os controles com ↑ ↓ ou digite os valores."
 
-msgid "Equalizer profiles"
-msgstr "Perfis do equalizador"
+msgid "My profiles"
+msgstr "Meus perfis"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Salve o som atual para voltar a ele depois."
@@ -1073,12 +1073,6 @@ msgstr "Mostrar quando só um fone está conectado"
 
 msgid "App language"
 msgstr "Idioma do app"
-
-msgid "Your color.\nYour mood."
-msgstr "Sua cor.\nSeu humor."
-
-msgid "A familiar character. A new space."
-msgstr "Um caráter familiar. Um espaço novo."
 
 msgid "Home screen"
 msgstr "Tela inicial"

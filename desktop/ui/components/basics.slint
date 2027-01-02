@@ -442,14 +442,16 @@ export component Panel inherits Rectangle {
 }
 
 export component PanelHeading inherits HorizontalLayout {
+    in property <bool> wrap-title;
     in property <string> text;
     in property <image> icon;
+    out property <length> title-inset: glyph.width + root.spacing;
     spacing: 9px;
     padding-bottom: 15px;
     // A fixed-size icon cannot stretch to the row's height, so without this the layout pins it to the top while the
     // text fills the row and looks centred.
     cross-axis-alignment: center;
-    Icon {
+    glyph := Icon {
         source: root.icon;
         tint: Theme.primary;
         width: 19px;
@@ -457,6 +459,7 @@ export component PanelHeading inherits HorizontalLayout {
     }
     Text {
         text: root.text;
+        wrap: root.wrap-title ? word-wrap : no-wrap;
         color: Theme.primary;
         font-size: Theme.font-title;
         font-weight: 600;
@@ -607,7 +610,9 @@ export component MenuItem inherits Rectangle {
 }
 
 export component CheckRow inherits Rectangle {
+    in property <length> viewport-height;
     in property <string> text;
+    in property <bool> wrap-label;
     in property <bool> checked;
     callback toggled(bool);
     min-height: 32px;
@@ -617,7 +622,8 @@ export component CheckRow inherits Rectangle {
     accessible-checked: checked;
     accessible-action-default => { toggled(!checked); }
     forward-focus: focus;
-    focus := FocusScope {
+    focus := ScrollFocus {
+        viewport-height: root.viewport-height;
         key-pressed(event) => {
             if event.text == " " || event.text == "\n" { toggled(!checked); return accept; }
             reject
@@ -653,7 +659,8 @@ export component CheckRow inherits Rectangle {
             text: root.text;
             color: Theme.text;
             vertical-alignment: center;
-            overflow: elide;
+            wrap: root.wrap-label ? word-wrap : no-wrap;
+            overflow: root.wrap-label ? clip : elide;
             horizontal-stretch: 1;
         }
     }
