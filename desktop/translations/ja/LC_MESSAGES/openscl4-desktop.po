@@ -610,9 +610,6 @@ msgstr "Windows は LDAC を使わずに再生します。この設定はスマ�
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "Liberty 4 Pro では、イコライザーを変更すると空間オーディオがオフになります。ここで再びオンにできます。"
 
-msgid "Firmware Version"
-msgstr "ファームウェアのバージョン"
-
 msgid "All firmware versions"
 msgstr "すべてのファームウェアのバージョン"
 

@@ -610,9 +610,6 @@ msgstr "Windows بيشغّل الصوت من غير LDAC. الإعداد ده ل
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "في Liberty 4 Pro، تغيير معادل الصوت بيقفل الصوت المجسم. تقدر تشغّله تاني من هنا."
 
-msgid "Firmware Version"
-msgstr "إصدار الفيرموير"
-
 msgid "All firmware versions"
 msgstr "كل إصدارات الفيرموير"
 

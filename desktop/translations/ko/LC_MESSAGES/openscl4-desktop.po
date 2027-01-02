@@ -610,9 +610,6 @@ msgstr "Windows는 LDAC 없이 소리를 재생합니다. 이 설정은 휴대�
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "Liberty 4 Pro에서는 이퀄라이저를 바꾸면 공간 음향이 꺼집니다. 여기서 다시 켤 수 있습니다."
 
-msgid "Firmware Version"
-msgstr "펌웨어 버전"
-
 msgid "All firmware versions"
 msgstr "모든 펌웨어 버전"
 

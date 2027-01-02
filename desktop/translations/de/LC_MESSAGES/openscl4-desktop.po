@@ -610,9 +610,6 @@ msgstr "Windows gibt Klang ohne LDAC wieder. Die Einstellung gilt für dein Smar
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "Beim Liberty 4 Pro schaltet eine Änderung des Equalizers den räumlichen Klang aus. Hier kannst du ihn wieder einschalten."
 
-msgid "Firmware Version"
-msgstr "Firmwareversion"
-
 msgid "All firmware versions"
 msgstr "Alle Firmwareversionen"
 

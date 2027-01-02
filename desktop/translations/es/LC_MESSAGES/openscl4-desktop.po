@@ -610,9 +610,6 @@ msgstr "Windows reproduce el sonido sin LDAC. El ajuste es para tu teléfono y o
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "En los Liberty 4 Pro, cambiar el ecualizador desactiva el audio espacial. Puedes volver a activarlo aquí."
 
-msgid "Firmware Version"
-msgstr "Versión de firmware"
-
 msgid "All firmware versions"
 msgstr "Todas las versiones de firmware"
 

@@ -610,9 +610,6 @@ msgstr "Windows LDAC ছাড়াই সাউন্ড বাজায়।
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "Liberty 4 Pro-তে ইকুয়ালাইজার বদলালে স্পেশিয়াল অডিও বন্ধ হয়ে যায়। এখান থেকে আবার চালু করতে পারেন।"
 
-msgid "Firmware Version"
-msgstr "ফার্মওয়্যার সংস্করণ"
-
 msgid "All firmware versions"
 msgstr "সব ফার্মওয়্যার সংস্করণ"
 

@@ -610,9 +610,6 @@ msgstr "Windows передає звук без LDAC. Налаштування п
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "На Liberty 4 Pro зміна еквалайзера вимикає просторовий звук. Його можна знову ввімкнути тут."
 
-msgid "Firmware Version"
-msgstr "Версія прошивки"
-
 msgid "All firmware versions"
 msgstr "Усі версії прошивки"
 

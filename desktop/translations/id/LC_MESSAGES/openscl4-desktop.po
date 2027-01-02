@@ -610,9 +610,6 @@ msgstr "Windows memutar suara tanpa LDAC. Pengaturan ini untuk ponsel dan sumber
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "Pada Liberty 4 Pro, mengubah equalizer mematikan audio spasial. Kamu bisa menyalakannya lagi di sini."
 
-msgid "Firmware Version"
-msgstr "Versi firmware"
-
 msgid "All firmware versions"
 msgstr "Semua versi firmware"
 

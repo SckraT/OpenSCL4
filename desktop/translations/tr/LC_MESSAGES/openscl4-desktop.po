@@ -610,9 +610,6 @@ msgstr "Windows sesi LDAC olmadan çalar. Bu ayar telefonunuz ve LDAC destekli d
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "Liberty 4 Pro’da ekolayzeri değiştirmek uzamsal sesi kapatır. Buradan yeniden açabilirsiniz."
 
-msgid "Firmware Version"
-msgstr "Donanım yazılımı sürümü"
-
 msgid "All firmware versions"
 msgstr "Tüm donanım yazılımı sürümleri"
 

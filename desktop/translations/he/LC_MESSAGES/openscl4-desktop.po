@@ -610,9 +610,6 @@ msgstr "Windows מנגן צליל בלי LDAC. ההגדרה מיועדת לטל�
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
 msgstr "ב-Liberty 4 Pro, שינוי האיקוולייזר מכבה את השמע המרחבי. אפשר להפעיל אותו שוב כאן."
 
-msgid "Firmware Version"
-msgstr "גרסת הקושחה"
-
 msgid "All firmware versions"
 msgstr "כל גרסאות הקושחה"
 
