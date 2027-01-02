@@ -759,8 +759,8 @@ msgstr "تغيير معادل الصوت بيقفل الصوت المجسم."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "اسحب النقط على الرسم، حرّك المؤشرات بـ ↑ ↓ أو اكتب القيم."
 
-msgid "Equalizer profiles"
-msgstr "بروفايلات الإيكولايزر"
+msgid "My profiles"
+msgstr "بروفايلاتي"
 
 msgid "Save the current sound to come back to it later."
 msgstr "احفظ الصوت الحالي علشان ترجعله بعدين."

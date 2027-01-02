@@ -759,8 +759,8 @@ msgstr "שינוי האיקוולייזר מכבה את השמע המרחבי."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "גרור את הנקודות בגרף, הזז את המחוונים עם ↑ ↓ או הקלד ערכים."
 
-msgid "Equalizer profiles"
-msgstr "פרופילי אקולייזר"
+msgid "My profiles"
+msgstr "הפרופילים שלי"
 
 msgid "Save the current sound to come back to it later."
 msgstr "שמור את הצליל הנוכחי כדי לחזור אליו מאוחר יותר."

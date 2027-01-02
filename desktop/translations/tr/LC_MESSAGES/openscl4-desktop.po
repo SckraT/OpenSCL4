@@ -759,8 +759,8 @@ msgstr "Ekolayzeri değiştirmek uzamsal sesi kapatır."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Grafikteki noktaları sürükleyin, kaydırıcıları ↑ ↓ tuşlarıyla hareket ettirin veya değerleri yazın."
 
-msgid "Equalizer profiles"
-msgstr "Ekolayzer profilleri"
+msgid "My profiles"
+msgstr "Profillerim"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Daha sonra geri dönmek için geçerli sesi kaydedin."
