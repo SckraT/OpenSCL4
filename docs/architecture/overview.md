@@ -69,6 +69,8 @@ Keep model codecs and capabilities with the relevant family. Separate capability
 
 ## Historical evidence
 
+The [cleanup and client parity report](../evidence/597-acceptance.md) traces the changes to the shared session, client bindings and CLI. It includes upgrade instructions and the limits of the internal 2.14.0 acceptance checks.
+
 [Client acceptance](https://github.com/SckraT/OpenSCL4/issues/278#issuecomment-8169048203) established the baseline for [driver removal](https://github.com/SckraT/OpenSCL4/pull/543). See the [project archive](../history/archive.md) for previous plans and measurements. For a historical comparison, inspect the [archived implementation](https://github.com/SckraT/OpenSCL4/tree/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src) or the exact revision recorded in the [provenance ledger](../model-parity-provenance.json). Each fixture retains its own source revision. Current code and test references must resolve in the checkout.
 
 The [device catalog](../../lib/src/device_model.rs) retains user-facing names and stored identifiers. [Discovery](../../lib/src/discovery/rules.rs) maps them to [registered drivers](../../core/crates/models/src/registry.rs). [Storage](../../lib/src/storage/) and [profile migration](../../lib/src/storage/profile_migration.rs) preserve upgrade compatibility independently of the retired wire protocol. See [client isolation](../development.md#client-isolation) for the checks.
