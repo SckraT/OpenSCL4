@@ -294,7 +294,56 @@ component BandField inherits Rectangle {
     }
 }
 
+// A compact tool is a modal view of the same list that the wide page shows inline.
+// The return target survives a layout change that replaces the original opener.
+enum ProfileTool { none, profiles, transfer }
+global Tools {
+    in-out property <ProfileTool> current;
+    in-out property <ProfileTool> return-to;
+    public function dismiss() {
+        return-to = current;
+        current = ProfileTool.none;
+    }
+}
+
+component ProfileAction inherits Button {
+    in property <ProfileTool> tool;
+    private property <bool> requested: root.tool != ProfileTool.none && Tools.return-to == root.tool;
+    function restore() {
+        if root.requested {
+            Tools.return-to = ProfileTool.none;
+            root.focus();
+        }
+    }
+    init => { root.restore(); }
+    changed requested => { root.restore(); }
+}
+
+component ProfileLauncher inherits ProfileAction {
+    has-icon: true;
+    clicked => { root.focus(); Tools.current = root.tool; }
+    // Narrowing the editor can remove the inline control that opened a preview or confirmation.
+    private property <bool> child-open: root.tool == ProfileTool.transfer ? AppState.importing : AppState.eq-deleting != "";
+    changed child-open => {
+        if !root.child-open && Tools.current == ProfileTool.none { root.focus(); }
+    }
+}
+
+component SaveProfileButton inherits ProfileAction {
+    text: @tr("Save profile");
+    kind: ButtonKind.primary;
+    has-icon: true;
+    icon: Icons.save;
+    private property <bool> saving: AppState.eq-saving;
+    changed saving => { if !root.saving { root.focus(); } }
+    clicked => {
+        AppState.eq-save-state = ProfileSaveState.editing;
+        AppState.eq-saving = true;
+    }
+}
+
 component BandsPanel inherits Panel {
+    in property <bool> compact;
     PanelHeading {
         text: @tr("Equalizer bands: {}", AppState.eq-bands.length);
         icon: Icons.eq;
@@ -374,16 +423,7 @@ component BandsPanel inherits Panel {
             clicked => { Actions.eq-reset(); }
         }
         Rectangle { horizontal-stretch: 1; }
-        if AppState.has-saved-profiles: Button {
-            text: @tr("Save profile");
-            kind: ButtonKind.primary;
-            has-icon: true;
-            icon: Icons.save;
-            clicked => {
-                AppState.eq-save-state = ProfileSaveState.editing;
-                AppState.eq-saving = true;
-            }
-        }
+        if AppState.has-saved-profiles && root.compact: SaveProfileButton { }
     }
 }
 
@@ -391,16 +431,30 @@ component BandsPanel inherits Panel {
 component ProfileRow inherits Rectangle {
     in property <EqProfile> profile;
     in property <bool> enabled: true;
+    in property <length> viewport-height;
     min-height: 54px;
     border-radius: 14px;
     background: touch.has-hover && enabled ? Theme.hover : transparent;
     accessible-role: button;
     accessible-label: EqText.profile-label(profile);
-    accessible-action-default => { if enabled { Actions.apply-equalizer-profile(profile.name); } }
+    accessible-enabled: enabled;
+    function apply() {
+        if root.enabled {
+            Actions.apply-equalizer-profile(root.profile.name);
+            if Tools.current == ProfileTool.profiles { Tools.dismiss(); }
+        }
+    }
+    accessible-action-default => { root.apply(); }
+    DialogItemFocus {
+        enabled: root.enabled;
+        focus-on-click: false;
+        viewport-height: root.viewport-height;
+        activated => { root.apply(); }
+    }
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
-        clicked => { Actions.apply-equalizer-profile(root.profile.name); }
+        clicked => { root.apply(); }
     }
     HorizontalLayout {
         padding: 6px;
@@ -414,21 +468,20 @@ component ProfileRow inherits Rectangle {
             alignment: center;
             horizontal-stretch: 1;
             spacing: 2px;
-            HorizontalLayout {
-                spacing: 8px;
-                Text {
-                    text: EqText.profile-label(root.profile);
-                    color: Theme.text;
-                    font-weight: 600;
-                    overflow: elide;
-                }
-                if root.profile.in-effect: Tag { text: @tr("Applied"); }
-                Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: EqText.profile-label(root.profile);
+                color: Theme.text;
+                font-weight: 600;
+                overflow: elide;
             }
             Text {
                 text: @tr("Bands: {}", root.profile.bands);
                 color: Theme.muted;
                 font-size: Theme.font-caption;
+            }
+            if root.profile.in-effect: HorizontalLayout {
+                alignment: start;
+                Tag { text: @tr("Applied"); }
             }
         }
         VerticalLayout {
@@ -437,13 +490,18 @@ component ProfileRow inherits Rectangle {
                 icon: Icons.more;
                 label: @tr("More for “{}”", root.profile.name);
                 clicked => { menu.show(); }
+                DialogItemFocus {
+                    focus-on-click: false;
+                    viewport-height: root.viewport-height;
+                    activated => { menu.show(); }
+                }
             }
         }
     }
     menu := PopupWindow {
-        x: root.width - 196px;
+        x: root.width - self.width - Theme.space-2;
         y: root.height - 4px;
-        width: 190px;
+        width: 210px * Theme.content-scale;
         Rectangle {
             background: Theme.surface;
             border-radius: 14px;
@@ -456,6 +514,7 @@ component ProfileRow inherits Rectangle {
                 MenuItem {
                     text: @tr("Save to file");
                     icon: Icons.download;
+                    DialogItemFocus { focus-on-click: false; activated => { parent.clicked(); } }
                     clicked => {
                         menu.close();
                         Actions.eq-export-one(root.profile.name);
@@ -465,6 +524,7 @@ component ProfileRow inherits Rectangle {
                     text: @tr("Delete");
                     icon: Icons.trash;
                     danger: true;
+                    DialogItemFocus { focus-on-click: false; activated => { parent.clicked(); } }
                     clicked => {
                         menu.close();
                         AppState.eq-deleting = root.profile.name;
@@ -475,12 +535,9 @@ component ProfileRow inherits Rectangle {
     }
 }
 
-component SavedProfiles inherits Panel {
-    in property <bool> enabled: true;
-    PanelHeading {
-        text: @tr("Equalizer profiles");
-        icon: Icons.save;
-    }
+component ProfileList inherits VerticalLayout {
+    in property <length> viewport-height;
+    alignment: start;
     if AppState.eq-profiles.length == 0: Text {
         text: @tr("Save the current sound to come back to it later.");
         color: Theme.muted;
@@ -489,7 +546,20 @@ component SavedProfiles inherits Panel {
     }
     for profile in AppState.eq-profiles: ProfileRow {
         profile: profile;
-        enabled: root.enabled;
+        enabled: AppState.eq-available;
+        viewport-height: root.viewport-height;
+    }
+}
+
+component SavedProfiles inherits Panel {
+    PanelHeading {
+        text: @tr("My profiles");
+        icon: Icons.save;
+    }
+    ProfileList { }
+    if AppState.eq-available && !AppState.eq-read-only: VerticalLayout {
+        padding-top: Theme.space-4;
+        SaveProfileButton { tool: ProfileTool.profiles; }
     }
 }
 
@@ -561,6 +631,7 @@ component BlockTitle inherits Text {
 }
 
 component ExportBlock inherits VerticalLayout {
+    in property <length> viewport-height;
     spacing: 8px;
     alignment: start;
     BlockTitle { text: @tr("Export"); }
@@ -573,11 +644,13 @@ component ExportBlock inherits VerticalLayout {
     if AppState.eq-profiles.length > 0: VerticalLayout {
         spacing: 2px;
         CheckRow {
+            viewport-height: root.viewport-height;
             text: @tr("Select all");
             checked: AppState.eq-export-count == AppState.eq-profiles.length;
             toggled(checked) => { Actions.eq-export-choose("", checked); }
         }
         for profile in AppState.eq-profiles: CheckRow {
+            viewport-height: root.viewport-height;
             text: EqText.profile-label(profile);
             checked: profile.export;
             toggled(checked) => { Actions.eq-export-choose(profile.name, checked); }
@@ -591,8 +664,8 @@ component ExportBlock inherits VerticalLayout {
         font-size: Theme.font-small;
         wrap: word-wrap;
     }
-    if AppState.eq-profiles.length > 0: HorizontalLayout {
-        spacing: 8px;
+    if AppState.eq-profiles.length > 0: FlexboxLayout {
+        spacing: Theme.space-2;
         alignment: start;
         Button {
             text: @tr("Save to file");
@@ -613,6 +686,7 @@ component ExportBlock inherits VerticalLayout {
 }
 
 component ImportBlock inherits VerticalLayout {
+    in property <bool> inline;
     spacing: 8px;
     alignment: start;
     private property <bool> good: AppState.transfer-note == TransferNote.file-saved || AppState.transfer-note == TransferNote.imported;
@@ -623,21 +697,25 @@ component ImportBlock inherits VerticalLayout {
         font-size: Theme.font-small;
         wrap: word-wrap;
     }
-    HorizontalLayout {
-        spacing: 8px;
+    FlexboxLayout {
+        spacing: Theme.space-2;
         alignment: start;
-        Button {
+        ProfileAction {
             text: @tr("Open file");
+            // Read-only and single-earbud views have no Save button to take focus.
+            tool: !root.inline ? ProfileTool.none
+                : Tools.return-to == ProfileTool.profiles && (!AppState.eq-available || AppState.eq-read-only)
+                    ? ProfileTool.profiles : ProfileTool.transfer;
             kind: ButtonKind.soft;
             has-icon: true;
             icon: Icons.folder;
-            clicked => { Actions.eq-import-file(); }
+            clicked => { self.focus(); Actions.eq-import-file(); }
         }
         Button {
             text: @tr("Paste");
             has-icon: true;
             icon: Icons.clipboard;
-            clicked => { Actions.eq-import-paste(); }
+            clicked => { self.focus(); Actions.eq-import-paste(); }
         }
     }
     if AppState.transfer-note != TransferNote.none: Text {
@@ -650,36 +728,55 @@ component ImportBlock inherits VerticalLayout {
     }
 }
 
-component TransferPanel inherits Panel {
-    in property <bool> wide;
-    PanelHeading {
-        text: @tr("Import and export");
-        icon: Icons.folder;
-    }
+component ProfileTransfer inherits VerticalLayout {
+    in property <length> viewport-height;
+    in property <bool> inline;
+    spacing: Theme.space-4;
+    alignment: start;
     Text {
         text: @tr("Share profiles, keep them in a file or move them to another phone or computer.");
         color: Theme.muted;
         font-size: Theme.font-small;
         wrap: word-wrap;
     }
-    Rectangle { height: 16px; }
-    GridLayout {
-        spacing: root.wide ? 28px : 20px;
-        // Set widths, so wrapped texts know how tall they are, without recreating the controls.
-        ExportBlock {
-            row: 0;
-            col: 0;
-            width: root.wide ? (parent.width - parent.spacing) / 2 : parent.width;
+    ImportBlock { inline: root.inline; }
+    Rectangle { height: 1px; background: Theme.line; }
+    ExportBlock { viewport-height: root.viewport-height; }
+}
+
+component TransferPanel inherits Panel {
+    PanelHeading {
+        text: @tr("Import and export");
+        icon: Icons.folder;
+    }
+    ProfileTransfer { inline: true; }
+}
+
+export component ProfileToolsDialog inherits DialogFrame {
+    private property <bool> available: AppState.page == Page.equalizer && AppState.has-saved-profiles;
+    changed available => {
+        if !root.available {
+            Tools.current = ProfileTool.none;
+            Tools.return-to = ProfileTool.none;
         }
-        ImportBlock {
-            row: root.wide ? 0 : 1;
-            col: root.wide ? 1 : 0;
-            width: root.wide ? (parent.width - parent.spacing) / 2 : parent.width;
+    }
+    opened: root.available && Tools.current != ProfileTool.none;
+    title: Tools.current == ProfileTool.profiles ? @tr("My profiles") : @tr("Import and export");
+    close => { Tools.dismiss(); }
+    if root.showing: VerticalLayout {
+        spacing: Theme.space-4;
+        body := DialogBody {
+            if Tools.current == ProfileTool.profiles: ProfileList { viewport-height: body.visible-height; }
+            if Tools.current == ProfileTool.transfer: ProfileTransfer { viewport-height: body.visible-height; }
+        }
+        DialogActions {
+            Button { text: @tr("Done"); clicked => { Tools.dismiss(); } }
         }
     }
 }
 
 component MainColumn inherits VerticalLayout {
+    in property <bool> compact;
     spacing: 16px;
     alignment: start;
     if AppState.eq-presets.length > 0: VerticalLayout {
@@ -701,7 +798,20 @@ component MainColumn inherits VerticalLayout {
             }
         }
     }
-    if AppState.eq-available: BandsPanel { }
+    if root.compact && AppState.has-saved-profiles: FlexboxLayout {
+        spacing: Theme.space-2;
+        ProfileLauncher {
+            tool: ProfileTool.profiles;
+            text: @tr("My profiles");
+            icon: Icons.save;
+        }
+        ProfileLauncher {
+            tool: ProfileTool.transfer;
+            text: @tr("Import and export");
+            icon: Icons.folder;
+        }
+    }
+    if AppState.eq-available: BandsPanel { compact: root.compact; }
     if AppState.eq-outcome != EqOutcome.none: Text {
         text: EqText.outcome(AppState.eq-outcome);
         color: Theme.error;
@@ -712,10 +822,6 @@ component MainColumn inherits VerticalLayout {
     // Models such as the Motion+ can offer factory presets without a band editor.
     if !AppState.eq-available && !AppState.one-earbud && AppState.eq-presets.length == 0: Note {
         text: @tr("Equalizer values are unavailable for this device.");
-    }
-    if AppState.eq-available && !AppState.eq-read-only && AppState.has-spatial: Note {
-        text: @tr("Changing the equalizer turns off spatial audio.");
-        warm: true;
     }
     if AppState.eq-available && !AppState.eq-read-only: HorizontalLayout {
         spacing: 9px;
@@ -736,9 +842,15 @@ component MainColumn inherits VerticalLayout {
 }
 
 component AsideColumn inherits VerticalLayout {
+    in property <bool> wide;
     spacing: 16px;
     alignment: start;
-    if AppState.has-saved-profiles: SavedProfiles { enabled: AppState.eq-available; }
+    if root.wide && AppState.has-saved-profiles: SavedProfiles { }
+    if root.wide && AppState.has-saved-profiles: TransferPanel { }
+    if AppState.eq-available && !AppState.eq-read-only && AppState.has-spatial: Note {
+        text: @tr("Changing the equalizer turns off spatial audio.");
+        warm: true;
+    }
     if !AppState.eq-available && AppState.one-earbud: Note {
         text: @tr("Saved profiles stay where they are. You can apply them when both earbuds are connected.");
     }
@@ -746,6 +858,11 @@ component AsideColumn inherits VerticalLayout {
 
 export component EqualizerPage inherits VerticalLayout {
     in property <bool> wide;
+    private property <bool> has-note: (!AppState.eq-available && AppState.one-earbud)
+        || (AppState.eq-available && !AppState.eq-read-only && AppState.has-spatial);
+    // A compact dialog owns its controls until dismissed, even after widening the window.
+    private property <bool> paired: root.wide && (AppState.has-saved-profiles || root.has-note)
+        && Tools.current == ProfileTool.none;
     spacing: 0px;
     PageHeading { page: Page.equalizer; }
     VerticalLayout {
@@ -757,22 +874,19 @@ export component EqualizerPage inherits VerticalLayout {
         }
         // set widths: the chips wrap, and need to know their width to know their height
         GridLayout {
-            spacing: root.wide ? 20px : 16px;
+            spacing: root.paired ? 20px : root.has-note ? Theme.space-4 : 0px;
             MainColumn {
+                compact: !root.paired;
                 row: 0;
                 col: 0;
-                width: root.wide ? GridRules.main-width(parent.width, parent.spacing, aside.width) : parent.width;
+                width: root.paired ? GridRules.main-width(parent.width, parent.spacing, aside.width) : parent.width;
             }
             aside := AsideColumn {
-                row: root.wide ? 0 : 1;
-                col: root.wide ? 1 : 0;
-                width: root.wide ? GridRules.aside-width(parent.width, 280px, 380px, 0.34) : parent.width;
+                wide: root.paired;
+                row: root.paired ? 0 : 1;
+                col: root.paired ? 1 : 0;
+                width: root.paired ? GridRules.aside-width(parent.width, 280px, 380px, 0.34) : parent.width;
             }
-        }
-        // a set width, so that the wrapped texts in it know how tall they are
-        if AppState.has-saved-profiles: TransferPanel {
-            wide: root.wide;
-            width: parent.width;
         }
     }
 }

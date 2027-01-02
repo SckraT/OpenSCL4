@@ -759,8 +759,8 @@ msgstr "Cambiar el ecualizador desactiva el audio espacial."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Arrastra los puntos del gráfico, mueve los controles con ↑ ↓ o escribe los valores."
 
-msgid "Equalizer profiles"
-msgstr "Perfiles del ecualizador"
+msgid "My profiles"
+msgstr "Mis perfiles"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Guarda el sonido actual para volver a él más tarde."

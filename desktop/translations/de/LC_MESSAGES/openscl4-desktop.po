@@ -759,8 +759,8 @@ msgstr "Eine Änderung des Equalizers schaltet den räumlichen Klang aus."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Ziehe die Punkte im Diagramm, bewege die Schieberegler mit ↑ ↓ oder gib die Werte ein."
 
-msgid "Equalizer profiles"
-msgstr "Equalizer-Profile"
+msgid "My profiles"
+msgstr "Meine Profile"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Speichere den aktuellen Klang, um später zu ihm zurückzukehren."

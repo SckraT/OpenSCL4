@@ -13,7 +13,7 @@ import { DevicesPage, ConnectionState } from "pages/devices.slint";
 import { AddDeviceDialog, ConfirmForgetDialog } from "pages/add_device.slint";
 import { SectionPage } from "pages/sections.slint";
 import { OverviewPage, LayoutDialog, QuickTogglesDialog } from "pages/overview.slint";
-import { EqText, EqualizerPage, SaveProfileDialog, DeleteProfileDialog, ImportDialog } from "pages/equalizer.slint";
+import { EqText, EqualizerPage, ProfileToolsDialog, SaveProfileDialog, DeleteProfileDialog, ImportDialog } from "pages/equalizer.slint";
 import { SettingsPage } from "pages/settings.slint";
 import { DiagnosticsPage } from "pages/diagnostics.slint";
 import { PresetsPage, CreatePresetDialog, PresetEditorDialog, LoadPresetDialog, DeletePresetDialog } from "pages/presets.slint";
@@ -147,7 +147,8 @@ export component AppWindow inherits Window {
                         wide: root.wide-page;
                     }
                     if AppState.page == Page.equalizer && (AppState.connection == Connection.connected || AppState.connection == Connection.recovering): EqualizerPage {
-                        wide: root.wide-page;
+                        // Keep room for the eight band values next to the file actions (#674).
+                        wide: root.wide-page && root.page-width >= 900px;
                     }
                     if AppState.page == Page.presets && (AppState.connection == Connection.connected || AppState.connection == Connection.recovering): PresetsPage {
                         wide: root.wide-page;
@@ -175,6 +176,7 @@ export component AppWindow inherits Window {
     ConfirmForgetDialog { opened: AppState.confirm-forget-mac != ""; }
     LayoutDialog { opened: AppState.editing-layout; }
     QuickTogglesDialog { opened: AppState.choosing-toggles; }
+    ProfileToolsDialog { }
     SaveProfileDialog { opened: AppState.eq-saving; }
     DeleteProfileDialog { opened: AppState.eq-deleting != ""; }
     ImportDialog { opened: AppState.importing; }

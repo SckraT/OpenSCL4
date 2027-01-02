@@ -609,6 +609,7 @@ export component MenuItem inherits Rectangle {
 }
 
 export component CheckRow inherits Rectangle {
+    in property <length> viewport-height;
     in property <string> text;
     in property <bool> wrap-label;
     in property <bool> checked;
@@ -620,7 +621,8 @@ export component CheckRow inherits Rectangle {
     accessible-checked: checked;
     accessible-action-default => { toggled(!checked); }
     forward-focus: focus;
-    focus := FocusScope {
+    focus := ScrollFocus {
+        viewport-height: root.viewport-height;
         key-pressed(event) => {
             if event.text == " " || event.text == "\n" { toggled(!checked); return accept; }
             reject

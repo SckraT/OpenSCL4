@@ -1750,7 +1750,7 @@ function Invoke-WindowLayoutScenario {
     $confirmName = if ($Language -eq 'ru') { 'Название' } else { 'Name' }
     $confirmCreatePreset = if ($Language -eq 'ru') { 'Создать пресет' } else { 'Create preset' }
     $confirmCreate = if ($Language -eq 'ru') { 'Создать' } else { 'Create' }
-    $confirmProfilesHeading = if ($Language -eq 'ru') { 'Профили эквалайзера' } else { 'Equalizer profiles' }
+    $confirmProfilesHeading = if ($Language -eq 'ru') { 'Мои профили' } else { 'My profiles' }
     $confirmSaveProfileDescription = if ($Language -eq 'ru') { 'Сохраните текущие значения эквалайзера устройства для повторного использования.' } else { 'Save the current device equalizer values as a reusable profile.' }
     $confirmProfileName = '312 profile'
     $confirmPresetName = '312 preset'
@@ -1775,7 +1775,7 @@ function Invoke-WindowLayoutScenario {
     $confirmDevicesPagePattern = if ($Language -eq 'ru') { "Text name='Все знакомые наушники в одном месте.'" } else { "Text name='All your familiar headphones in one place.'" }
     $confirmProfilesEmpty = if ($Language -eq 'ru') { 'Сохраните текущий звук, чтобы вернуться к нему позже.' } else { 'Save the current sound to come back to it later.' }
     $confirmPresetEmpty = if ($Language -eq 'ru') { 'Ваш звук — в одном пресете' } else { 'Your sound, in one preset' }
-    $confirmEqBottomPattern = if ($Language -eq 'ru') { "Button name='Открыть файл'" } else { "Button name='Open file'" }
+    $confirmEqBottomPattern = if ($Language -eq 'ru') { "Button name='Сбросить'" } else { "Button name='Reset'" }
     $confirmDevicesBottomPattern = if ($Language -eq 'ru') { "Text name='Ваш звук начинается здесь.'|Text name='Модель и сопряжённое устройство'" } else { "Text name='Your sound starts here.'|Text name='A model, then its paired device'" }
     $confirmRuns = if ($Language -eq 'ru') {
         @(
@@ -1842,6 +1842,12 @@ closeToTray = false
             Check "the profile name can be written $confirmCase" (Set-Edit-Named-Text (Name-Pattern $confirmName) $confirmProfileName)
             Check "the Save profile dialog accepts the name $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmSave))$")
             $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($confirmSaveProfileDescription) } 15
+            $confirmCompactProfiles = $confirmRun.Width -eq 800
+            $confirmProfileOpener = "Button name='" + [regex]::Escape($confirmProfilesHeading) + "'"
+            if ($confirmCompactProfiles) {
+                $null = Wait-ScrolledTree $confirmProfileOpener
+                Check "My profiles opens from the compact editor $confirmCase" (Invoke-Named (Name-Pattern $confirmProfilesHeading))
+            }
             $confirmProfileMenu = Wait-ScrolledTree ([regex]::Escape($confirmMoreProfile)) 30 20
             Check "the saved profile offers its menu $confirmCase" ($confirmProfileMenu -match [regex]::Escape($confirmMoreProfile))
             Check "the profile menu opens the Delete profile confirmation $confirmCase" (Open-ConfirmDeleteDialog -MoreLabel $confirmMoreProfile -DeleteLabel $confirmDelete -Title $confirmProfileDeleteTitle -Description $confirmProfileDeleteDescription)
@@ -1880,15 +1886,27 @@ closeToTray = false
             $confirmProfileLeftTree = ''
             $confirmProfileScan = [pscustomobject]@{ Complete = $false; Tree = ''; Steps = 0; Error = 'the confirmation did not close' }
             if ($confirmProfileDeleted.Confirmed) {
+                if ($confirmCompactProfiles) {
+                    $null = Wait-Tree $confirmProfileEmptyPattern
+                    Press-Key 0x1B
+                    $null = Wait-Tree $confirmProfileOpener
+                }
                 $null = Invoke-Named "^$([regex]::Escape($confirmMyDevices))$"
                 $confirmProfileLeftTree = Wait-ScrolledTree $confirmDevicesPagePattern 12 15
                 $null = Invoke-Named "^$([regex]::Escape($confirmEqName))$"
                 $confirmProfileScan = Read-FullPageTree -TopPattern $confirmEqPagePattern -BottomPattern $confirmEqBottomPattern
+                if ($confirmCompactProfiles -and $confirmProfileScan.Complete) {
+                    $null = Wait-ScrolledTree $confirmProfileOpener
+                    Check "My profiles reopens after deletion $confirmCase" (Invoke-Named (Name-Pattern $confirmProfilesHeading))
+                    $confirmProfileScan.Tree += "`n" + (Wait-Tree $confirmProfileEmptyPattern)
+                    Press-Key 0x1B
+                    $null = Wait-Tree $confirmProfileOpener
+                }
             }
             Check "the Equalizer page reopens after Delete profile $confirmCase" ($confirmProfileDeleted.Confirmed -and ($confirmProfileLeftTree -match $confirmDevicesPagePattern) -and $confirmProfileScan.Complete -and ($confirmProfileScan.Tree -match $confirmEqPagePattern))
             $confirmProfilePost = Test-DeletionPostcondition -Tree $confirmProfileScan.Tree -DialogPattern $confirmProfileTitlePattern -RequiredPatterns @($confirmEqPagePattern, $confirmProfilePanelPattern, $confirmProfileEmptyPattern) -AbsentPatterns @($confirmProfileMorePattern, $confirmProfileRowPattern)
             Check "Enter on the focused Delete profile action removes the profile $confirmCase" ($confirmProfileScan.Complete -and $confirmProfilePost.Passed)
-            Check "the Delete profile confirmation leaves the empty Equalizer profiles state reachable $confirmCase" ($confirmProfileScan.Complete -and ($confirmProfileScan.Tree -match $confirmProfilePanelPattern) -and ($confirmProfileScan.Tree -match $confirmProfileEmptyPattern))
+            Check "My profiles shows the empty state after deletion $confirmCase" ($confirmProfileScan.Complete -and ($confirmProfileScan.Tree -match $confirmProfilePanelPattern) -and ($confirmProfileScan.Tree -match $confirmProfileEmptyPattern))
 
             # Delete preset: create one through Quick presets, finish its editor, then use its card menu's Delete.
             Check "the release sidebar opens Quick presets for the confirm run $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmPresetsName))$")
@@ -2574,7 +2592,7 @@ try {
     $bandsTitle = if ($Language -eq 'ru') { 'Полосы эквалайзера: 8' } else { 'Equalizer bands: 8' }
     $rangeTitle = if ($Language -eq 'ru') { 'Значения в децибелах' } else { 'Values in decibels' }
     $ownSettings = if ($Language -eq 'ru') { 'Свои настройки' } else { 'Your own settings' }
-    $myProfiles = if ($Language -eq 'ru') { 'Профили эквалайзера' } else { 'Equalizer profiles' }
+    $myProfiles = if ($Language -eq 'ru') { 'Мои профили' } else { 'My profiles' }
     $saveProfile = if ($Language -eq 'ru') { 'Сохранить профиль' } else { 'Save profile' }
     $resetName = if ($Language -eq 'ru') { 'Сбросить' } else { 'Reset' }
     Check 'the sidebar offers the confirmed Equalizer page' ($null -ne (Find-Element "^$eqName$"))
@@ -3773,7 +3791,7 @@ $gridSeededToggles
     $scaleAside = if ($Language -eq 'ru') { '^Главный экран$' } else { '^Home screen$' }
     $scaleThemeDark = if ($Language -eq 'ru') { 'Тёмная' } else { 'Dark' }
     $scaleDeviceBlack = if ($Language -eq 'ru') { 'Чёрный' } else { 'Black' }
-    $scaleProfilesTitle = if ($Language -eq 'ru') { 'Профили эквалайзера' } else { 'Equalizer profiles' }
+    $scaleProfilesTitle = if ($Language -eq 'ru') { 'Мои профили' } else { 'My profiles' }
     $scaleSectionName = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
     $scaleSectionAside = if ($Language -eq 'ru') { 'Маленькие детали' } else { 'Small details' }
     $scalePresetName = '341 preset'
@@ -3895,16 +3913,20 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
         }
 
         if ($scalePages) {
-            # The Equalizer keeps the aside panel with the saved profiles; in one column it follows the main column.
+            # At 125 % the compact Equalizer exposes both tools above the chart (#674).
             Check "the sidebar opens the Equalizer page at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($eqName))$")
             Start-Sleep -Milliseconds 700
             Scroll-Top
             $scaleEqTree = Wait-Tree 'Equalizer bands|Полосы эквалайзера' 20
             Check "the Equalizer page is drawn at 125 % in the $scaleTheme theme" ($scaleEqTree -match 'Equalizer bands|Полосы эквалайзера')
             Save-Screenshot "equalizer-125-$scaleTheme" $scaleHandle
-            $scaleEqAsideRect = & $scaleFindScrolledRect ([regex]::Escape($scaleProfilesTitle))
-            Check "the saved-profile aside follows the equalizer at 125 % in the $scaleTheme theme (left $([Math]::Round($scaleEqAsideRect.Left)), window centre $([Math]::Round($scaleWindowLeft + $scaleWindowWidth * 0.5)))" (($null -ne $scaleEqAsideRect) -and ($scaleEqAsideRect.Left -lt $scaleWindowLeft + $scaleWindowWidth * 0.5))
-            Save-Screenshot "equalizer-125-$scaleTheme-aside" $scaleHandle
+            $scaleBands = Find-Element 'Equalizer bands|Полосы эквалайзера'
+            foreach ($toolName in @($scaleProfilesTitle, $scaleWords.importExport)) {
+                $tool = Find-Control $toolName ([System.Windows.Automation.ControlType]::Button)
+                Check "$toolName is above the chart at 125 % in the $scaleTheme theme" (
+                    ($null -ne $scaleBands) -and ($null -ne $tool) -and -not $tool.Current.IsOffscreen -and
+                    ($tool.Current.BoundingRectangle.Bottom -le $scaleBands.Current.BoundingRectangle.Top))
+            }
 
             # A preset card fills the one-column page; the card's name takes the card's own width. The sidebar
             # carries Quick presets in SOUND since #358; the Overview's own "All presets" shortcut stays an
@@ -4699,11 +4721,10 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         $null = Wait-Tree "Slider name='Sound mode|Режим звука'"
         Check 'the library phase shows the confirmed sound-mode scale' ($null -ne (Find-Slider 'Sound mode|Режим звука'))
 
-        # The Equalizer page's transfer panel sits below the window viewport, so the scenario scrolls it into the
-        # accessibility tree before using it. A control outside the viewport is not in the tree at all.
+        # The wide transfer panel follows the profiles in the right column.
         Check 'the library phase opens the Equalizer page' (Invoke-Named "^$eqName$")
         $null = Wait-Tree 'Equalizer bands|Полосы эквалайзера'
-        # The transfer panel is taller than the viewport: scroll its action into the tree, not only its heading.
+        # Read the controls where they are actually visible in the viewport.
         $transferTree = Scroll-Until-Tree ([regex]::Escape("Button name='$($words.openFile)'"))
         Save-Screenshot 'equalizer-transfer'
         Check 'the Equalizer page offers the wired import and export panels' (
@@ -4885,14 +4906,14 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         $presetDeleteTitle = if ($Language -eq 'ru') { 'Удалить пресет?' } else { 'Delete preset?' }
         $presetDeleteDescription = if ($Language -eq 'ru') { "Удалить «$presetName»? Текущие настройки устройства сохранятся." } else { "Delete `u{201C}$presetName`u{201D}? Your current device settings will be kept." }
         $morePreset = if ($Language -eq 'ru') { "Действия с пресетом «$presetName»" } else { "More actions for $presetName" }
-        $profilePanelHeading = if ($Language -eq 'ru') { 'Профили эквалайзера' } else { 'Equalizer profiles' }
+        $profilePanelHeading = if ($Language -eq 'ru') { 'Мои профили' } else { 'My profiles' }
         $presetEmptyText = if ($Language -eq 'ru') { 'Ваш звук — в одном пресете' } else { 'Your sound, in one preset' }
         $deleteEqPagePattern = if ($Language -eq 'ru') { "Text name='Подберите профиль или настройте каждую частоту.'" } else { "Text name='Pick a profile or tune every frequency.'" }
         $deletePresetPagePattern = if ($Language -eq 'ru') { "Text name='Один пресет. Ваши настройки.'" } else { "Text name='One preset. Your settings.'" }
         $deleteDevicesPagePattern = if ($Language -eq 'ru') { "Text name='Все знакомые наушники в одном месте.'" } else { "Text name='All your familiar headphones in one place.'" }
         $deleteMyDevices = if ($Language -eq 'ru') { 'Мои устройства' } else { 'My devices' }
         $deletePresetCreatePattern = "Button name='" + [regex]::Escape($createPresetName) + "'"
-        $deleteEqBottomPattern = "Button name='" + [regex]::Escape($words.openFile) + "'"
+        $deleteEqBottomPattern = "Button name='" + [regex]::Escape($resetName) + "'"
         $profileDeleteTitlePattern = "Text name='" + [regex]::Escape($profileDeleteTitle) + "'"
         $profileMoreAltPattern = "name='" + [regex]::Escape($moreProfileAlt) + "'"
         $profileAltRowPattern = "name='" + [regex]::Escape($altProfileName) + "'"

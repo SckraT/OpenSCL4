@@ -74,8 +74,8 @@ mod tests {
             .unwrap_or_else(|| panic!("the window draws the {label:?} text"))
     }
 
-    /// The arrangement of a page whose aside starts with this text. In the two-column arrangement the aside is the
-    /// right column, in the one-column arrangement it follows the main column at the page's left edge.
+    /// The aside starts on the right in a two-column arrangement. In a single column its heading
+    /// or, on Equalizer, the corresponding dialog opener, starts on the left.
     fn aside_arrangement(window: &AppWindow, width: f32, aside: &str) -> Arrangement {
         let x = text(window, aside).absolute_position().x;
         if x > width / 2.0 {
@@ -143,7 +143,7 @@ mod tests {
     fn arrangement(page: Page, window: &AppWindow, width: f32) -> Arrangement {
         match page {
             Page::Settings => aside_arrangement(window, width, "Home screen"),
-            Page::Equalizer => aside_arrangement(window, width, "Equalizer profiles"),
+            Page::Equalizer => aside_arrangement(window, width, "My profiles"),
             Page::Presets => preset_arrangement(window),
             // The device section pages share the 860 px breakpoint; Comfort draws the aside's showcase.
             _ => aside_arrangement(window, width, "Small details. More comfort."),
