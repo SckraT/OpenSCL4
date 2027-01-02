@@ -141,8 +141,8 @@ msgstr "Функції екрана кейса та його стан."
 msgid "Battery, firmware and serial numbers."
 msgstr "Акумулятор, прошивка та серійні номери."
 
-msgid "All your familiar headphones in one place."
-msgstr "Усі ваші знайомі навушники в одному місці."
+msgid "Saved headphones and speakers."
+msgstr "Збережені навушники та колонки."
 
 msgid "An app that feels comfortable to use."
 msgstr "Застосунок, яким зручно користуватися."
@@ -257,6 +257,9 @@ msgstr "Закрити"
 msgid "Open"
 msgstr "Відкрити"
 
+msgid "Firmware Version"
+msgstr "Версія прошивки"
+
 msgid "Forget device"
 msgstr "Забути пристрій"
 
@@ -268,9 +271,6 @@ msgstr "Збережений пристрій · Не підключено"
 
 msgid "Add device"
 msgstr "Додати пристрій"
-
-msgid "A model, then its paired device"
-msgstr "Модель, потім сполучений пристрій"
 
 msgid "Your sound starts here."
 msgstr "Ваш звук починається тут."

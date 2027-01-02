@@ -141,8 +141,8 @@ msgstr "Le funzioni dello schermo della custodia e il suo stato."
 msgid "Battery, firmware and serial numbers."
 msgstr "Batteria, firmware e numeri di serie."
 
-msgid "All your familiar headphones in one place."
-msgstr "Tutte le tue cuffie di sempre in un solo posto."
+msgid "Saved headphones and speakers."
+msgstr "Cuffie e altoparlanti salvati."
 
 msgid "An app that feels comfortable to use."
 msgstr "Un’app comoda da usare."
@@ -257,6 +257,9 @@ msgstr "Chiudi"
 msgid "Open"
 msgstr "Apri"
 
+msgid "Firmware Version"
+msgstr "Versione firmware"
+
 msgid "Forget device"
 msgstr "Dimentica dispositivo"
 
@@ -268,9 +271,6 @@ msgstr "Dispositivo salvato · Non connesso"
 
 msgid "Add device"
 msgstr "Aggiungi dispositivo"
-
-msgid "A model, then its paired device"
-msgstr "Un modello, poi il dispositivo associato"
 
 msgid "Your sound starts here."
 msgstr "Il tuo suono inizia qui."

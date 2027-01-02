@@ -141,8 +141,8 @@ msgstr "ケース画面の機能とケースの状態。"
 msgid "Battery, firmware and serial numbers."
 msgstr "バッテリー、ファームウェア、シリアル番号。"
 
-msgid "All your familiar headphones in one place."
-msgstr "おなじみのヘッドホンをひとつの場所に。"
+msgid "Saved headphones and speakers."
+msgstr "保存済みのヘッドホンとスピーカー。"
 
 msgid "An app that feels comfortable to use."
 msgstr "使いやすいアプリ。"
@@ -257,6 +257,9 @@ msgstr "閉じる"
 msgid "Open"
 msgstr "開く"
 
+msgid "Firmware Version"
+msgstr "ファームウェアのバージョン"
+
 msgid "Forget device"
 msgstr "デバイスを削除"
 
@@ -268,9 +271,6 @@ msgstr "保存済みのデバイス · 未接続"
 
 msgid "Add device"
 msgstr "デバイスを追加"
-
-msgid "A model, then its paired device"
-msgstr "モデルを選び、ペアリング済みのデバイスを選択"
 
 msgid "Your sound starts here."
 msgstr "あなたのサウンドはここから。"

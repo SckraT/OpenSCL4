@@ -141,8 +141,8 @@ msgstr "Fungsi layar casing dan kondisinya."
 msgid "Battery, firmware and serial numbers."
 msgstr "Baterai, firmware, dan nomor seri."
 
-msgid "All your familiar headphones in one place."
-msgstr "Semua headphone yang kamu kenal di satu tempat."
+msgid "Saved headphones and speakers."
+msgstr "Headphone dan speaker tersimpan."
 
 msgid "An app that feels comfortable to use."
 msgstr "Aplikasi yang nyaman digunakan."
@@ -257,6 +257,9 @@ msgstr "Tutup"
 msgid "Open"
 msgstr "Buka"
 
+msgid "Firmware Version"
+msgstr "Versi firmware"
+
 msgid "Forget device"
 msgstr "Lupakan perangkat"
 
@@ -268,9 +271,6 @@ msgstr "Perangkat tersimpan · Tidak terhubung"
 
 msgid "Add device"
 msgstr "Tambah perangkat"
-
-msgid "A model, then its paired device"
-msgstr "Sebuah model, lalu perangkat yang dipasangkan"
 
 msgid "Your sound starts here."
 msgstr "Suaramu dimulai di sini."

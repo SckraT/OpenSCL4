@@ -141,8 +141,8 @@ msgstr "Les fonctions de l’écran du boîtier et son état."
 msgid "Battery, firmware and serial numbers."
 msgstr "Batterie, micrologiciel et numéros de série."
 
-msgid "All your familiar headphones in one place."
-msgstr "Tous vos casques familiers au même endroit."
+msgid "Saved headphones and speakers."
+msgstr "Casques, écouteurs et enceintes enregistrés."
 
 msgid "An app that feels comfortable to use."
 msgstr "Une application agréable à utiliser."
@@ -257,6 +257,9 @@ msgstr "Fermer"
 msgid "Open"
 msgstr "Ouvrir"
 
+msgid "Firmware Version"
+msgstr "Version du micrologiciel"
+
 msgid "Forget device"
 msgstr "Oublier l’appareil"
 
@@ -268,9 +271,6 @@ msgstr "Appareil enregistré · Non connecté"
 
 msgid "Add device"
 msgstr "Ajouter un appareil"
-
-msgid "A model, then its paired device"
-msgstr "Un modèle, puis son appareil associé"
 
 msgid "Your sound starts here."
 msgstr "Votre son commence ici."

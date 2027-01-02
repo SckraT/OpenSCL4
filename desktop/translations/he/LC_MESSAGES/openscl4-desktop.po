@@ -141,8 +141,8 @@ msgstr "הפונקציות של מסך הקייס ומצב הקייס."
 msgid "Battery, firmware and serial numbers."
 msgstr "סוללה, קושחה ומספרים סידוריים."
 
-msgid "All your familiar headphones in one place."
-msgstr "כל האוזניות המוכרות שלך במקום אחד."
+msgid "Saved headphones and speakers."
+msgstr "אוזניות ורמקולים שמורים."
 
 msgid "An app that feels comfortable to use."
 msgstr "אפליקציה נוחה לשימוש."
@@ -257,6 +257,9 @@ msgstr "סגור"
 msgid "Open"
 msgstr "פתח"
 
+msgid "Firmware Version"
+msgstr "גרסת קושחה"
+
 msgid "Forget device"
 msgstr "שכח מכשיר"
 
@@ -268,9 +271,6 @@ msgstr "מכשיר שמור · לא מחובר"
 
 msgid "Add device"
 msgstr "הוסף מכשיר"
-
-msgid "A model, then its paired device"
-msgstr "דגם, ואז המכשיר המותאם שלו"
 
 msgid "Your sound starts here."
 msgstr "הצליל שלך מתחיל כאן."
