@@ -1000,6 +1000,9 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
 /// Clears the confirmed values of the previous entry while the next session opens.
 fn clear_confirmed(window: &AppWindow) {
     let state = window.global::<AppState>();
+    state.set_sound_pages(ModelRc::default());
+    state.set_device_pages(ModelRc::default());
+    crate::view::SECTIONS.select(window, state.get_page_target(), &[]);
     state.set_device_name("".into());
     state.set_device_code("".into());
     state.set_device_firmware("".into());
@@ -1239,7 +1242,7 @@ fn block_kind(block: OverviewBlock) -> BlockKind {
     }
 }
 
-/// The page a saved overview block opens.
+/// A saved block keeps its original destination even when another block shares its menu item.
 fn block_page(block: OverviewBlock) -> Page {
     match block {
         OverviewBlock::SoundMode => Page::SoundModes,
@@ -2812,13 +2815,8 @@ mod tests {
         super::stop();
     }
 
-    /// The overview's shortcut follows the page this backend actually fills: the device pages published from the
-    /// catalog, the Equalizer page of the audio binding and the Presets page of the library binding carry their
-    /// "Customize"/"All presets" link in the window, while the sound-mode block's page, which this backend does not
-    /// fill, keeps its shortcut hidden instead of opening an empty page. The migrated 1.x library supplies the saved
-    /// profiles the quick-presets block needs; a fresh empty library has no such block, so the UIA scenario's
-    /// temporary configuration checks the Customize links only. The saved layout shows the quick-presets block here,
-    /// because the default layout hides it.
+    /// The migrated library and custom order expose all the shortcuts, including Quick presets.
+    /// The sound mode block embeds its controls directly.
     #[test]
     fn the_overview_shortcuts_follow_the_pages_the_window_fills() {
         use crate::bindings::migration::{DATABASE_FILE, fixture::legacy_database};
@@ -2849,49 +2847,101 @@ mod tests {
         });
 
         let state = window.global::<AppState>();
-        let device_pages: Vec<Page> = state.get_device_pages().iter().collect();
-        let sound_pages: Vec<Page> = state.get_sound_pages().iter().collect();
         let rows = state.get_overview_rows();
         let blocks: Vec<OverviewBlockData> = rows
             .iter()
             .flat_map(|row| row.blocks.iter().collect::<Vec<_>>())
             .collect();
-        assert!(
-            !blocks.is_empty(),
-            "the confirmed A3954 has overview blocks"
+        assert_eq!(
+            blocks
+                .iter()
+                .map(|block| (block.kind, block.page, block.wired))
+                .collect::<Vec<_>>(),
+            [
+                (BlockKind::QuickPresets, Page::Presets, true),
+                (BlockKind::Comfort, Page::Comfort, true),
+                (BlockKind::Power, Page::Power, true),
+                (BlockKind::SoundMode, Page::SoundModes, false),
+                (BlockKind::Equalizer, Page::Equalizer, true),
+                (BlockKind::Controls, Page::Controls, true),
+                (BlockKind::Spatial, Page::Effects, true),
+                (BlockKind::Connections, Page::Connections, true),
+                (BlockKind::Case, Page::Case, true),
+            ]
         );
-        for block in &blocks {
-            // The SOUND section also holds the pages this backend fills (Equalizer, Quick presets and the Sound
-            // and effects page #358); the sound-mode block is the one whose page this window does not fill.
-            let filled = device_pages.contains(&block.page) || sound_pages.contains(&block.page);
-            let wired = block.kind != BlockKind::SoundMode && filled;
-            assert_eq!(
-                wired, block.wired,
-                "the {:?} block's shortcut follows the {:?} page this backend fills",
-                block.kind, block.page
-            );
-        }
         let shortcut = |kind, page| {
             blocks
                 .iter()
                 .find(|block| block.kind == kind && block.page == page && block.wired)
-                .unwrap_or_else(|| panic!("missing {kind:?} shortcut for {device_pages:?}"))
+                .unwrap_or_else(|| panic!("missing {kind:?} shortcut"))
         };
         let comfort = shortcut(BlockKind::Comfort, Page::Comfort);
         assert!(comfort.total > 0 && (0..=comfort.total).contains(&comfort.number));
         assert!(!shortcut(BlockKind::Power, Page::Power).text.is_empty());
-        let presets = blocks
-            .iter()
-            .find(|block| block.kind == BlockKind::QuickPresets)
-            .expect("the saved layout and the migrated library show the quick-presets block");
+        window
+            .global::<Actions>()
+            .invoke_navigate(shortcut(BlockKind::QuickPresets, Page::Presets).page);
+        assert_eq!(state.get_page(), Page::Presets);
+        super::stop();
+    }
+
+    #[test]
+    fn returning_to_the_original_shortcuts_keeps_disabled_rows_without_writes() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let ledger = opener.ledger();
+        ledger.override_state_byte(1, 0);
+        let events = start_for_test(&window, opener);
+        wait_for_connected(&window, &events);
+        settle(&events);
+        let before = ledger.frames();
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        for _ in 0..2 {
+            for target in [Page::Comfort, Page::Power, Page::Effects, Page::Presets] {
+                actions.invoke_navigate(Page::Overview);
+                actions.invoke_navigate(target);
+                assert_eq!(state.get_page_target(), target);
+            }
+        }
+        let ldac = setting_row(&window, Page::Effects, "ldac").expect("disabled LDAC");
+        assert!(!ldac.enabled && !ldac.reason.is_empty());
         assert!(
-            presets.wired,
-            "the Presets page of the library binding is a wired shortcut: {:?}",
-            presets.page
+            state
+                .get_sound_pages()
+                .iter()
+                .any(|page| page == Page::Effects)
         );
+        settle(&events);
+        assert_eq!(before, ledger.frames());
+        super::stop();
+    }
+
+    #[test]
+    fn switching_devices_discards_the_old_section_target() {
+        let window = seeded_headless_window();
+        let events = start_for_test(&window, Arc::new(VirtualTestOpener::new()));
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        actions.invoke_navigate(Page::Comfort);
+        assert_eq!(state.get_page(), Page::Comfort);
+
+        actions.invoke_connect("3".into());
+        wait(&window, &events, "the saved P20i record", |_| {
+            state.get_device_code().as_str() == "A3949"
+        });
+        assert_eq!(state.get_page(), Page::Overview);
+        assert_eq!(state.get_page_target(), Page::Overview);
+        actions.invoke_navigate(Page::SoundModes);
+        assert_eq!(state.get_page(), Page::Overview);
+        actions.invoke_navigate(Page::Effects);
+        assert_eq!(state.get_page(), Page::Effects);
+        assert_eq!(state.get_page_target(), Page::Effects);
         assert!(
-            blocks.iter().any(|block| block.wired),
-            "the overview blocks include destinations this backend fills: {blocks:?}"
+            page_row_ids(&window, Page::Effects)
+                .iter()
+                .any(|id| id == "gamingMode")
         );
         super::stop();
     }
@@ -5102,10 +5152,12 @@ mod tests {
             window.global::<AppState>().get_device_code().as_str() == "A3116"
         });
         let volume = setting_row(&window, Page::Comfort, "volume").expect("the volume row");
+        assert_eq!(window.global::<AppState>().get_page_target(), Page::Comfort);
         assert_eq!(crate::RowKind::Range, volume.kind);
         assert_eq!(0, volume.minimum);
         assert_eq!(16, volume.maximum);
         let power = page_row_ids(&window, Page::Power);
+        assert_eq!(window.global::<AppState>().get_page_target(), Page::Power);
         for id in ["powerOff", "autoPowerOff", "voicePrompt"] {
             assert!(
                 power.iter().any(|known| known == id),
