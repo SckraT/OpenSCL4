@@ -214,7 +214,15 @@ class _Actions690:
             raw = field.queryText().getText(0, -1).strip().replace(",", ".")
             return bool(raw) and float(raw) == expected
         time.sleep(1.0)
-        wait(confirmed)
+        self.click(self.band, "entry")
+        self.focus("entry", self.band)
+        try:
+            wait(confirmed)
+        except NotImplementedError:
+            key("ctrl+a")
+            key("ctrl+c")
+            raw=sp.check_output(["xclip","-selection","clipboard","-o"],timeout=4).decode().strip().replace(",",".")
+            assert float(raw)==expected
         self.line("confirmed EQ after settle", expected)
 
     def equalizer(self):
@@ -428,6 +436,24 @@ def frame(prefix,slug,width,height,before):
     if slug=='settings':
         for name in (str(scale)+'%',tr('Тёмная','Dark') if theme=='dark' else tr('Светлая','Light')):
             assert one(name,'toggle button').getState().contains(at.STATE_PRESSED),(label,name)
+        if width==1512:
+            from PIL import Image
+            img=Image.open(out/(label+'.png')).convert('RGB')
+            x0,y0,sw,sh=location(one(str(scale)+'%','toggle button'))
+            patch=img.crop((x0,y0,x0+sw,y0+sh))
+            fg,bg=('d4baff','231f29') if theme=='dark' else ('6740b4','ffffff')
+            pixels={p:n for n,p in patch.getcolors(1000000)}
+            def brightness(code):
+                u=[x/255 for x in bytes.fromhex(code)]
+                vals=[v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4 for v in u]
+                return sum(c*k for c,k in zip(vals,[.2126,.7152,.0722]))+.05
+            def delta(color):
+                return sum(abs(x-y) for x,y in zip(color,bytes.fromhex(fg)))
+            observed=min(pixels,key=delta)
+            a,b=brightness(bytes(observed).hex()),brightness(bg)
+            ratio=round(max(a,b)/min(a,b),2)
+            print('rendered selection',label,bytes(observed).hex(),bg,'contrast',ratio)
+            assert pixels.get(tuple(bytes.fromhex(bg)),0)>sw*sh//2 and ratio>=4.5 and delta(observed)<60
     print('PASS native',label,height,len(visible))
 def tr(ru,en):return ru if lang=='ru' else en
 def suite(before):
@@ -458,9 +484,15 @@ if not before:
         launch(lang,100,'dark')
         try:
             a=_Actions690(lang)
-            a.equalizer()
-            a.diagnostics()
-            a.devices()
+            for action in (a.equalizer,a.diagnostics,a.devices):
+                try:
+                    action()
+                except Exception:
+                    traceback.print_exc()
+                    problems.append((action.__name__,lang))
+                    report('stopped-'+action.__name__+'-'+lang)
+                    key('Escape')
+                    key('Escape')
         except Exception:
             traceback.print_exc()
             problems.append(('actions',lang))
