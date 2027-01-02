@@ -535,6 +535,9 @@ msgstr "Cambio de modos"
 msgid "Case screen"
 msgstr "Pantalla del estuche"
 
+msgid "Status"
+msgstr "Estado"
+
 msgid "Sources"
 msgstr "Fuentes"
 

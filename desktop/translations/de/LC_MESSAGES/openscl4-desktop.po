@@ -535,6 +535,9 @@ msgstr "Moduswechsel"
 msgid "Case screen"
 msgstr "Case-Display"
 
+msgid "Status"
+msgstr "Status"
+
 msgid "Sources"
 msgstr "Quellen"
 

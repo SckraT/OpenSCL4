@@ -535,6 +535,9 @@ msgstr "החלפת מצבים"
 msgid "Case screen"
 msgstr "מסך הקייס"
 
+msgid "Status"
+msgstr "מצב"
+
 msgid "Sources"
 msgstr "מקורות"
 

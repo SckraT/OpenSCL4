@@ -535,6 +535,9 @@ msgstr "মোড বদল"
 msgid "Case screen"
 msgstr "কেসের স্ক্রিন"
 
+msgid "Status"
+msgstr "অবস্থা"
+
 msgid "Sources"
 msgstr "উৎস"
 

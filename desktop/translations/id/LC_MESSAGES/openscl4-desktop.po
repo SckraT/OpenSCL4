@@ -535,6 +535,9 @@ msgstr "Pergantian mode"
 msgid "Case screen"
 msgstr "Layar casing"
 
+msgid "Status"
+msgstr "Status"
+
 msgid "Sources"
 msgstr "Sumber"
 

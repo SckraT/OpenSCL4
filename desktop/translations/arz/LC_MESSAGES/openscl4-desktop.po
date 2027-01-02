@@ -535,6 +535,9 @@ msgstr "تبديل الأوضاع"
 msgid "Case screen"
 msgstr "شاشة العلبة"
 
+msgid "Status"
+msgstr "الحالة"
+
 msgid "Sources"
 msgstr "المصادر"
 

@@ -535,6 +535,9 @@ msgstr "Przełączanie trybów"
 msgid "Case screen"
 msgstr "Ekran etui"
 
+msgid "Status"
+msgstr "Stan"
+
 msgid "Sources"
 msgstr "Źródła"
 

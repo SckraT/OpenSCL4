@@ -535,6 +535,9 @@ msgstr "Cambio modalità"
 msgid "Case screen"
 msgstr "Schermo della custodia"
 
+msgid "Status"
+msgstr "Stato"
+
 msgid "Sources"
 msgstr "Sorgenti"
 

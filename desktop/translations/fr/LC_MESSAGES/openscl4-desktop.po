@@ -535,6 +535,9 @@ msgstr "Changement de mode"
 msgid "Case screen"
 msgstr "Écran du boîtier"
 
+msgid "Status"
+msgstr "État"
+
 msgid "Sources"
 msgstr "Sources"
 

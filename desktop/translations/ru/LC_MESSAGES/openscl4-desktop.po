@@ -532,6 +532,9 @@ msgstr "Смена режимов"
 msgid "Case screen"
 msgstr "Экран кейса"
 
+msgid "Status"
+msgstr "Состояние"
+
 msgid "Sources"
 msgstr "Источники"
 

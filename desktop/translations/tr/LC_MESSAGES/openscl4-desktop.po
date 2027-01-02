@@ -535,6 +535,9 @@ msgstr "Mod geçişi"
 msgid "Case screen"
 msgstr "Kutu ekranı"
 
+msgid "Status"
+msgstr "Durum"
+
 msgid "Sources"
 msgstr "Kaynaklar"
 

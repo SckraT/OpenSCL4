@@ -535,6 +535,9 @@ msgstr "Перемикання режимів"
 msgid "Case screen"
 msgstr "Екран кейса"
 
+msgid "Status"
+msgstr "Стан"
+
 msgid "Sources"
 msgstr "Джерела"
 

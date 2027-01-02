@@ -535,6 +535,9 @@ msgstr "モードの切り替え"
 msgid "Case screen"
 msgstr "ケース画面"
 
+msgid "Status"
+msgstr "状態"
+
 msgid "Sources"
 msgstr "接続元"
 
