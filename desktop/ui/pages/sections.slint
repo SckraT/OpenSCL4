@@ -12,9 +12,10 @@ import { PageHeading } from "../shell.slint";
 
 component MainColumn inherits Stack {
     in property <Page> page;
+    in property <int> count;
     gap: Theme.space-4;
     alignment: start;
-    for panel in AppState.panels: SettingsPanelView { data: panel; }
+    for i in root.count: SettingsPanelView { data: AppState.panels[i]; }
 }
 
 export component Showcase inherits Rectangle {
@@ -133,10 +134,14 @@ component SystemActions inherits Panel {
 }
 
 component AsideColumn inherits Stack {
+    in property <int> start-index: AppState.panels.length;
     in property <Page> page;
     in property <string> note;
     gap: Theme.space-4;
     alignment: start;
+    for i in AppState.panels.length - root.start-index: SettingsPanelView {
+        data: AppState.panels[root.start-index + i];
+    }
     if root.page == Page.sound-modes && AppState.has-sound-modes: Panel {
         PanelHeading {
             text: @tr("How modes work");
@@ -286,8 +291,14 @@ export component SectionPage inherits VerticalLayout {
     private property <string> note: root.note-for(root.page);
     private property <bool> has-help: root.note != "";
     private property <bool> has-settings: AppState.panels.length > 0;
+    // The catalog places the selected earbud's gestures first. Leave unsided controls
+    // in the main column on devices that have no separate gesture group.
+    private property <bool> gestures: root.page == Page.controls && AppState.panels.length > 0
+        && AppState.panels[0].kind == PanelKind.presses;
+    private property <int> main-count: root.gestures ? 1 : AppState.panels.length;
     private property <bool> paired: root.has-settings && (root.has-actions || root.has-help);
-    private property <bool> two-columns: root.wide && root.paired;
+    private property <bool> two-columns: root.wide && root.paired
+        && (!root.gestures || root.width >= 900px);
     private property <length> side-width: root.two-columns ? GridRules.aside-width(root.width, 280px, 420px, 0.36) : root.width;
     spacing: 0px;
     alignment: start;
@@ -298,7 +309,7 @@ export component SectionPage inherits VerticalLayout {
         if root.page == Page.controls: SectionHeader {
             art: AppState.device-art;
             eyebrow: AppState.has-sides ? AppState.device-name : "";
-            title: !AppState.has-sides ? AppState.device-name : AppState.controls-side == ControlSide.left ? @tr("Left") : @tr("Right");
+            title: !AppState.has-sides ? AppState.device-name : AppState.controls-side == ControlSide.left ? @tr("Left earbud") : @tr("Right earbud");
             description: AppState.has-sides ? @tr("Actions for the chosen earbud.") : @tr("Actions of the buttons on the device.");
             if AppState.has-sides: Segmented {
                 options: [@tr("Left earbud"), @tr("Right earbud")];
@@ -351,10 +362,12 @@ export component SectionPage inherits VerticalLayout {
                 if root.has-actions: SystemActions { }
             }
             MainColumn {
+                count: root.main-count;
                 page: root.page;
                 width: root.two-columns ? GridRules.main-width(parent.width, Theme.space-5, root.side-width) : parent.width;
             }
             AsideColumn {
+                start-index: root.main-count;
                 // The column axis can otherwise shrink a note by one wrapped line.
                 min-height: root.two-columns ? 0px : self.preferred-height;
                 width: root.has-help ? root.side-width + self.padding-left : 0px;
