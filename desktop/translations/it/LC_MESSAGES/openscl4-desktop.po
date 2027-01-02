@@ -1074,12 +1074,6 @@ msgstr "Mostra quando è connesso un solo auricolare"
 msgid "App language"
 msgstr "Lingua dell’app"
 
-msgid "Your color.\nYour mood."
-msgstr "Il tuo colore.\nIl tuo umore."
-
-msgid "A familiar character. A new space."
-msgstr "Un carattere familiare. Uno spazio nuovo."
-
 msgid "Home screen"
 msgstr "Schermata principale"
 

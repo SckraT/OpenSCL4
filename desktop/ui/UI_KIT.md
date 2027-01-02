@@ -95,7 +95,7 @@ Rules:
 | `TextLink`    | inline navigation action                                                                 | `text`, `chevron`; `clicked`                                                                                                     |
 | `Chip`        | compact selection or immediate action                                                    | `text`, `selected`, `icon`, `has-icon`, `enabled`, `on-card`; `clicked`                                                          |
 | `Toggle`      | one boolean setting                                                                      | `checked`, `enabled`, `label`, `viewport-height`; `toggled(bool)`                                                                |
-| `CheckRow`    | one checked row in a list                                                                | `text`, `checked`; `toggled(bool)`                                                                                               |
+| `CheckRow`    | one checked row in a list                                                                | `text`, `checked`, `wrap-label`; `toggled(bool)`                                                                                 |
 | `Segmented`   | a choice between options shown side by side; the focused option draws its own focus ring | `options`, `index`, `enabled`, `label`; `chosen(int)`                                                                            |
 | `Select`      | a drop-down choice                                                                       | `model`, `current-index`, `enabled`, `label`; `selected(int)`                                                                    |
 | `RangeSlider` | a value sent once, on release                                                            | `minimum`, `maximum`, `step`, `value`, `enabled`, `label`; `shown`; `committed(int)`                                             |
@@ -104,7 +104,7 @@ Rules:
 
 | Component                                         | Responsibility                                                                                                                       | Properties                                                                                                     |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `Panel`, `PanelHeading`                           | standard surface and section heading                                                                                                 | `inner-padding`; heading `text`/`icon`                                                                         |
+| `Panel`, `PanelHeading`                           | standard surface and section heading                                                                                                 | `inner-padding`; heading `text`/`icon`/`wrap-title`                                                            |
 | `Banner`                                          | page-level message with optional actions                                                                                             | `text`, `icon`, `error`; child actions                                                                         |
 | `Note`                                            | explanatory note inside a panel                                                                                                      | `text`, `warm`                                                                                                 |
 | `Tag`                                             | compact metadata                                                                                                                     | `text`, `tint`, `fill`                                                                                         |
@@ -353,6 +353,11 @@ Visible states:
 - `SectionHeader` groups existing content. Decorative art has no action or separate announcement.
   The controls inside keep their own names, checked states and focus rings. Tab visits the side choice
   before the settings and the reset action. Resizing preserves the focused instance and the current choice.
+- In Settings, **Edit** names the home screen and **Open** names diagnostics for assistive technology.
+  Editing requires a connection. Both buttons keep a description and announce their enabled state.
+  A selected `Swatch` shows a check in `on-primary` over the accent in both themes. Its checked state is
+  independent of focus. Changing content scale keeps the selected `Segmented` option and its focus ring.
+  The close-to-tray toggle retains the saved choice and stays disabled until the icon is hosted.
 
 ## 5. Responsive layout and content scale
 
@@ -370,7 +375,7 @@ The content scale choices are 100 %, 110 % and 125 % (`Settings` → Content sca
 | Devices grid           | explicit grid: cells are a nominal 270 px wide (`18 px` gap) and 360 px × content scale high, so the card's two-line name and action stay inside it at every scale; the Add card is a cell in the same grid                                                                                                                                                                                                                                                                               |
 | Add-device models      | explicit grid: cells are a nominal 150 px wide (`8 px` gap) and 128 px high, inside a `ScrollArea`; `GridRules.columns`, `GridRules.cell-width` and `GridRules.grid-height` size it from the scroll area's visible width, and the grid ends with its last row                                                                                                                                                                                                                             |
 | Mode tiles             | four tiles fall into two columns when the panel is narrower than 560 px                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Two-column pages       | main column plus an aside: 280–380 px or 34 % on Equalizer and Settings, 280–420 px or 36 % on the section pages, both from `GridRules.aside-width` and `GridRules.main-width`                                                                                                                                                                                                                                                                                                            |
+| Two-column pages       | main column plus an aside: 280–380 px or 34 % on Equalizer, 280–420 px or 36 % on the section pages, both from `GridRules.aside-width` and `GridRules.main-width`                                                                                                                                                                                                                                                                                                                         |
 | Control row            | a settings row keeps its label and its field side by side; when it cannot give the label its own width and the field the width its value needs, it shrinks the gap from 18 px to 8 px and then moves the field under the label, where the field takes the row's width (`ControlRowRules`)                                                                                                                                                                                                 |
 | Toast                  | as wide as its sentence needs and never wider than the window minus 24 px on each side; the sentence wraps at any character and the toast takes the height its lines need (`ToastRules`)                                                                                                                                                                                                                                                                                                  |
 | Presets                | two cards per row in the wide arrangement, one otherwise                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -395,6 +400,13 @@ Rules:
 - A two-column page's breakpoint grows with the content scale: the width the scaled main column and aside need is
   the 100 % width times `Theme.content-scale`, so a raised scale folds the page into one column before its controls
   leave the panel (the shell's `wide-page`/`wide-section` decisions in `app.slint`).
+- In Settings, Appearance sits beside the two shortcuts and Desktop and quick access. The right column
+  takes 41 % after the gap, bounded to 320–540 logical px × scale. In one column, Appearance comes first,
+  then the shortcuts, then desktop controls. About spans the bottom in both arrangements. The window
+  scrolls through Quit and both project links even at 600 px height.
+  `SettingLine` moves the control under its label when it cannot keep 128 logical px × scale for text.
+  The tray uses `PanelHeading.wrap-title` and `CheckRow.wrap-label` for long translations. Both default to
+  false elsewhere. Two checks share a row when each can have 144 logical px × scale.
 - A settings row is a flow (`components/settings.slint`): the divider is the row's first layout child and the row's
   height comes from the content, so a wrapped label or a long unavailability reason grows its row instead of
   running over the next divider.
@@ -508,7 +520,7 @@ The sidebar groups the sound pages under **SOUND** and the rest under **DEVICE**
 | Connections                                              | the multipoint setting and remembered sources with system Bluetooth and sound links on the right or above the settings                                                                                                                                                                                                                             |
 | Case                                                     | the reported charge in a header above case screen features, language and status rows                                                                                                                                                                                                                                                               |
 | About the device                                         | the device header above the read-only battery, firmware and identifier rows, plus confirmed per-earbud charging, TWS-status and host-device information rows (#372)                                                                                                                                                                                |
-| Settings                                                 | Appearance (theme, content scale, palette swatches, device colour, sound-mode view, one-earbud badge, app language), Desktop and quick access (tray icon and its items — Battery, Sound mode, optional Airplane Mode, Quick presets, LDAC where available — close to tray, quit), home-screen edit, About and one compact **Open diagnostics** row |
+| Settings                                                 | Appearance (theme, content scale, palette swatches, device colour, sound-mode view, one-earbud badge, app language), Home screen → Edit, Diagnostics → Open, Desktop and quick access (tray icon, Windows menu items, close to tray, quit), then About (build version, GNU GPL 3, credit for the original authors and links to both project pages) |
 | Diagnostics                                              | heading with **Copy logs**, the Device → Capture → Review → Done step strip, the three read-only probes with live progress, the optional note, the archive summary and the Save ZIP / Open GitHub issue actions                                                                                                                                    |
 
 Dialogs: Add device (model, then the paired device), Forget confirmation, Edit device screen (the block rows with
@@ -535,7 +547,12 @@ Slint unit, exports `Theme` and `PaletteChoice`, and uses the same 15 translatio
 `openscl4.exe` starts `AppWindow` without arguments. For the Liberty 4 Pro, **SOUND** contains Sound mode, Equalizer, Sound and effects
 and Quick presets. **DEVICE** contains Controls, Comfort, Power and prompts, Connections, Case and About the device.
 The Overview's **All presets** shortcut opens the same Quick presets page as the sidebar.
-The sidebar's **Diagnostics** entry and the **Open diagnostics** row in Settings open the same diagnostics page.
+Settings shows the mode view only for devices with a combined mode and strength scale, and the badge
+only for earbuds. The tray icon preference controls the visibility of the Windows checkboxes for Battery,
+Sound mode, Airplane Mode and Quick presets. Windows has no LDAC checkbox. Linux has no tray item list.
+Quit remains available even without a tray host.
+
+The sidebar's **Diagnostics** entry and **Diagnostics → Open** in Settings open the same diagnostics page.
 
 `sound_section` and `device_section` in `desktop/src/view.rs` list the destinations available on the current device.
 The sidebar lists the distinct pages that own those destinations. `AppState.page` selects one menu item and

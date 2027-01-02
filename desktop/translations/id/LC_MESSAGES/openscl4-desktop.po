@@ -1071,12 +1071,6 @@ msgstr "Tampilkan saat hanya satu earbud terhubung"
 msgid "App language"
 msgstr "Bahasa aplikasi"
 
-msgid "Your color.\nYour mood."
-msgstr "Warnamu.\nSuasana hatimu."
-
-msgid "A familiar character. A new space."
-msgstr "Karakter yang akrab. Ruang yang baru."
-
 msgid "Home screen"
 msgstr "Layar utama"
 

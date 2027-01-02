@@ -1077,12 +1077,6 @@ msgstr "Показувати, коли підключено лише один н
 msgid "App language"
 msgstr "Мова застосунку"
 
-msgid "Your color.\nYour mood."
-msgstr "Ваш колір.\nВаш настрій."
-
-msgid "A familiar character. A new space."
-msgstr "Знайомий характер. Новий простір."
-
 msgid "Home screen"
 msgstr "Головний екран"
 

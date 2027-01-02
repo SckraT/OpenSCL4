@@ -3055,15 +3055,8 @@ try {
     $null = Focus-Named (Name-Pattern $trayTitle)
     Press-Key 0x20
     Check 'the icon choice is saved off again' (Wait-Config 'tray = false')
-    # the home-screen editor is wired: it is reachable from the page by name and opens its dialog. At 125 % the page
-    # is one column and the aside with the editor action follows the panels below the visible part of the page, so
-    # the page has to be scrolled to the aside before it can be focused or invoked.
-    $settingsAsideTree = Read-Tree
-    for ($settingsScroll = 0; $settingsScroll -lt 8; $settingsScroll++) {
-        if ($settingsAsideTree -match [regex]::Escape("Button name='$editHome'")) { break }
-        Scroll-Window 2
-        $settingsAsideTree = Read-Tree
-    }
+    # The editor now precedes the tray controls. Start from the top after testing the tray.
+    $settingsAsideTree = Scroll-Tree ([regex]::Escape("Button name='$editHome'")) 16
     Check 'the Settings page offers the wired home-screen editor' ($settingsAsideTree -match [regex]::Escape("Button name='$editHome'"))
     Check 'the home-screen editor can be focused with the keyboard' (Focus-Named "^$editHome$")
     $null = Dump-Tree 'Settings page before the home-screen editor'
@@ -3777,7 +3770,7 @@ $gridSeededToggles
     # asides start in the left column, and the created preset card fills the one-column page. Each run screenshots the
     # Settings page; the 125 % runs also screenshot the other three pages and the settings aside below the main column.
     $scaleAppearance = if ($Language -eq 'ru') { 'Внешний вид' } else { 'Appearance' }
-    $scaleAside = if ($Language -eq 'ru') { 'Ваш цвет' } else { 'Your color' }
+    $scaleAside = if ($Language -eq 'ru') { '^Главный экран$' } else { '^Home screen$' }
     $scaleThemeDark = if ($Language -eq 'ru') { 'Тёмная' } else { 'Dark' }
     $scaleDeviceBlack = if ($Language -eq 'ru') { 'Чёрный' } else { 'Black' }
     $scaleProfilesTitle = if ($Language -eq 'ru') { 'Профили эквалайзера' } else { 'Equalizer profiles' }
@@ -3842,11 +3835,10 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
                 Bottom = $rect.Bottom / $scaleDpi
             }
         }
-        # Scrolls the page down to an element the one-column arrangement put below the main column. The page clamps
-        # the scroll at its end, so an overshoot stops at the bottom instead of hiding the element again.
+        # A shortcut between cards may already be visible. Only jump ahead for a section near the bottom.
         $scaleFindScrolledRect = {
-            param($namePattern)
-            Scroll-Window 8
+            param($namePattern, [int]$firstNotches = 8)
+            Scroll-Window $firstNotches
             for ($scaleAttempt = 0; $scaleAttempt -lt 8; $scaleAttempt++) {
                 $scaleElement = Find-Element $namePattern
                 if ($null -ne $scaleElement -and -not $scaleElement.Current.IsOffscreen) { return (& $scaleRectOf $scaleElement) }
@@ -3885,8 +3877,8 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
         $scaleOverflow = @($scaleChoices | Where-Object { $_.Rect.Right -gt $scaleWindowRight - 4 })
         Check "no appearance choice leaves the window at $scalePercent % in the $scaleTheme theme (right edge of $([Math]::Round($scaleWindowRight)): $(($scaleOverflow | ForEach-Object { "$($_.Name) $([Math]::Round($_.Rect.Right))" }) -join ', '))" ($scaleOverflow.Count -eq 0)
         if ($scaleTwoColumns) {
-            $scaleAsideElement = Find-Element ([regex]::Escape($scaleAside))
-            Check "the aside showcase is drawn at $scalePercent % in the $scaleTheme theme" ($null -ne $scaleAsideElement)
+            $scaleAsideElement = Find-Element $scaleAside
+            Check "the Home screen shortcut is drawn at $scalePercent % in the $scaleTheme theme" ($null -ne $scaleAsideElement)
             if ($null -ne $scaleAsideElement -and $scaleChoices.Count -eq 3) {
                 $scaleAsideRect = & $scaleRectOf $scaleAsideElement
                 Check "the aside is the right column at $scalePercent % in the $scaleTheme theme (left $([Math]::Round($scaleAsideRect.Left)) of window $([Math]::Round($scaleWindowRight)))" ($scaleAsideRect.Left -gt $scaleWindowLeft + $scaleWindowWidth * 0.5)
@@ -3894,11 +3886,10 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
                 Check "the appearance choices end before the aside at $scalePercent % in the $scaleTheme theme (past it: $(($scalePastAside | ForEach-Object { $_.Name }) -join ', '))" ($scalePastAside.Count -eq 0)
             }
         } else {
-            # One column: no aside is drawn beside the main column at the top of the page. The page scrolled down
-            # publishes the aside below the main column, and its left edge tells the column it starts in.
-            $scaleAsideAtTop = Find-Element ([regex]::Escape($scaleAside))
-            Check "no aside is drawn beside the page at 125 % in the $scaleTheme theme" (($null -eq $scaleAsideAtTop) -or $scaleAsideAtTop.Current.IsOffscreen)
-            $scaleAsideRect = & $scaleFindScrolledRect ([regex]::Escape($scaleAside))
+            # A short Appearance card can leave the Home screen row visible even before scrolling.
+            $scaleAsideAtTop = Find-Element $scaleAside
+            Check "no shortcuts beside Appearance at 125 % in the $scaleTheme theme" (($null -eq $scaleAsideAtTop) -or $scaleAsideAtTop.Current.IsOffscreen -or ((& $scaleRectOf $scaleAsideAtTop).Left -lt $scaleWindowLeft + $scaleWindowWidth * 0.5))
+            $scaleAsideRect = & $scaleFindScrolledRect $scaleAside 0
             Check "the aside follows the main column at 125 % in the $scaleTheme theme (left $([Math]::Round($scaleAsideRect.Left)), window centre $([Math]::Round($scaleWindowLeft + $scaleWindowWidth * 0.5)))" (($null -ne $scaleAsideRect) -and ($scaleAsideRect.Left -lt $scaleWindowLeft + $scaleWindowWidth * 0.5))
             Save-Screenshot "settings-125-$scaleTheme-aside" $scaleHandle
         }

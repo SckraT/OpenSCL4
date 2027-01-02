@@ -1074,12 +1074,6 @@ msgstr "শুধু একটি ইয়ারবাড সংযুক্ত
 msgid "App language"
 msgstr "অ্যাপের ভাষা"
 
-msgid "Your color.\nYour mood."
-msgstr "আপনার রং।\nআপনার মেজাজ।"
-
-msgid "A familiar character. A new space."
-msgstr "পরিচিত চরিত্র। নতুন পরিসর।"
-
 msgid "Home screen"
 msgstr "হোম স্ক্রিন"
 

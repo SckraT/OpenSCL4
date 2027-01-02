@@ -1071,12 +1071,6 @@ msgstr "이어폰이 하나만 연결되었을 때 표시"
 msgid "App language"
 msgstr "앱 언어"
 
-msgid "Your color.\nYour mood."
-msgstr "나의 색.\n나의 기분."
-
-msgid "A familiar character. A new space."
-msgstr "익숙한 개성. 새로운 공간."
-
 msgid "Home screen"
 msgstr "홈 화면"
 

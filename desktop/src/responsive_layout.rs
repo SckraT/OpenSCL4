@@ -142,7 +142,7 @@ mod tests {
     /// The arrangement of one page that the shell decides between its two-column and one-column layouts.
     fn arrangement(page: Page, window: &AppWindow, width: f32) -> Arrangement {
         match page {
-            Page::Settings => aside_arrangement(window, width, "Your color.\nYour mood."),
+            Page::Settings => aside_arrangement(window, width, "Home screen"),
             Page::Equalizer => aside_arrangement(window, width, "Equalizer profiles"),
             Page::Presets => preset_arrangement(window),
             // The device section pages share the 860 px breakpoint; Comfort draws the aside's showcase.

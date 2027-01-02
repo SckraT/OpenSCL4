@@ -57,6 +57,9 @@ The monotonic page-width and single-instance responsive layouts (#621) in the sh
 components are OpenSCL4's own changes. They use Slint's runtime layout positions and direction; no further donor source was copied.
 The two sidebar widths, compensating margins, compact tooltips and keyboard device switch (#672) are also
 OpenSCL4's own additions to `app.slint` and `shell.slint`.
+Settings (#677) uses OpenSCL4's own shortcut rows, responsive tray controls, selected palette check
+and About strip in `pages/settings.slint`. The heading and checkbox label wrapping in
+`components/basics.slint` is opt-in.
 
 ## What did not cross
 
