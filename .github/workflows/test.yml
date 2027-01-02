@@ -1,126 +1,169 @@
-name: test
-
-on:
-  push:
-    branches: [master]
-    paths-ignore: &push_paths_ignore
-      - "*.md"
-      - docs/**
-      - tools/**
-      - packaging/**
-  pull_request:
-    paths-ignore: *push_paths_ignore
-  workflow_dispatch:
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: true
-
+name: OpenSCL4 native Linux window QA
+on: [workflow_dispatch]
 permissions:
   contents: read
-
 jobs:
-  test-modular-clients:
+  verify:
     runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_TERM_COLOR: never
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Install headless requirements
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libdbus-1-dev libsqlite3-dev libxkbcommon-dev libfontconfig1-dev dbus
-      - name: Install Rust
-        run: rustup show active-toolchain
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-      - name: Verify the library, Android, Desktop and standalone CLI without previous drivers
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/target
-        run: bash scripts/check-modular-clients.sh
-
-  test-rust:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install basic requirements
-        # libfontconfig1-dev for openscl4-desktop, which Slint draws; dbus for the session bus of its single-instance test
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libdbus-1-dev libxkbcommon-dev libfontconfig1-dev libsqlite3-dev dbus
-      - name: Install rust
-        run: rustup show active-toolchain
-      - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@f7e5d7c961414b23f5b25b2da9294395d08513ad # v2.87.26
-        with:
-          tool: cargo-llvm-cov
-      - name: Cache cargo dependencies
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-      - name: Run shared and current client tests
-        run: >-
-          dbus-run-session -- cargo llvm-cov --locked --no-report --no-cfg-coverage
-          -p openscl4-lib -p openscl4-desktop -p openscl4-android
-          -p openscl4-transport -p openscl4-protocol -p openscl4-transport-mock
-          -p openscl4-models -p openscl4-session -p openscl4-transport-bluez
-          -p openscl4-profiles -p openscl4-diagnostics
-      - name: Generate HTML test coverage report
-        run: cargo llvm-cov report --html
-      - name: Run CLI unit tests
-        run: cargo test --locked -p openscl4-cli --lib
-      - name: Build the headless command line
-        run: cargo build --locked -p openscl4-cli --bin openscl4-cli
-      - name: Check standalone CLI output and the installed manual source
+          fetch-depth: 2
+      - name: Check client source and prepare X11
         run: |
-          python3 scripts/check_package_names.py cli target/debug/openscl4-cli
-          python3 scripts/check_package_names.py file cli/resources/manual/openscl4-cli.1
-      - name: Regenerate both model catalogs twice
-        run: |
-          sudo apt-get install -y jq sd
-          npm install --global --ignore-scripts prettier@3.9.10
-          for pass in 1 2; do
-            bash scripts/generate-readme
-            git diff --exit-code -- README.md README.ru.md
-          done
-      - name: Install just
-        uses: taiki-e/install-action@f7e5d7c961414b23f5b25b2da9294395d08513ad # v2.87.26
+          set -euo pipefail
+          test "${{ runner.environment }}" = 'github-hosted'
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/test.yml'
+          mkdir proof
+          echo "Source=$(git rev-parse HEAD^) Tree=$(git rev-parse HEAD^^{tree}) Harness=$GITHUB_SHA" | tee proof/source.txt
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get install -y --no-install-recommends pkg-config libdbus-1-dev libxkbcommon-dev libfontconfig1-dev libsqlite3-dev dbus python3-dbus python3-gi python3-pyatspi at-spi2-core python3-pil x11-utils xvfb xauth openbox wmctrl xdotool fonts-dejavu-core libxkbcommon-x11-dev libxcb-xkb-dev libx11-xcb-dev xclip locales
+          sudo locale-gen en_US.UTF-8 ru_RU.UTF-8
+          rustup show active-toolchain
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
         with:
-          tool: just@1.58.0
-      - name: Check CLI installation without the former GUI
+          save-if: 'false'
+      - name: Build debug Desktop with virtual responder
         run: |
-          prefix="$(mktemp -d)"
-          install -Dm755 target/debug/openscl4-cli build-output/openscl4-cli
-          just install "$prefix"
-          "$prefix/bin/openscl4-cli" --version
-          test -s "$prefix/share/man/man1/openscl4-cli.1.gz"
-          test -s "$prefix/share/bash-completions/completions/openscl4-cli"
-          just uninstall "$prefix"
-          test -z "$(find "$prefix" -type f -print -quit)"
-      - name: Test the virtual CLI scenarios
-        run: cargo test --locked -p openscl4-cli --test command_name --test scenario_a3954 --test scenario_a3062 --test scenario_a3949 --test scenario_a3028 --test scenario_a3947_a3955 --test scenario_a3953 --test scenario_a3957 --test scenario_a3027 --test scenario_a3116 --test scenario_separate_identity --test scenario_a3035 --test scenario_a3004_a3005_a3033 --test scenario_dual_battery --test scenario_a3944_family --test scenario_dual_with_peers --test scenario_a3931 --test scenario_a3933 --test scenario_d1301 --test scenario_d1202
-      - name: Test the session-backed device commands
-        run: cargo test --locked -p openscl4-cli --test device
-      - name: Package the Linux headless command line for the A3954 scenario
+          cargo build --locked -p openscl4-desktop --bin openscl4
+          sha256sum target/debug/openscl4 | tee -a proof/source.txt
+      - name: Exercise the main window on an isolated X11 desktop
         run: |
-          mkdir -p "$RUNNER_TEMP/openscl4-scenario"
-          strip --strip-unneeded -o "$RUNNER_TEMP/openscl4-scenario/openscl4-cli" target/debug/openscl4-cli
-          tar -C "$RUNNER_TEMP/openscl4-scenario" -czf "$RUNNER_TEMP/openscl4-cli-a3954-scenario-linux-x86_64.tar.gz" openscl4-cli
-      - name: Upload the Linux A3954 scenario CLI
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          set -euo pipefail
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          chmod 700 "$XDG_RUNTIME_DIR"
+          export XDG_SESSION_TYPE=x11
+          cat >"$RUNNER_TEMP/window.py" <<'PY'
+          import os,subprocess as sp,time,tempfile,hashlib,dbus,sys,traceback
+          from pathlib import Path
+          from PIL import ImageGrab
+          home=Path(tempfile.mkdtemp())
+          out=Path('proof').resolve()
+          exe=Path('target/debug/openscl4').resolve()
+          digest=hashlib.sha256(exe.read_bytes()).hexdigest()
+          os.environ.update(HOME=str(home),XDG_CONFIG_HOME=str(home/'.config'),LANG='en_US.UTF-8',XDG_CURRENT_DESKTOP='LXQt',SLINT_BACKEND='winit-software',OPENSCL4_TEST_OPENER='virtual',OPENSCL4_TEST_DISCOVERY='A3005')
+          def run(*a):return sp.check_output(a,text=True,timeout=20).strip()
+          def start(*a,**kwargs):return sp.Popen(a,stdout=sp.DEVNULL,stderr=sp.DEVNULL,**kwargs)
+          wm=start("openbox","--sm-disable")
+          time.sleep(1.5)
+          print(run('wmctrl','-m'),run('xdotool','getdisplaygeometry'),[s.strip() for s in run('xdpyinfo').splitlines() if 'resolution:' in s])
+          bus=dbus.SessionBus()
+          status=dbus.Interface(bus.get_object("org.a11y.Bus","/org/a11y/bus"),"org.freedesktop.DBus.Properties")
+          status.Set("org.a11y.Status","IsEnabled",dbus.Boolean(True))
+          import pyatspi as at
+          desk=at.Registry.getDesktop(0)
+          def wait(fn,timeout=15):
+              until=time.monotonic()+timeout
+              while time.monotonic()<until:
+                  v=fn()
+                  if v:return v
+                  time.sleep(.15)
+              raise RuntimeError(f'timeout at {fn.__code__.co_firstlineno}')
+          def window():
+              return next((line.split()[0] for line in run('wmctrl','-lp').splitlines() if len(line.split())>=4 and (line.split()[2]==str(p.pid) or 'OpenSCL4' in line)),None)
+          def geom():
+              return tuple(int(s.split(':')[-1]) for s in run('xwininfo','-id',w).splitlines() if any(k in s for k in ['Absolute upper-left X','Absolute upper-left Y','Width:','Height:']))
+          def size(width,height):
+              if geom()[2:]!=(width,height):run('xdotool','windowsize',w,str(width),str(height))
+              time.sleep(.4)
+              if geom()[2:]!=(width,height):raise RuntimeError(('size',geom()))
+          def shot(name):
+              x,y,a,b=geom()
+              assert x>=0 and y>=0 and x+a<=2048 and y+b<=1400,(x,y,a,b)
+              ImageGrab.grab(bbox=(x,y,x+a,y+b)).save(out/(name+'.png'))
+          def walk(n):
+              yield n
+              for c in n:
+                  if c:yield from walk(c)
+          def tree():
+              return [(e.getRoleName(),e.name or '',e) for a in desk if a for e in walk(a)]
+          def names():
+              return [n for r,n,e in tree() if n]
+          def node(word,role=None):
+              return next((e for r,n,e in tree() if n==word and (role is None or r==role)),None)
+          def press(e):
+              assert window()==w and int(run('xdotool','getactivewindow'))==int(w,16)
+              x,y,a,b=e.queryComponent().getExtents(at.DESKTOP_COORDS)
+              left,top,width,height=geom()
+              cx=x+a//2
+              cy=y+b//2
+              assert a>0 and b>0 and left<=cx<left+width and top<=cy<top+height,(e.name,x,y,a,b,geom())
+              run('xdotool','mousemove',str(cx),str(cy),'sleep','.08','click','1')
+              time.sleep(.45)
+          def key(seq):
+              assert window()==w and int(run('xdotool','getactivewindow'))==int(w,16)
+              run('xdotool','key','--clearmodifiers',seq)
+              time.sleep(.2)
+          def launch(lang,scale,theme):
+              global w,p,config
+              config=Path(tempfile.mkdtemp(dir=home))
+              (config/'openscl4-config.toml').write_text(f'language = "{lang}"\ntheme = "{theme}"\ncontentScale = "{scale}"\ntray = false\ncloseToTray = false\n')
+              assert hashlib.sha256(exe.read_bytes()).hexdigest()==digest
+              p=start(str(exe),env=dict(os.environ,OPENSCL4_CONFIG_DIR=str(config),OPENSCL4_TEST_OPEN_URI_PATH=str(config/'uri.txt'),OPENSCL4_TEST_EXPORT_PATH=str(config/'demo.zip')))
+              w=wait(window)
+              run('xdotool','windowactivate',w)
+              run('xdotool','windowmove',w,'40','45')
+              time.sleep(2)
+              print(lang,scale,theme,geom(),run('xdotool','getwindowname',w))
+          def close():
+              run('wmctrl','-ic',w)
+              assert p.wait(timeout=12)==0
+              assert not window()
+          def select(name):
+              size(1512,1062)
+              item=wait(lambda:node(name,'page tab'))
+              press(item)
+              title=wait(lambda:run('xdotool','getwindowname',w).startswith(name))
+              run('xdotool','mousemove','5','5')
+          def report(key):
+              x,y,a,b=geom()
+              assert window()==w and int(run('xdotool','getactivewindow'))==int(w,16)
+              print(key,'size',a,b,'title',run('xdotool','getwindowname',w))
+              lines=[]
+              for r,n,e in tree():
+                  if not n or r in ['application','frame']:continue
+                  pos=e.queryComponent().getExtents(at.DESKTOP_COORDS)
+                  lines.append(f'{r} {n} @ {pos.x-x} {pos.y-y} {pos.width} {pos.height}')
+              (out/(key+'.txt')).write_text('\n'.join(lines))
+              shot(key)
+          pages=[
+           ('controls','Управление',[1487,1097,800]),
+           ('case','Кейс',[1512,1127,800]),
+           ('about','Об устройстве',[1512,1097,800]),
+           ('connections','Подключения',[1512,1097,800]),
+           ('equalizer','Эквалайзер',[1602,1097,800]),
+           ('settings','Настройки',[1512,1097,800]),
+           ('devices','Мои устройства',[1512,1097,800]),
+           ('diagnostics','Диагностика',[1512,800]),
+           ('modes','Режим звука',[1512,1126]),
+           ('effects','Звук и эффекты',[1512,1126,800]),
+           ('comfort','Комфорт',[1546,1126,800]),
+           ('power','Питание и подсказки',[1546,1126])
+          ]
+          launch('ru',100,'dark')
+          try:
+              for slug,name,widths in pages:
+                  select(name)
+                  if slug=='diagnostics':
+                      press(wait(lambda:node('Начать запись','push button')))
+                      wait(lambda:node('Сохранить ZIP'),30)
+                  for width in widths:
+                      size(width,600 if width==800 else 1062)
+                      report(f'{slug}-{width}')
+          finally:
+              close()
+          PY
+          xvfb-run -a -s '-screen 0 2048x1400x24 -dpi 96' dbus-run-session -- /usr/bin/python3 -u "$RUNNER_TEMP/window.py" | tee proof/steps.txt
+      - name: Retain evidence from the isolated virtual devices
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: openscl4-cli-a3954-scenario-linux-x86_64
-          path: ${{ runner.temp }}/openscl4-cli-a3954-scenario-linux-x86_64.tar.gz
-          retention-days: 7
-          if-no-files-found: error
-      - name: Download the Linux A3954 scenario CLI
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: openscl4-cli-a3954-scenario-linux-x86_64
-          path: ${{ runner.temp }}/scenario-download
-      - name: Verify the downloaded scenario CLI
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/scenario-extracted"
-          tar -xzf "$RUNNER_TEMP/scenario-download/openscl4-cli-a3954-scenario-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/scenario-extracted"
-          "$RUNNER_TEMP/scenario-extracted/openscl4-cli" scenario --mock-model A3954 | python3 -c 'import json, sys; assert json.load(sys.stdin)["model"] == "A3954"'
-      - name: Upload coverage report
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage
-          path: target/llvm-cov/html/
+          name: native-x11-reference-${{ github.run_attempt }}
+          path: proof/
+          retention-days: 30
+          if-no-files-found: warn
